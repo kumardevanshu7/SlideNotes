@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/note_models.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import '../widgets/checklist_items_editor.dart';
 
 class FullPageNoteScreen extends StatefulWidget {
   final NotesStore store;
@@ -36,6 +37,8 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
   late String _collectionId;
   late NoteImportance _importance;
   late bool _inVault;
+  late bool _isChecklistMode;
+  bool _autoFocusChecklist = false;
   String _prevContent = '';
 
   bool get _isEditing => widget.existingNote != null;
@@ -59,6 +62,7 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
     _collectionId = widget.store.ensureValidCollection(widget.initialCollectionId);
     _importance = widget.initialImportance;
     _inVault = widget.initialInVault;
+    _isChecklistMode = NotePointParser.hasChecklistContent(_prevContent);
     _contentController.addListener(_onContentChanged);
   }
 
@@ -134,6 +138,9 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
   }
 
   void _insertLinePrefix(String prefix) {
+    if (_isChecklistMode) {
+      setState(() => _isChecklistMode = false);
+    }
     final text = _contentController.text;
     final sel = _contentController.selection;
     final cursor = sel.isValid ? sel.baseOffset : text.length;
@@ -152,6 +159,34 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
         offset: before.length + inserted.length,
       ),
     );
+  }
+
+  void _toggleChecklistMode() {
+    if (_isChecklistMode) {
+      final plain =
+          ChecklistItemsEditor.convertBackToPlainText(_contentController.text);
+      _prevContent = plain;
+      _contentController.value = TextEditingValue(
+        text: plain,
+        selection: TextSelection.collapsed(offset: plain.length),
+      );
+      setState(() {
+        _isChecklistMode = false;
+        _autoFocusChecklist = false;
+      });
+    } else {
+      final normalized =
+          ChecklistItemsEditor.normalizeAsChecklist(_contentController.text);
+      _prevContent = normalized;
+      _contentController.value = TextEditingValue(
+        text: normalized,
+        selection: TextSelection.collapsed(offset: normalized.length),
+      );
+      setState(() {
+        _isChecklistMode = true;
+        _autoFocusChecklist = true;
+      });
+    }
   }
 
   void _insertNumberedPoint() {
@@ -215,7 +250,14 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
 
   void _saveAndClose() {
     final title = _titleController.text.trim();
-    final content = _contentController.text.trim();
+    var content = _contentController.text.trim();
+    if (_isChecklistMode) {
+      content = content
+          .split('\n')
+          .where((l) => l.trim() != '[ ]' && l.trim() != '[x]')
+          .join('\n')
+          .trim();
+    }
     if (title.isEmpty && content.isEmpty) {
       Navigator.of(context).pop(
         const NoteEditorResult(action: NoteEditorAction.cancelled),
@@ -350,8 +392,9 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
               ),
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
                   child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       TextField(
                         key: const Key('fullpage_title_field'),
@@ -371,28 +414,38 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
                           border: InputBorder.none,
                         ),
                       ),
+                      const SizedBox(height: 6),
                       Expanded(
-                        child: TextField(
-                          key: const Key('fullpage_content_field'),
-                          controller: _contentController,
-                          textCapitalization: TextCapitalization.sentences,
-                          maxLines: null,
-                          expands: true,
-                          textAlignVertical: TextAlignVertical.top,
-                          style: TextStyle(
-                            fontSize: 16,
-                            height: 1.55,
-                            color: palette.textColor.withOpacity(0.9),
-                          ),
-                          decoration: InputDecoration(
-                            hintText:
-                                'Write freely in full page or tap a point button below to build a list...',
-                            hintStyle: TextStyle(
-                              color: palette.mutedColor.withOpacity(0.55),
-                            ),
-                            border: InputBorder.none,
-                          ),
-                        ),
+                        child: _isChecklistMode
+                            ? ChecklistItemsEditor(
+                                key: const Key('fullpage_checklist_widget'),
+                                contentController: _contentController,
+                                palette: palette,
+                                autoFocusFirstEmpty: _autoFocusChecklist,
+                                expandable: true,
+                                textSize: 16,
+                              )
+                            : TextField(
+                                key: const Key('fullpage_content_field'),
+                                controller: _contentController,
+                                textCapitalization: TextCapitalization.sentences,
+                                maxLines: null,
+                                expands: true,
+                                textAlignVertical: TextAlignVertical.top,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  height: 1.55,
+                                  color: palette.textColor.withOpacity(0.9),
+                                ),
+                                decoration: InputDecoration(
+                                  hintText:
+                                      'Write freely in full page or tap a point button below to build a list...',
+                                  hintStyle: TextStyle(
+                                    color: palette.mutedColor.withOpacity(0.55),
+                                  ),
+                                  border: InputBorder.none,
+                                ),
+                              ),
                       ),
                     ],
                   ),
@@ -424,9 +477,13 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
                       ),
                       const SizedBox(width: 8),
                       _ToolbarActionChip(
-                        icon: Icons.check_box_outlined,
-                        label: 'Check',
-                        onTap: () => _insertLinePrefix('[ ] '),
+                        key: const Key('fullpage_check_btn'),
+                        icon: _isChecklistMode
+                            ? Icons.check_box_rounded
+                            : Icons.check_box_outlined,
+                        label: _isChecklistMode ? 'Checkboxes' : 'Check',
+                        active: _isChecklistMode,
+                        onTap: _toggleChecklistMode,
                       ),
                       const SizedBox(width: 10),
                       _ToolbarActionChip(

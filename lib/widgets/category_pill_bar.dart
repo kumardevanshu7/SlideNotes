@@ -78,7 +78,7 @@ class CategoryPillBar extends StatelessWidget {
     return Row(
       children: [
         for (var i = 0; i < items.length; i++) ...[
-          if (i > 0) const SizedBox(width: 10),
+          if (i > 0) const SizedBox(width: 12),
           Expanded(
             child: _CategoryTile(
               item: items[i],
@@ -119,7 +119,7 @@ class _CategoryTile extends StatelessWidget {
           AnimatedContainer(
             duration: const Duration(milliseconds: 180),
             curve: Curves.easeOutCubic,
-            height: 48,
+            height: 52,
             decoration: BoxDecoration(
               color: isSelected ? canvasBg : softBg,
               borderRadius: BorderRadius.circular(14),
@@ -176,7 +176,7 @@ class _CategoryTile extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 7),
           Text(
             item.label,
             maxLines: 1,

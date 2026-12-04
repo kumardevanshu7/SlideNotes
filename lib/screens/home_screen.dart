@@ -3,19 +3,22 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/note_models.dart';
+import '../services/auth_sync_service.dart';
 import '../services/ota_update_service.dart';
 import '../services/security_bridge.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/category_pill_bar.dart';
 import '../widgets/draggable_notes_grid.dart';
+import '../widgets/login_account_sheet.dart';
 import '../widgets/note_editor_sheet.dart';
+import '../widgets/notes_toolbar.dart';
+import '../widgets/ota_update_dialog.dart';
 import '../widgets/sign_in_sheet.dart';
 import '../widgets/sticky_note_card.dart';
 import '../widgets/vault_password_sheet.dart';
 import '../widgets/vault_view.dart';
 import 'collection_detail_screen.dart';
-import '../widgets/ota_update_dialog.dart';
 import 'slide_notes_screen.dart';
 
 enum _BottomView {
@@ -24,20 +27,16 @@ enum _BottomView {
   stats,
 }
 
-enum _AllNotesFilter {
-  all,
-  unreviewed,
-  unimportant,
-}
-
 class HomeScreen extends StatefulWidget {
   final NotesStore store;
   final OtaUpdateController? otaController;
+  final AuthSyncService? authSync;
 
   const HomeScreen({
     super.key,
     required this.store,
     this.otaController,
+    this.authSync,
   });
 
   @override
@@ -48,11 +47,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final SecurityBridge _securityBridge = SecurityBridge();
   late final OtaUpdateController _otaController;
   late final bool _ownsOtaController;
+  late final AuthSyncService _authSync;
+  late final bool _ownsAuthSync;
   bool _otaDialogOpen = false;
   BuildContext? _otaDialogContext;
   HomeCategoryTab _selectedTopTab = HomeCategoryTab.allNotes;
   _BottomView _bottomView = _BottomView.notesHome;
-  _AllNotesFilter _allFilter = _AllNotesFilter.all;
+  AllNotesStatusFilter _allFilter = AllNotesStatusFilter.all;
+  NoteContentFilter _contentFilter = NoteContentFilter.all;
   bool _isSearching = false;
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
@@ -67,11 +69,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _ownsOtaController = widget.otaController == null;
     _otaController = widget.otaController ?? OtaUpdateController();
     _otaController.addListener(_onOtaStateChanged);
+
+    _ownsAuthSync = widget.authSync == null;
+    _authSync = widget.authSync ?? AuthSyncService(store: widget.store);
+    _authSync.addListener(_onAuthStateChanged);
+
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _checkedStartupDialogs) return;
       _checkedStartupDialogs = true;
       unawaited(_otaController.initializeAndSilentCheck());
+      unawaited(_authSync.initializeInBackground());
       if (widget.store.loadRecoveryWarning != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -91,12 +99,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (_ownsOtaController) {
       _otaController.dispose();
     }
+    _authSync.removeListener(_onAuthStateChanged);
+    if (_ownsAuthSync) {
+      _authSync.dispose();
+    }
     WidgetsBinding.instance.removeObserver(this);
     if (_isScreenSecure) {
       _securityBridge.setSecureScreen(false);
     }
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onAuthStateChanged() {
+    if (mounted) setState(() {});
   }
 
   void _onOtaStateChanged() {
@@ -705,15 +721,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  List<StickyNote> _filterNotes(List<StickyNote> source) {
+  List<StickyNote> _filterNotes(
+    List<StickyNote> source, {
+    bool applyContentFilter = true,
+  }) {
     final q = _searchQuery.trim().toLowerCase();
-    if (q.isEmpty) return source;
     return source.where((n) {
+      if (applyContentFilter &&
+          !NotePointParser.matchesContentFilter(n, _contentFilter)) {
+        return false;
+      }
+      if (q.isEmpty) return true;
       final colName = widget.store.collectionName(n.collectionId).toLowerCase();
       return n.title.toLowerCase().contains(q) ||
           n.content.toLowerCase().contains(q) ||
           colName.contains(q);
     }).toList();
+  }
+
+  void _openAccountSheet() {
+    showLoginAccountSheet(
+      context: context,
+      authSync: _authSync,
+      store: widget.store,
+    );
   }
 
   @override
@@ -740,7 +771,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           bottomNavigationBar: _buildBottomNav(),
           body: SafeArea(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
+              padding: const EdgeInsets.symmetric(horizontal: 20),
               child: _buildBody(),
             ),
           ),
@@ -762,12 +793,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildNotesHomeView() {
     final inkPrimary = AppColors.inkPrimaryOf(context);
+    final canvasBg = AppColors.canvasOf(context);
     final softBg = AppColors.surfaceSoftOf(context);
+    final borderSubtle = AppColors.borderSubtleOf(context);
+    final signedInUser = _authSync.user;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const SizedBox(height: 10),
+        const SizedBox(height: 14),
         Row(
           children: [
             Expanded(
@@ -784,7 +818,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
             IconButton(
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              key: const Key('search_header_btn'),
+              constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
               padding: EdgeInsets.zero,
               visualDensity: VisualDensity.compact,
               onPressed: () {
@@ -803,9 +838,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
               tooltip: 'Search notes',
             ),
+            const SizedBox(width: 4),
             IconButton(
               key: const Key('theme_toggle_btn'),
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
               padding: EdgeInsets.zero,
               visualDensity: VisualDensity.compact,
               onPressed: () => widget.store.toggleDarkMode(),
@@ -820,43 +856,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ? 'Switch to Light Mode'
                   : 'Switch to Dark Mode',
             ),
-            IconButton(
-              key: const Key('backup_btn'),
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-              padding: EdgeInsets.zero,
-              visualDensity: VisualDensity.compact,
-              onPressed: () =>
-                  showBackupSheet(context: context, store: widget.store),
-              icon: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Icon(
-                    widget.store.hasRecentBackup
-                        ? Icons.cloud_done_rounded
-                        : Icons.shield_outlined,
-                    size: 21,
-                    color: inkPrimary,
-                  ),
-                  if (widget.store.hasRecentBackup)
-                    Positioned(
-                      right: -1,
-                      top: -1,
-                      child: Container(
-                        width: 7.5,
-                        height: 7.5,
-                        decoration: const BoxDecoration(
-                          color: AppColors.impGreen,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              tooltip: 'Encrypted Backup & Restore',
-            ),
+            const SizedBox(width: 4),
             IconButton(
               key: const Key('ota_header_btn'),
-              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
               padding: EdgeInsets.zero,
               visualDensity: VisualDensity.compact,
               onPressed: _checkForOtaUpdate,
@@ -892,43 +895,83 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ? 'Update available (v${_otaController.availableUpdate!.versionName})'
                   : 'Check for App Updates',
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 8),
             Tooltip(
-              message: 'Open Slide Notes',
+              message: signedInUser != null
+                  ? '${signedInUser.displayName} • Cloud Sync'
+                  : 'Login & Cloud Sync',
               child: GestureDetector(
-                key: const Key('header_slide_pill'),
-                onTap: () => _openSlideNotes(),
-                child: Container(
-                  width: 32,
-                  height: 32,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: const LinearGradient(
-                      colors: [Color(0xFF7C5CFF), Color(0xFFE93BC0)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: const Color(0xFF7C5CFF).withOpacity(0.28),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
+                key: const Key('account_header_btn'),
+                onTap: _openAccountSheet,
+                child: signedInUser != null
+                    ? Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          CircleAvatar(
+                            radius: 16,
+                            backgroundColor:
+                                AppColors.impGreen.withOpacity(0.18),
+                            child: Text(
+                              signedInUser.initials,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.impGreen,
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            right: -1,
+                            bottom: -1,
+                            child: Container(
+                              width: 9,
+                              height: 9,
+                              decoration: BoxDecoration(
+                                color: AppColors.impGreen,
+                                shape: BoxShape.circle,
+                                border: Border.all(color: canvasBg, width: 1.5),
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: softBg,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(color: borderSubtle, width: 1),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.person_outline_rounded,
+                              size: 16,
+                              color: inkPrimary,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              'Login',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: inkPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ],
-                  ),
-                  child: const Icon(
-                    Icons.layers_rounded,
-                    size: 16,
-                    color: Colors.white,
-                  ),
-                ),
               ),
             ),
           ],
         ),
 
         if (_isSearching) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
           TextField(
             controller: _searchController,
             autofocus: true,
@@ -939,7 +982,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               prefixIcon: const Icon(Icons.search_rounded, size: 20),
               filled: true,
               fillColor: softBg,
-              contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              contentPadding: const EdgeInsets.symmetric(vertical: 12),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(14),
                 borderSide: BorderSide.none,
@@ -948,7 +991,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         ],
 
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
 
         CategoryPillBar(
           selectedTab: _selectedTopTab,
@@ -960,7 +1003,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           isVaultUnlocked: widget.store.isVaultUnlocked,
         ),
 
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
 
         Expanded(
           child: _buildTopTabContent(),
@@ -994,106 +1037,59 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _buildAllNotesGrid() {
     List<StickyNote> baseNotes;
     switch (_allFilter) {
-      case _AllNotesFilter.all:
+      case AllNotesStatusFilter.all:
         baseNotes = widget.store.publicNotes;
         break;
-      case _AllNotesFilter.unreviewed:
+      case AllNotesStatusFilter.unreviewed:
         baseNotes = widget.store.unreviewedNotes;
         break;
-      case _AllNotesFilter.unimportant:
+      case AllNotesStatusFilter.unimportant:
         baseNotes = widget.store.unimportantNotes;
         break;
     }
 
+    final searchFilteredBase = _filterNotes(baseNotes, applyContentFilter: false);
+    final pointsCount = searchFilteredBase.where((n) => n.hasBullets).length;
+    final checklistCount = searchFilteredBase.where((n) => n.hasChecklist).length;
+    final plainCount = searchFilteredBase
+        .where((n) => !n.isPointsNote && !n.hasChecklist && !n.hasBullets)
+        .length;
+
     final notes = _filterNotes(baseNotes);
-    final inkPrimary = AppColors.inkPrimaryOf(context);
-    final canvasBg = AppColors.canvasOf(context);
 
     return Column(
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    _MiniFilterChip(
-                      label: 'All (${widget.store.totalPublicCount})',
-                      selected: _allFilter == _AllNotesFilter.all,
-                      onTap: () =>
-                          setState(() => _allFilter = _AllNotesFilter.all),
-                    ),
-                    const SizedBox(width: 6),
-                    _MiniFilterChip(
-                      label: 'Inbox (${widget.store.unreviewedCount})',
-                      selected: _allFilter == _AllNotesFilter.unreviewed,
-                      onTap: () => setState(
-                          () => _allFilter = _AllNotesFilter.unreviewed),
-                    ),
-                    const SizedBox(width: 6),
-                    _MiniFilterChip(
-                      label: 'Later (${widget.store.unimportantCount})',
-                      selected: _allFilter == _AllNotesFilter.unimportant,
-                      onTap: () => setState(
-                          () => _allFilter = _AllNotesFilter.unimportant),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            GestureDetector(
-              key: const Key('all_notes_slide_cta'),
-              onTap: () => _openSlideNotes(
-                scope: _allFilter == _AllNotesFilter.unimportant
-                    ? DeckScope.unimportantOnly
-                    : (_allFilter == _AllNotesFilter.unreviewed
-                        ? DeckScope.unreviewedOnly
-                        : DeckScope.allInScope),
-              ),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: inkPrimary,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.style_rounded, size: 13, color: canvasBg),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Slide',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: canvasBg,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+        NotesFilterAndViewBar(
+          statusFilter: _allFilter,
+          onStatusChanged: (f) => setState(() => _allFilter = f),
+          totalCount: widget.store.totalPublicCount,
+          inboxCount: widget.store.unreviewedCount,
+          laterCount: widget.store.unimportantCount,
+          contentFilter: _contentFilter,
+          onContentChanged: (f) => setState(() => _contentFilter = f),
+          pointsCount: pointsCount,
+          checklistCount: checklistCount,
+          plainCount: plainCount,
+          viewMode: widget.store.viewMode,
+          onViewModeChanged: (m) => widget.store.setViewMode(m),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 14),
         Expanded(
           child: notes.isEmpty
               ? _buildEmptyNotesState(
-                  title: _searchQuery.isNotEmpty
+                  title: _searchQuery.isNotEmpty ||
+                          _contentFilter != NoteContentFilter.all
                       ? 'No matching notes'
                       : 'No notes in this view',
-                  subtitle: _searchQuery.isNotEmpty
-                      ? 'Try a different keyword.'
+                  subtitle: _searchQuery.isNotEmpty ||
+                          _contentFilter != NoteContentFilter.all
+                      ? 'Try a different filter or search keyword.'
                       : 'Tap + to jot down a sticky note, or switch filter.',
                 )
               : DraggableNotesGrid(
                   store: widget.store,
                   notes: notes,
+                  viewMode: widget.store.viewMode,
                   showStackBackOnFirst: true,
                   onTapNote: (note) => showNoteEditorSheet(
                     context: context,
@@ -1108,52 +1104,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildImpNotesGrid() {
-    final notes = _filterNotes(widget.store.importantNotes);
+    final baseImp = widget.store.importantNotes;
+    final searchImp = _filterNotes(baseImp, applyContentFilter: false);
+    final pointsCount = searchImp.where((n) => n.hasBullets).length;
+    final checklistCount = searchImp.where((n) => n.hasChecklist).length;
+    final plainCount = searchImp
+        .where((n) => !n.isPointsNote && !n.hasChecklist && !n.hasBullets)
+        .length;
+
+    final notes = _filterNotes(baseImp);
     final inkPrimary = AppColors.inkPrimaryOf(context);
     final inkSecondary = AppColors.inkSecondaryOf(context);
     final inkMuted = AppColors.inkMutedOf(context);
-    final softBg = AppColors.surfaceSoftOf(context);
     final canvasBg = AppColors.canvasOf(context);
 
     return Column(
       children: [
-        Row(
-          children: [
-            const Icon(Icons.star_rounded, size: 17, color: AppColors.impGold),
-            const SizedBox(width: 5),
-            Text(
-              '${notes.length} Important Notes',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: inkSecondary,
-              ),
-            ),
-            const Spacer(),
-            GestureDetector(
-              onTap: () => _openSlideNotes(scope: DeckScope.unreviewedOnly),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: softBg,
-                  borderRadius: BorderRadius.circular(20),
-                ),
-                child: Text(
-                  'Slide more →',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                    color: inkPrimary,
-                  ),
-                ),
-              ),
-            ),
-          ],
+        NotesFilterAndViewBar(
+          contentFilter: _contentFilter,
+          onContentChanged: (f) => setState(() => _contentFilter = f),
+          pointsCount: pointsCount,
+          checklistCount: checklistCount,
+          plainCount: plainCount,
+          viewMode: widget.store.viewMode,
+          onViewModeChanged: (m) => widget.store.setViewMode(m),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         Expanded(
           child: notes.isEmpty
               ? Center(
@@ -1169,7 +1145,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                         const SizedBox(height: 12),
                         Text(
-                          'No IMP Notes yet',
+                          _contentFilter != NoteContentFilter.all
+                              ? 'No matching IMP Notes'
+                              : 'No IMP Notes yet',
                           style: TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.w700,
@@ -1178,7 +1156,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Swipe RIGHT on cards in Slide Notes to promote them to Important.',
+                          _contentFilter != NoteContentFilter.all
+                              ? 'Switch back to All Types to see every IMP note.'
+                              : 'Swipe RIGHT on cards in Slide Notes to promote them to Important.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 13,
@@ -1194,8 +1174,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               borderRadius: BorderRadius.circular(12),
                             ),
                           ),
-                          onPressed: () => _openSlideNotes(),
-                          child: const Text('Start Sliding'),
+                          onPressed: () {
+                            if (_contentFilter != NoteContentFilter.all) {
+                              setState(
+                                  () => _contentFilter = NoteContentFilter.all);
+                            } else {
+                              _openSlideNotes();
+                            }
+                          },
+                          child: Text(_contentFilter != NoteContentFilter.all
+                              ? 'Show All Types'
+                              : 'Start Sliding'),
                         ),
                       ],
                     ),
@@ -1204,6 +1193,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               : DraggableNotesGrid(
                   store: widget.store,
                   notes: notes,
+                  viewMode: widget.store.viewMode,
                   onTapNote: (note) => showNoteEditorSheet(
                     context: context,
                     store: widget.store,
@@ -1225,12 +1215,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final canvasBg = AppColors.canvasOf(context);
 
     return GridView.builder(
-      padding: const EdgeInsets.only(bottom: 92),
+      padding: const EdgeInsets.only(top: 2, bottom: 96),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-        childAspectRatio: 0.96,
+        crossAxisSpacing: 14,
+        mainAxisSpacing: 16,
+        childAspectRatio: 0.94,
       ),
       itemCount: cols.length + 1,
       itemBuilder: (context, index) {
@@ -1500,6 +1490,78 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             style: TextStyle(fontSize: 13.5, color: inkSecondary),
           ),
           const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: softBg,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: _authSync.isSignedIn
+                        ? AppColors.impGreen.withOpacity(0.16)
+                        : AppColors.vaultIndigo.withOpacity(0.14),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Icon(
+                    _authSync.isSignedIn
+                        ? Icons.verified_rounded
+                        : Icons.person_outline_rounded,
+                    color: _authSync.isSignedIn
+                        ? AppColors.impGreen
+                        : AppColors.vaultIndigo,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _authSync.isSignedIn
+                            ? _authSync.user!.displayName
+                            : 'Cloud Account & Login',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: inkPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _authSync.isSignedIn
+                            ? '${_authSync.user!.email} • Tap to sync'
+                            : 'Sign in with Email or Google to sync notes',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: inkSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                FilledButton(
+                  key: const Key('insights_account_btn'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: inkPrimary,
+                    foregroundColor: AppColors.canvasOf(context),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: _openAccountSheet,
+                  child: Text(_authSync.isSignedIn ? 'Account' : 'Login'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -2046,49 +2108,6 @@ class _CollectionEditorDialogState extends State<_CollectionEditorDialog> {
           child: Text(isEdit ? 'Save' : 'Create'),
         ),
       ],
-    );
-  }
-}
-
-class _MiniFilterChip extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _MiniFilterChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final inkPrimary = AppColors.inkPrimaryOf(context);
-    final inkSecondary = AppColors.inkSecondaryOf(context);
-    final softBg = AppColors.surfaceSoftOf(context);
-    final borderSubtle = AppColors.borderSubtleOf(context);
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected ? softBg : Colors.transparent,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(
-            color: selected ? inkPrimary : borderSubtle,
-            width: 1,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? inkPrimary : inkSecondary,
-          ),
-        ),
-      ),
     );
   }
 }

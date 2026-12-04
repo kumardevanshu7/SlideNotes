@@ -4,6 +4,7 @@ import '../models/note_models.dart';
 import '../screens/full_page_note_screen.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import 'checklist_items_editor.dart';
 import 'sticky_note_card.dart';
 
 Future<NoteEditorResult?> showNoteEditorSheet({
@@ -76,6 +77,8 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
   late String _collectionId;
   late NoteImportance _importance;
   late bool _inVault;
+  late bool _isChecklistMode;
+  bool _autoFocusChecklist = false;
   String _prevContent = '';
 
   bool get _isEditing => widget.existingNote != null;
@@ -95,6 +98,7 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
     );
     _importance = n?.importance ?? widget.initialImportance;
     _inVault = n?.inVault ?? widget.initialInVault;
+    _isChecklistMode = NotePointParser.hasChecklistContent(_prevContent);
     _contentController.addListener(_onContentChanged);
   }
 
@@ -138,6 +142,9 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
   }
 
   void _insertBulletPrefix(String prefix) {
+    if (_isChecklistMode) {
+      setState(() => _isChecklistMode = false);
+    }
     final text = _contentController.text;
     final sel = _contentController.selection;
     final cursor = sel.isValid ? sel.baseOffset : text.length;
@@ -153,6 +160,34 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
       selection:
           TextSelection.collapsed(offset: before.length + inserted.length),
     );
+  }
+
+  void _toggleChecklistMode() {
+    if (_isChecklistMode) {
+      final plain =
+          ChecklistItemsEditor.convertBackToPlainText(_contentController.text);
+      _prevContent = plain;
+      _contentController.value = TextEditingValue(
+        text: plain,
+        selection: TextSelection.collapsed(offset: plain.length),
+      );
+      setState(() {
+        _isChecklistMode = false;
+        _autoFocusChecklist = false;
+      });
+    } else {
+      final normalized =
+          ChecklistItemsEditor.normalizeAsChecklist(_contentController.text);
+      _prevContent = normalized;
+      _contentController.value = TextEditingValue(
+        text: normalized,
+        selection: TextSelection.collapsed(offset: normalized.length),
+      );
+      setState(() {
+        _isChecklistMode = true;
+        _autoFocusChecklist = true;
+      });
+    }
   }
 
   Future<void> _expandToFullPage() async {
@@ -202,7 +237,14 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
 
   void _saveAndClose() {
     final title = _titleController.text.trim();
-    final content = _contentController.text.trim();
+    var content = _contentController.text.trim();
+    if (_isChecklistMode) {
+      content = content
+          .split('\n')
+          .where((l) => l.trim() != '[ ]' && l.trim() != '[x]')
+          .join('\n')
+          .trim();
+    }
     if (title.isEmpty && content.isEmpty) {
       Navigator.of(context).pop(
         const NoteEditorResult(action: NoteEditorAction.cancelled),
@@ -278,14 +320,14 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
         child: SafeArea(
           top: false,
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+            padding: const EdgeInsets.fromLTRB(22, 12, 22, 26),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Center(
                   child: Container(
-                    width: 40,
+                    width: 42,
                     height: 4,
                     decoration: BoxDecoration(
                       color: borderSubtle,
@@ -293,7 +335,7 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
                 Row(
                   children: [
                     Expanded(
@@ -302,7 +344,7 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 17.5,
+                          fontSize: 18,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.3,
                           color: inkPrimary,
@@ -312,7 +354,7 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                     IconButton(
                       key: const Key('editor_fullpage_btn'),
                       constraints:
-                          const BoxConstraints(minWidth: 36, minHeight: 36),
+                          const BoxConstraints(minWidth: 38, minHeight: 38),
                       padding: EdgeInsets.zero,
                       visualDensity: VisualDensity.compact,
                       onPressed: _expandToFullPage,
@@ -323,11 +365,12 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                       ),
                       tooltip: 'Expand to Full Page',
                     ),
-                    if (_isEditing)
+                    if (_isEditing) ...[
+                      const SizedBox(width: 4),
                       IconButton(
                         key: const Key('editor_delete_btn'),
                         constraints:
-                            const BoxConstraints(minWidth: 36, minHeight: 36),
+                            const BoxConstraints(minWidth: 38, minHeight: 38),
                         padding: EdgeInsets.zero,
                         visualDensity: VisualDensity.compact,
                         onPressed: _deleteNote,
@@ -338,15 +381,16 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                         ),
                         tooltip: 'Move to Trash',
                       ),
-                    const SizedBox(width: 4),
+                    ],
+                    const SizedBox(width: 8),
                     FilledButton(
                       key: const Key('editor_save_btn'),
                       style: FilledButton.styleFrom(
                         backgroundColor: inkPrimary,
                         foregroundColor: canvasBg,
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
+                          horizontal: 18,
+                          vertical: 11,
                         ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
@@ -360,27 +404,29 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 16),
                 CustomPaint(
                   painter: StickyNotePainter(
                     backgroundColor: palette.background,
                     foldColor: palette.foldColor,
-                    cornerRadius: 18,
+                    cornerRadius: 20,
                     foldSize: 28,
                     drawShadow: true,
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                    padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         TextField(
                           key: const Key('editor_title_field'),
                           controller: _titleController,
                           textCapitalization: TextCapitalization.sentences,
                           style: TextStyle(
-                            fontSize: 18.5,
+                            fontSize: 19,
                             fontWeight: FontWeight.w700,
+                            height: 1.25,
                             color: palette.textColor,
                             letterSpacing: -0.2,
                           ),
@@ -392,78 +438,81 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                             ),
                             border: InputBorder.none,
                             isDense: true,
+                            contentPadding:
+                                const EdgeInsets.symmetric(vertical: 4),
                           ),
                         ),
-                        const SizedBox(height: 4),
-                        TextField(
-                          key: const Key('editor_content_field'),
-                          controller: _contentController,
-                          textCapitalization: TextCapitalization.sentences,
-                          maxLines: 6,
-                          minLines: 4,
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            height: 1.42,
-                            color: palette.mutedColor,
-                          ),
-                          decoration: InputDecoration(
-                            hintText:
-                                'Write your idea, or add bullet points below...',
-                            hintStyle: TextStyle(
-                              color: palette.mutedColor.withOpacity(0.55),
+                        const SizedBox(height: 10),
+                        if (_isChecklistMode)
+                          ChecklistItemsEditor(
+                            key: const Key('editor_checklist_widget'),
+                            contentController: _contentController,
+                            palette: palette,
+                            autoFocusFirstEmpty: _autoFocusChecklist,
+                          )
+                        else
+                          TextField(
+                            key: const Key('editor_content_field'),
+                            controller: _contentController,
+                            textCapitalization: TextCapitalization.sentences,
+                            maxLines: 6,
+                            minLines: 4,
+                            style: TextStyle(
+                              fontSize: 15,
+                              height: 1.48,
+                              color: palette.mutedColor,
                             ),
-                            border: InputBorder.none,
-                            isDense: true,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  children: [
-                                    _QuickPointPill(
-                                      icon: Icons.format_list_bulleted_rounded,
-                                      label: '+ Point',
-                                      textColor: palette.textColor,
-                                      bgColor:
-                                          palette.foldColor.withOpacity(0.18),
-                                      onTap: () => _insertBulletPrefix('• '),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    _QuickPointPill(
-                                      icon: Icons.check_box_outlined,
-                                      label: '+ Check',
-                                      textColor: palette.textColor,
-                                      bgColor:
-                                          palette.foldColor.withOpacity(0.18),
-                                      onTap: () => _insertBulletPrefix('[ ] '),
-                                    ),
-                                  ],
-                                ),
+                            decoration: InputDecoration(
+                              hintText:
+                                  'Write your idea, or add bullet/check items below...',
+                              hintStyle: TextStyle(
+                                color: palette.mutedColor.withOpacity(0.55),
                               ),
+                              border: InputBorder.none,
+                              isDense: true,
+                              contentPadding:
+                                  const EdgeInsets.symmetric(vertical: 4),
                             ),
-                            const SizedBox(width: 8),
-                            GestureDetector(
-                              onTap: _expandToFullPage,
-                              child: Text(
-                                'Full Page ⤢',
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: palette.foldColor,
-                                ),
+                          ),
+                        const SizedBox(height: 14),
+                        Padding(
+                          padding: const EdgeInsets.only(right: 22),
+                          child: Wrap(
+                            spacing: 10,
+                            runSpacing: 8,
+                            children: [
+                              _QuickPointPill(
+                                key: const Key('editor_point_pill'),
+                                icon: Icons.format_list_bulleted_rounded,
+                                label: '+ Point',
+                                textColor: palette.textColor,
+                                bgColor: palette.foldColor.withOpacity(0.18),
+                                onTap: () => _insertBulletPrefix('• '),
                               ),
-                            ),
-                          ],
+                              _QuickPointPill(
+                                key: const Key('editor_check_pill'),
+                                icon: _isChecklistMode
+                                    ? Icons.check_box_rounded
+                                    : Icons.check_box_outlined,
+                                label: _isChecklistMode
+                                    ? 'Checkboxes ✓'
+                                    : '+ Check',
+                                textColor: _isChecklistMode
+                                    ? Colors.white
+                                    : palette.textColor,
+                                bgColor: _isChecklistMode
+                                    ? palette.foldColor
+                                    : palette.foldColor.withOpacity(0.18),
+                                onTap: _toggleChecklistMode,
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 20),
                 Row(
                   children: [
                     Text(
@@ -512,7 +561,7 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 18),
                 Text(
                   'Collection',
                   style: TextStyle(
@@ -550,7 +599,7 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                     }).toList(),
                   ),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 18),
                 Row(
                   children: [
                     Expanded(
@@ -631,6 +680,7 @@ class _QuickPointPill extends StatelessWidget {
   final VoidCallback onTap;
 
   const _QuickPointPill({
+    super.key,
     required this.icon,
     required this.label,
     required this.textColor,

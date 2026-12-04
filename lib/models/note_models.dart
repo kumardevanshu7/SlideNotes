@@ -4,6 +4,21 @@ enum NoteImportance {
   unimportant,
 }
 
+enum NotesViewMode {
+  list,
+  horizontal,
+  grid1,
+  grid2,
+  grid3,
+}
+
+enum NoteContentFilter {
+  all,
+  points,
+  checklist,
+  plain,
+}
+
 enum HomeCategoryTab {
   allNotes,
   impNotes,
@@ -123,6 +138,10 @@ class StickyNote {
   bool get isDeleted => deletedAt != null;
 
   bool get isPointsNote => NotePointParser.isPointsContent(content);
+
+  bool get hasChecklist => NotePointParser.hasChecklistContent(content);
+
+  bool get hasBullets => NotePointParser.hasBulletOrNumberContent(content);
 
   List<NotePointLine> get parsedPoints => NotePointParser.parsePoints(content);
 
@@ -255,6 +274,40 @@ class NotePointParser {
       }
     }
     return pointCount >= 2 || (lines.length == 1 && pointCount == 1);
+  }
+
+  static bool hasChecklistContent(String content) {
+    for (final raw in content.split('\n')) {
+      final line = raw.trim();
+      if (line.isNotEmpty && _checkRegex.hasMatch(line)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static bool hasBulletOrNumberContent(String content) {
+    for (final raw in content.split('\n')) {
+      final line = raw.trim();
+      if (line.isNotEmpty &&
+          (_bulletRegex.hasMatch(line) || _numberedRegex.hasMatch(line))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static bool matchesContentFilter(StickyNote note, NoteContentFilter filter) {
+    switch (filter) {
+      case NoteContentFilter.all:
+        return true;
+      case NoteContentFilter.points:
+        return note.hasBullets;
+      case NoteContentFilter.checklist:
+        return note.hasChecklist;
+      case NoteContentFilter.plain:
+        return !note.isPointsNote && !note.hasChecklist && !note.hasBullets;
+    }
   }
 
   static List<NotePointLine> parsePoints(String content) {

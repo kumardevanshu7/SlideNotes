@@ -4,10 +4,11 @@ import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/draggable_notes_grid.dart';
 import '../widgets/note_editor_sheet.dart';
+import '../widgets/notes_toolbar.dart';
 import '../widgets/sticky_note_card.dart';
 import 'slide_notes_screen.dart';
 
-class CollectionDetailScreen extends StatelessWidget {
+class CollectionDetailScreen extends StatefulWidget {
   final NotesStore store;
   final NoteCollection collection;
   final VoidCallback? onJumpToImp;
@@ -19,15 +20,22 @@ class CollectionDetailScreen extends StatelessWidget {
     this.onJumpToImp,
   });
 
+  @override
+  State<CollectionDetailScreen> createState() => _CollectionDetailScreenState();
+}
+
+class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
+  NoteContentFilter _contentFilter = NoteContentFilter.all;
+
   void _openSlideDeck(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => SlideNotesScreen(
-          store: store,
-          initialCollectionId: collection.id,
+          store: widget.store,
+          initialCollectionId: widget.collection.id,
           onViewImpNotes: () {
             Navigator.of(context).pop();
-            onJumpToImp?.call();
+            widget.onJumpToImp?.call();
           },
         ),
       ),
@@ -42,22 +50,31 @@ class CollectionDetailScreen extends StatelessWidget {
     final inkMuted = AppColors.inkMutedOf(context);
 
     return AnimatedBuilder(
-      animation: store,
+      animation: widget.store,
       builder: (context, _) {
-        final notes = store.notesForCollection(collection.id);
-        final unreviewedInCol = notes
+        final allNotes = widget.store.notesForCollection(widget.collection.id);
+        final pointsCount = allNotes.where((n) => n.hasBullets).length;
+        final checklistCount = allNotes.where((n) => n.hasChecklist).length;
+        final plainCount = allNotes
+            .where((n) => !n.isPointsNote && !n.hasChecklist && !n.hasBullets)
+            .length;
+        final notes = allNotes
+            .where((n) => NotePointParser.matchesContentFilter(n, _contentFilter))
+            .toList();
+
+        final unreviewedInCol = allNotes
             .where((n) => n.importance == NoteImportance.unreviewed)
             .length;
 
         return Scaffold(
           backgroundColor: canvasBg,
           floatingActionButton: StickyFabButton(
-            tooltip: 'Add note to ${collection.name}',
+            tooltip: 'Add note to ${widget.collection.name}',
             onPressed: () {
               showNoteEditorSheet(
                 context: context,
-                store: store,
-                initialCollectionId: collection.id,
+                store: widget.store,
+                initialCollectionId: widget.collection.id,
               );
             },
           ),
@@ -66,7 +83,7 @@ class CollectionDetailScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 10, 16, 8),
+                  padding: const EdgeInsets.fromLTRB(10, 12, 20, 8),
                   child: Row(
                     children: [
                       IconButton(
@@ -78,7 +95,7 @@ class CollectionDetailScreen extends StatelessWidget {
                         ),
                       ),
                       Text(
-                        collection.emoji,
+                        widget.collection.emoji,
                         style: const TextStyle(fontSize: 22),
                       ),
                       const SizedBox(width: 8),
@@ -87,7 +104,7 @@ class CollectionDetailScreen extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              collection.name,
+                              widget.collection.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -98,7 +115,7 @@ class CollectionDetailScreen extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              '${notes.length} notes${unreviewedInCol > 0 ? ' • $unreviewedInCol unreviewed' : ''}',
+                              '${allNotes.length} notes${unreviewedInCol > 0 ? ' • $unreviewedInCol unreviewed' : ''}',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: inkMuted,
@@ -133,7 +150,18 @@ class CollectionDetailScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-                const SizedBox(height: 6),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+                  child: NotesFilterAndViewBar(
+                    contentFilter: _contentFilter,
+                    onContentChanged: (f) => setState(() => _contentFilter = f),
+                    pointsCount: pointsCount,
+                    checklistCount: checklistCount,
+                    plainCount: plainCount,
+                    viewMode: widget.store.viewMode,
+                    onViewModeChanged: (m) => widget.store.setViewMode(m),
+                  ),
+                ),
                 Expanded(
                   child: notes.isEmpty
                       ? Center(
@@ -143,12 +171,14 @@ class CollectionDetailScreen extends StatelessWidget {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Text(
-                                  collection.emoji,
+                                  widget.collection.emoji,
                                   style: const TextStyle(fontSize: 40),
                                 ),
                                 const SizedBox(height: 12),
                                 Text(
-                                  'No notes in ${collection.name} yet',
+                                  _contentFilter != NoteContentFilter.all
+                                      ? 'No matching notes in ${widget.collection.name}'
+                                      : 'No notes in ${widget.collection.name} yet',
                                   style: TextStyle(
                                     fontSize: 16.5,
                                     fontWeight: FontWeight.w700,
@@ -157,7 +187,9 @@ class CollectionDetailScreen extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  'Tap the + button below to create a sticky note in this collection.',
+                                  _contentFilter != NoteContentFilter.all
+                                      ? 'Switch Type filter back to All Types.'
+                                      : 'Tap the + button below to create a sticky note in this collection.',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 13,
@@ -169,19 +201,20 @@ class CollectionDetailScreen extends StatelessWidget {
                           ),
                         )
                       : Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
                           child: DraggableNotesGrid(
-                            store: store,
+                            store: widget.store,
                             notes: notes,
+                            viewMode: widget.store.viewMode,
                             showStackBackOnFirst: true,
                             onTapNote: (note) => showNoteEditorSheet(
                               context: context,
-                              store: store,
+                              store: widget.store,
                               existingNote: note,
                             ),
                             onMenuNote: (note) => showNoteEditorSheet(
                               context: context,
-                              store: store,
+                              store: widget.store,
                               existingNote: note,
                             ),
                           ),

@@ -114,6 +114,8 @@ class StickyNoteCard extends StatelessWidget {
   final String? collectionLabel;
   final bool showStackBack;
   final bool isDragging;
+  final bool compact;
+  final int maxVisiblePoints;
   final VoidCallback? onTap;
   final VoidCallback? onMenuTap;
   final ValueChanged<int>? onToggleChecklistLine;
@@ -124,6 +126,8 @@ class StickyNoteCard extends StatelessWidget {
     this.collectionLabel,
     this.showStackBack = false,
     this.isDragging = false,
+    this.compact = false,
+    this.maxVisiblePoints = 4,
     this.onTap,
     this.onMenuTap,
     this.onToggleChecklistLine,
@@ -133,28 +137,30 @@ class StickyNoteCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = AppColors.paletteOf(context, note.colorId);
     final isPoints = note.isPointsNote;
+    final hasChecklist = note.hasChecklist;
     final inkPrimary = AppColors.inkPrimaryOf(context);
 
     Widget cardBody = CustomPaint(
       painter: StickyNotePainter(
         backgroundColor: palette.background,
         foldColor: palette.foldColor,
-        cornerRadius: 15,
-        foldSize: 22,
+        cornerRadius: compact ? 13 : 16,
+        foldSize: compact ? 18 : 22,
         drawShadow: !isDragging,
-        borderColor: isPoints
-            ? palette.foldColor.withOpacity(0.32)
-            : null,
+        borderColor:
+            isPoints ? palette.foldColor.withOpacity(0.32) : null,
         borderWidth: 1.2,
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 12, 12, 16),
+        padding: compact
+            ? const EdgeInsets.fromLTRB(11, 10, 10, 12)
+            : const EdgeInsets.fromLTRB(16, 14, 14, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                if (collectionLabel != null)
+                if (!compact && collectionLabel != null)
                   Expanded(
                     child: Text(
                       collectionLabel!,
@@ -170,49 +176,22 @@ class StickyNoteCard extends StatelessWidget {
                   )
                 else
                   const Spacer(),
-                if (isPoints)
-                  Container(
-                    margin: const EdgeInsets.only(right: 4),
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
-                    decoration: BoxDecoration(
-                      color: palette.foldColor.withOpacity(0.18),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.format_list_bulleted_rounded,
-                          size: 10,
-                          color: palette.textColor,
-                        ),
-                        const SizedBox(width: 2),
-                        Text(
-                          'LIST',
-                          style: TextStyle(
-                            fontSize: 8.5,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.3,
-                            color: palette.textColor,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                const SizedBox(width: 4),
                 if (note.inVault)
-                  const Padding(
-                    padding: EdgeInsets.only(right: 2),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 4),
                     child: Icon(
                       Icons.lock_rounded,
-                      size: 13,
+                      size: compact ? 11.5 : 13,
                       color: AppColors.vaultIndigo,
                     ),
                   )
                 else if (note.importance == NoteImportance.important)
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 5.5, vertical: 2),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: compact ? 4.5 : 6,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: inkPrimary.withOpacity(0.10),
                       borderRadius: BorderRadius.circular(20),
@@ -222,25 +201,28 @@ class StickyNoteCard extends StatelessWidget {
                       children: [
                         Icon(
                           Icons.star_rounded,
-                          size: 10.5,
+                          size: compact ? 9.5 : 10.5,
                           color: palette.textColor,
                         ),
-                        const SizedBox(width: 2),
-                        Text(
-                          'IMP',
-                          style: TextStyle(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w700,
-                            color: palette.textColor,
+                        if (!compact) ...[
+                          const SizedBox(width: 2),
+                          Text(
+                            'IMP',
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w700,
+                              color: palette.textColor,
+                            ),
                           ),
-                        ),
+                        ],
                       ],
                     ),
                   )
-                else if (note.importance == NoteImportance.unimportant)
+                else if (!compact &&
+                    note.importance == NoteImportance.unimportant)
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
                       color: inkPrimary.withOpacity(0.06),
                       borderRadius: BorderRadius.circular(20),
@@ -266,7 +248,7 @@ class StickyNoteCard extends StatelessWidget {
                             const EdgeInsets.only(left: 4, top: 2, bottom: 2),
                         child: Icon(
                           Icons.more_vert_rounded,
-                          size: 16,
+                          size: compact ? 14 : 16,
                           color: palette.mutedColor.withOpacity(0.85),
                         ),
                       ),
@@ -274,45 +256,85 @@ class StickyNoteCard extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 5),
+            SizedBox(height: compact ? 5 : 8),
             Text(
               note.title.isEmpty ? 'Untitled note' : note.title,
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 15,
+                fontSize: compact ? 13.2 : 15.5,
                 fontWeight: FontWeight.w700,
-                height: 1.18,
+                height: 1.2,
                 letterSpacing: -0.2,
                 color: palette.textColor,
               ),
             ),
             if (isPoints) ...[
               Container(
-                margin: const EdgeInsets.symmetric(vertical: 6),
+                margin: EdgeInsets.symmetric(vertical: compact ? 5 : 8),
                 height: 1,
-                width: 36,
+                width: compact ? 28 : 40,
                 color: palette.foldColor.withOpacity(0.45),
               ),
               Expanded(
                 child: _PointsPreviewList(
                   points: note.parsedPoints,
                   palette: palette,
+                  maxItems: maxVisiblePoints,
+                  compact: compact,
                   onToggleChecklistLine: onToggleChecklistLine,
                 ),
               ),
             ] else ...[
-              const SizedBox(height: 6),
+              SizedBox(height: compact ? 4 : 8),
               Expanded(
                 child: Text(
                   note.content,
-                  maxLines: 6,
+                  maxLines: compact ? 4 : 6,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: compact ? 11 : 12.5,
                     fontWeight: FontWeight.w400,
-                    height: 1.38,
+                    height: 1.42,
                     color: palette.mutedColor,
+                  ),
+                ),
+              ),
+            ],
+            if (isPoints && !compact) ...[
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.only(right: 22),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: palette.foldColor.withOpacity(0.16),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        hasChecklist
+                            ? Icons.check_box_outlined
+                            : Icons.format_list_bulleted_rounded,
+                        size: 10.5,
+                        color: palette.textColor,
+                      ),
+                      const SizedBox(width: 3),
+                      Text(
+                        'LIST',
+                        style: TextStyle(
+                          fontSize: 8.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.3,
+                          color: palette.textColor,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -337,8 +359,8 @@ class StickyNoteCard extends StatelessWidget {
                 painter: StickyNotePainter(
                   backgroundColor: palette.stackBack,
                   foldColor: palette.foldColor.withOpacity(0.55),
-                  cornerRadius: 15,
-                  foldSize: 20,
+                  cornerRadius: compact ? 13 : 16,
+                  foldSize: compact ? 16 : 20,
                   drawShadow: false,
                 ),
               ),
@@ -356,115 +378,446 @@ class StickyNoteCard extends StatelessWidget {
   }
 }
 
-class _PointsPreviewList extends StatelessWidget {
-  final List<NotePointLine> points;
-  final StickyPalette palette;
+/// Full-width horizontal sticky list tile for `NotesViewMode.list`.
+class StickyNoteListTile extends StatelessWidget {
+  final StickyNote note;
+  final String? collectionLabel;
+  final bool isDragging;
+  final VoidCallback? onTap;
+  final VoidCallback? onMenuTap;
   final ValueChanged<int>? onToggleChecklistLine;
 
-  const _PointsPreviewList({
-    required this.points,
-    required this.palette,
+  const StickyNoteListTile({
+    super.key,
+    required this.note,
+    this.collectionLabel,
+    this.isDragging = false,
+    this.onTap,
+    this.onMenuTap,
     this.onToggleChecklistLine,
   });
 
   @override
   Widget build(BuildContext context) {
-    final visible = points.take(4).toList();
-    final remaining = points.length - visible.length;
+    final palette = AppColors.paletteOf(context, note.colorId);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final isPoints = note.isPointsNote;
+    final hasChecklist = note.hasChecklist;
+    final pts = note.parsedPoints;
+    final visiblePts = pts.take(3).toList();
+    final remaining = pts.length - visiblePts.length;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final pt in visible)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: pt.isChecklist && onToggleChecklistLine != null
-                  ? () {
-                      HapticFeedback.selectionClick();
-                      onToggleChecklistLine!(pt.sourceLineIndex);
-                    }
-                  : null,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (pt.isChecklist)
-                    Container(
-                      margin: const EdgeInsets.only(top: 1.5, right: 6),
-                      width: 13,
-                      height: 13,
-                      decoration: BoxDecoration(
-                        color: pt.isChecked
-                            ? palette.foldColor
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(3.5),
-                        border: Border.all(
-                          color: palette.foldColor,
-                          width: 1.4,
-                        ),
-                      ),
-                      child: pt.isChecked
-                          ? const Icon(
-                              Icons.check_rounded,
-                              size: 9.5,
-                              color: Colors.white,
-                            )
-                          : null,
-                    )
-                  else if (pt.marker != '•')
-                    Padding(
-                      padding: const EdgeInsets.only(right: 5),
-                      child: Text(
-                        pt.marker,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: palette.foldColor,
-                        ),
-                      ),
-                    )
-                  else
-                    Container(
-                      margin: const EdgeInsets.only(top: 5, right: 6),
-                      width: 5.5,
-                      height: 5.5,
-                      decoration: BoxDecoration(
-                        color: palette.foldColor,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                  Expanded(
-                    child: Text(
-                      pt.text.isEmpty ? 'Item' : pt.text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        height: 1.25,
-                        decoration:
-                            pt.isChecked ? TextDecoration.lineThrough : null,
-                        color: pt.isChecked
-                            ? palette.mutedColor.withOpacity(0.6)
-                            : palette.textColor.withOpacity(0.88),
-                      ),
-                    ),
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        decoration: BoxDecoration(
+          color: palette.background,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: palette.foldColor.withOpacity(0.28),
+            width: 1,
+          ),
+          boxShadow: isDragging
+              ? null
+              : [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.08),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
                   ),
                 ],
+        ),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                width: 6,
+                decoration: BoxDecoration(
+                  color: palette.foldColor,
+                  borderRadius: const BorderRadius.horizontal(
+                    left: Radius.circular(17),
+                  ),
+                ),
               ),
-            ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          if (collectionLabel != null)
+                            Expanded(
+                              child: Text(
+                                collectionLabel!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.mutedColor.withOpacity(0.85),
+                                ),
+                              ),
+                            )
+                          else
+                            const Spacer(),
+                          const SizedBox(width: 8),
+                          if (isPoints)
+                            Container(
+                              margin: const EdgeInsets.only(right: 6),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: palette.foldColor.withOpacity(0.18),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    hasChecklist
+                                        ? Icons.check_box_outlined
+                                        : Icons.format_list_bulleted_rounded,
+                                    size: 11,
+                                    color: palette.textColor,
+                                  ),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    'LIST',
+                                    style: TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w800,
+                                      color: palette.textColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (note.importance == NoteImportance.important)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: inkPrimary.withOpacity(0.10),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.star_rounded,
+                                    size: 11,
+                                    color: palette.textColor,
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Text(
+                                    'IMP',
+                                    style: TextStyle(
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: palette.textColor,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          else if (note.importance ==
+                              NoteImportance.unimportant)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: inkPrimary.withOpacity(0.06),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Text(
+                                'Later',
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.mutedColor,
+                                ),
+                              ),
+                            ),
+                          if (onMenuTap != null)
+                            GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: onMenuTap,
+                              child: Padding(
+                                padding: const EdgeInsets.only(left: 8),
+                                child: Icon(
+                                  Icons.more_vert_rounded,
+                                  size: 18,
+                                  color: palette.mutedColor,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        note.title.isEmpty ? 'Untitled note' : note.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: palette.textColor,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      if (isPoints)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final pt in visiblePts)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 5),
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: pt.isChecklist &&
+                                          onToggleChecklistLine != null
+                                      ? () {
+                                          HapticFeedback.selectionClick();
+                                          onToggleChecklistLine!(
+                                              pt.sourceLineIndex);
+                                        }
+                                      : null,
+                                  child: Row(
+                                    children: [
+                                      if (pt.isChecklist)
+                                        Container(
+                                          margin:
+                                              const EdgeInsets.only(right: 8),
+                                          width: 15,
+                                          height: 15,
+                                          decoration: BoxDecoration(
+                                            color: pt.isChecked
+                                                ? palette.foldColor
+                                                : Colors.transparent,
+                                            borderRadius:
+                                                BorderRadius.circular(4),
+                                            border: Border.all(
+                                              color: palette.foldColor,
+                                              width: 1.5,
+                                            ),
+                                          ),
+                                          child: pt.isChecked
+                                              ? const Icon(
+                                                  Icons.check_rounded,
+                                                  size: 11,
+                                                  color: Colors.white,
+                                                )
+                                              : null,
+                                        )
+                                      else
+                                        Container(
+                                          margin:
+                                              const EdgeInsets.only(right: 8),
+                                          width: 6,
+                                          height: 6,
+                                          decoration: BoxDecoration(
+                                            color: palette.foldColor,
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                      Expanded(
+                                        child: Text(
+                                          pt.text.isEmpty ? 'Item' : pt.text,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            decoration: pt.isChecked
+                                                ? TextDecoration.lineThrough
+                                                : null,
+                                            color: pt.isChecked
+                                                ? palette.mutedColor
+                                                    .withOpacity(0.6)
+                                                : palette.textColor
+                                                    .withOpacity(0.9),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            if (remaining > 0)
+                              Text(
+                                '+$remaining more items',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.foldColor,
+                                ),
+                              ),
+                          ],
+                        )
+                      else
+                        Text(
+                          note.content,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            height: 1.4,
+                            color: palette.mutedColor,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
-        if (remaining > 0)
-          Text(
-            '+$remaining more',
-            style: TextStyle(
-              fontSize: 10.5,
-              fontWeight: FontWeight.w600,
-              color: palette.foldColor,
-            ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PointsPreviewList extends StatelessWidget {
+  final List<NotePointLine> points;
+  final StickyPalette palette;
+  final int maxItems;
+  final bool compact;
+  final ValueChanged<int>? onToggleChecklistLine;
+
+  const _PointsPreviewList({
+    required this.points,
+    required this.palette,
+    this.maxItems = 4,
+    this.compact = false,
+    this.onToggleChecklistLine,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final itemHeight = compact ? 18.0 : 22.5;
+        const footerReserve = 16.0;
+        final availableH = constraints.maxHeight.isFinite
+            ? constraints.maxHeight
+            : (maxItems * itemHeight + footerReserve);
+
+        var fitCount =
+            ((availableH - footerReserve) / itemHeight).floor().clamp(1, maxItems);
+        if (fitCount >= points.length &&
+            points.length * itemHeight <= availableH) {
+          fitCount = points.length;
+        }
+        final visible = points.take(fitCount).toList();
+        final remaining = points.length - visible.length;
+
+        return ClipRect(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final pt in visible)
+                Padding(
+                  padding: EdgeInsets.only(bottom: compact ? 3.0 : 4.5),
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: pt.isChecklist && onToggleChecklistLine != null
+                        ? () {
+                            HapticFeedback.selectionClick();
+                            onToggleChecklistLine!(pt.sourceLineIndex);
+                          }
+                        : null,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (pt.isChecklist)
+                          Container(
+                            margin: EdgeInsets.only(
+                              top: 1.5,
+                              right: compact ? 5 : 7,
+                            ),
+                            width: compact ? 11.5 : 14,
+                            height: compact ? 11.5 : 14,
+                            decoration: BoxDecoration(
+                              color: pt.isChecked
+                                  ? palette.foldColor
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(3.5),
+                              border: Border.all(
+                                color: palette.foldColor,
+                                width: 1.4,
+                              ),
+                            ),
+                            child: pt.isChecked
+                                ? Icon(
+                                    Icons.check_rounded,
+                                    size: compact ? 8 : 10,
+                                    color: Colors.white,
+                                  )
+                                : null,
+                          )
+                        else if (pt.marker != '•')
+                          Padding(
+                            padding: const EdgeInsets.only(right: 5),
+                            child: Text(
+                              pt.marker,
+                              style: TextStyle(
+                                fontSize: compact ? 10 : 11,
+                                fontWeight: FontWeight.w700,
+                                color: palette.foldColor,
+                              ),
+                            ),
+                          )
+                        else
+                          Container(
+                            margin: EdgeInsets.only(
+                              top: compact ? 4.5 : 5.5,
+                              right: compact ? 5 : 7,
+                            ),
+                            width: compact ? 4.5 : 5.5,
+                            height: compact ? 4.5 : 5.5,
+                            decoration: BoxDecoration(
+                              color: palette.foldColor,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        Expanded(
+                          child: Text(
+                            pt.text.isEmpty ? 'Item' : pt.text,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: compact ? 10.8 : 12.2,
+                              fontWeight: FontWeight.w500,
+                              height: 1.22,
+                              decoration: pt.isChecked
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                              color: pt.isChecked
+                                  ? palette.mutedColor.withOpacity(0.6)
+                                  : palette.textColor.withOpacity(0.88),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              if (remaining > 0)
+                Text(
+                  '+$remaining more',
+                  style: TextStyle(
+                    fontSize: compact ? 9.5 : 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: palette.foldColor,
+                  ),
+                ),
+            ],
           ),
-      ],
+        );
+      },
     );
   }
 }

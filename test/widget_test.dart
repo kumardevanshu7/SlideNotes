@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slide_notes/main.dart';
 import 'package:slide_notes/models/note_models.dart';
 import 'package:slide_notes/screens/home_screen.dart';
+import 'package:slide_notes/services/auth_sync_service.dart';
 import 'package:slide_notes/services/ota_update_service.dart';
 import 'package:slide_notes/state/notes_store.dart';
 import 'package:slide_notes/theme/app_theme.dart';
@@ -665,7 +666,286 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Updated to v1.1.0!'), findsNothing);
     });
+
+    testWidgets(
+        'Editor shows interactive visual checkboxes instead of raw brackets and saves toggles',
+        (WidgetTester tester) async {
+      _usePhoneViewport(tester);
+      final store = await _createInMemoryStore();
+      await tester.pumpWidget(SlideNotesApp(store: store));
+      await tester.pumpAndSettle();
+
+      // Open existing checklist note ("to do:")
+      await tester.tap(find.text('to do:'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('editor_checklist_widget')), findsOneWidget);
+      expect(find.byKey(const Key('check_toggle_0')), findsOneWidget);
+      expect(find.byKey(const Key('check_item_field_0')), findsOneWidget);
+      expect(find.text('[ ] book stylist'), findsNothing);
+
+      // Toggle first checkbox and add a new item cleanly
+      await tester.tap(find.byKey(const Key('check_toggle_0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('add_check_item_btn')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const Key('check_item_field_4')),
+        'publish reel',
+      );
+      await tester.tap(find.byKey(const Key('editor_save_btn')));
+      await tester.pumpAndSettle();
+
+      final savedTodo = store.publicNotes.firstWhere((n) => n.title == 'to do:');
+      expect(savedTodo.content, contains('[x] book stylist'));
+      expect(savedTodo.content, contains('[ ] publish reel'));
+    });
+
+    testWidgets(
+        'Dropdown filters separate Points vs Checkbox and View dropdown switches Listing/Horizontal/1-2-3 Col',
+        (WidgetTester tester) async {
+      _usePhoneViewport(tester);
+      final store = await _createInMemoryStore();
+      await tester.pumpWidget(SlideNotesApp(store: store));
+      await tester.pumpAndSettle();
+
+      // Switch View Mode via dropdown -> Listing, Horizontal, 1 Col, 3 Col
+      await tester.tap(find.byKey(const Key('view_mode_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('view_mode_opt_list')));
+      await tester.pumpAndSettle();
+      expect(store.viewMode, NotesViewMode.list);
+      expect(find.byKey(const Key('notes_list_view')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('view_mode_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('view_mode_opt_horizontal')));
+      await tester.pumpAndSettle();
+      expect(store.viewMode, NotesViewMode.horizontal);
+      expect(find.byKey(const Key('notes_horizontal_view')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('view_mode_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('view_mode_opt_grid3')));
+      await tester.pumpAndSettle();
+      expect(store.viewMode, NotesViewMode.grid3);
+      expect(find.byKey(const Key('notes_grid_grid3')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('view_mode_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('view_mode_opt_grid1')));
+      await tester.pumpAndSettle();
+      expect(store.viewMode, NotesViewMode.grid1);
+
+      // Filter by Checkbox -> shows 'to do:', hides bullet/plain notes
+      await tester.tap(find.byKey(const Key('content_filter_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('content_filter_opt_checklist')));
+      await tester.pumpAndSettle();
+      expect(find.text('to do:'), findsOneWidget);
+      expect(find.text('App Launch Points'), findsNothing);
+      expect(find.text('Thrift Store Fashion'), findsNothing);
+
+      // Filter by Points -> shows bullet/numbered points, hides pure checklist
+      await tester.tap(find.byKey(const Key('content_filter_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('content_filter_opt_points')));
+      await tester.pumpAndSettle();
+      expect(find.text('App Launch Points'), findsOneWidget);
+      expect(find.text('to do:'), findsNothing);
+    });
+
+    testWidgets(
+        'Login header button signs in user, syncs public cloud notes without Vault leaks, and signs out',
+        (WidgetTester tester) async {
+      _usePhoneViewport(tester);
+      final store = await _createInMemoryStore();
+      final backend = _FakeAuthSyncBackend();
+      backend.remoteNotes = [
+        StickyNote(
+          id: 'cloud_1',
+          title: 'Cloud Synced Idea',
+          content: '[ ] Review cloud sync',
+          collectionId: 'weekly_ideas',
+          colorId: 'mint',
+          inVault: false,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now().add(const Duration(minutes: 5)),
+        ),
+        StickyNote(
+          id: 'cloud_vault_leak',
+          title: 'Should Be Ignored',
+          content: 'Secret',
+          collectionId: 'weekly_ideas',
+          colorId: 'violet',
+          inVault: true,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        ),
+      ];
+      final authSync = AuthSyncService(store: store, backend: backend);
+      final otaBridge = _FakeOtaPlatformBridge()
+        ..nextCheckResult = const OtaVersionInfo(
+          currentVersionCode: 1,
+          currentVersionName: '1.0.0',
+          versionCode: 1,
+          versionName: '1.0.0',
+          apkUrl: '',
+          notes: '',
+          updatedAt: '',
+          mirrorSource: 'GitHub',
+          hasUpdate: false,
+          releases: [],
+        );
+      final otaController = OtaUpdateController(bridge: otaBridge);
+      addTearDown(() async {
+        authSync.dispose();
+        await backend.dispose();
+        otaController.dispose();
+        await otaBridge.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          home: HomeScreen(
+            store: store,
+            otaController: otaController,
+            authSync: authSync,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('account_header_btn')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const Key('login_email_field')),
+        'devanshu@example.com',
+      );
+      await tester.enterText(
+        find.byKey(const Key('login_password_field')),
+        'secret123',
+      );
+      await tester.tap(find.byKey(const Key('login_submit_btn')));
+      await tester.pumpAndSettle();
+
+      expect(authSync.isSignedIn, isTrue);
+      expect(find.text('devanshu@example.com'), findsOneWidget);
+      expect(
+        store.publicNotes.any((n) => n.id == 'cloud_1'),
+        isTrue,
+      );
+      expect(
+        store.publicNotes.any((n) => n.id == 'cloud_vault_leak'),
+        isFalse,
+      );
+
+      await tester.tap(find.byKey(const Key('account_signout_btn')));
+      await tester.pumpAndSettle();
+      expect(authSync.isSignedIn, isFalse);
+      expect(find.text('Sign In'), findsWidgets);
+    });
   });
+}
+
+class _FakeAuthSyncBackend implements AuthSyncBackend {
+  final StreamController<AuthUserProfile?> _authCtrl =
+      StreamController<AuthUserProfile?>.broadcast();
+  AuthUserProfile? _current;
+  List<StickyNote> remoteNotes = [];
+  List<NoteCollection> remoteCollections = [];
+
+  Future<void> dispose() => _authCtrl.close();
+
+  @override
+  Future<bool> initialize() async => true;
+
+  @override
+  Stream<AuthUserProfile?> get authStateChanges => _authCtrl.stream;
+
+  @override
+  AuthUserProfile? get currentUser => _current;
+
+  @override
+  Future<AuthUserProfile> signInWithEmail(String email, String password) async {
+    _current = AuthUserProfile(
+      uid: 'uid_test_1',
+      email: email,
+      displayName: email.split('@').first,
+      provider: 'password',
+    );
+    _authCtrl.add(_current);
+    return _current!;
+  }
+
+  @override
+  Future<AuthUserProfile> registerWithEmail(
+    String email,
+    String password,
+    String displayName,
+  ) async {
+    _current = AuthUserProfile(
+      uid: 'uid_test_1',
+      email: email,
+      displayName: displayName.isEmpty ? email.split('@').first : displayName,
+      provider: 'password',
+    );
+    _authCtrl.add(_current);
+    return _current!;
+  }
+
+  @override
+  Future<void> sendPasswordReset(String email) async {}
+
+  @override
+  Future<AuthUserProfile> signInWithGoogle() async {
+    _current = const AuthUserProfile(
+      uid: 'uid_google_1',
+      email: 'google@example.com',
+      displayName: 'Google User',
+      provider: 'google',
+    );
+    _authCtrl.add(_current);
+    return _current!;
+  }
+
+  @override
+  Future<void> signOut() async {
+    _current = null;
+    _authCtrl.add(null);
+  }
+
+  @override
+  Future<int> syncNotesAndCollections({
+    required AuthUserProfile user,
+    required NotesStore store,
+  }) async {
+    await store.mergeFromCloud(
+      remoteCollections: remoteCollections,
+      remoteNotes: remoteNotes,
+    );
+    return store.publicNotes.length;
+  }
+
+  @override
+  Future<void> uploadEncryptedCloudBackup({
+    required AuthUserProfile user,
+    required NotesStore store,
+    required String passphrase,
+  }) async {}
+
+  @override
+  Future<int> restoreEncryptedCloudBackup({
+    required AuthUserProfile user,
+    required NotesStore store,
+    required String passphrase,
+    required bool replaceExisting,
+  }) async =>
+      0;
 }
 
 class _FakeOtaPlatformBridge implements OtaPlatformBridge {

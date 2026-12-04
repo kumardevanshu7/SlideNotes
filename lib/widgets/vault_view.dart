@@ -528,12 +528,12 @@ class _VaultViewState extends State<VaultView>
         else
           Expanded(
             child: GridView.builder(
-              padding: const EdgeInsets.only(bottom: 92),
+              padding: const EdgeInsets.only(top: 4, bottom: 96),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,
-                crossAxisSpacing: 12,
-                mainAxisSpacing: 12,
-                childAspectRatio: 0.94,
+                crossAxisSpacing: 14,
+                mainAxisSpacing: 16,
+                childAspectRatio: 0.86,
               ),
               itemCount: gridItems.length,
               itemBuilder: (context, index) => gridItems[index],

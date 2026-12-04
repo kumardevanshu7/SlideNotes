@@ -50,11 +50,13 @@ class NotesStore extends ChangeNotifier {
 
   // Preferences & backup tracking
   bool _isDarkMode = true;
+  NotesViewMode _viewMode = NotesViewMode.grid2;
   DateTime? _lastBackupAt;
   int _firstLaunchMs = 0;
   int _lastPromptMs = 0;
   int _idCounter = 1000;
   String? loadRecoveryWarning;
+  VoidCallback? onPublicDataChanged;
 
   Timer? _persistTimer;
   List<int>? _inMemoryMasterKey;
@@ -122,6 +124,9 @@ class NotesStore extends ChangeNotifier {
   int get pinLength => _pinLength;
   bool get isVaultUnlocked => _vaultUnlocked;
   bool get isDarkMode => _isDarkMode;
+  NotesViewMode get viewMode => _viewMode;
+  List<StickyNote> get allPublicNotesIncludingDeleted =>
+      List.unmodifiable(_publicNotes);
 
   int get failedPinAttempts => _failedPinAttempts;
   int get vaultLockoutRemainingSeconds {
@@ -273,6 +278,11 @@ class NotesStore extends ChangeNotifier {
       try {
         final m = jsonDecode(raw) as Map<String, dynamic>;
         _isDarkMode = m['isDarkMode'] as bool? ?? true;
+        final modeStr = m['viewMode']?.toString();
+        _viewMode = NotesViewMode.values.firstWhere(
+          (v) => v.name == modeStr,
+          orElse: () => NotesViewMode.grid2,
+        );
         _firstLaunchMs = (m['firstLaunchMs'] as num?)?.toInt() ?? nowMs;
         _lastPromptMs = (m['lastPromptMs'] as num?)?.toInt() ?? 0;
         _cachedVaultCount = (m['cachedVaultCount'] as num?)?.toInt() ?? 0;
@@ -497,6 +507,7 @@ class NotesStore extends ChangeNotifier {
   }
 
   void _schedulePersistPublic() {
+    onPublicDataChanged?.call();
     if (_prefs == null) return;
     _persistTimer?.cancel();
     _persistTimer = Timer(const Duration(milliseconds: 220), () {
@@ -526,6 +537,7 @@ class NotesStore extends ChangeNotifier {
     if (_prefs == null) return;
     final payload = jsonEncode({
       'isDarkMode': _isDarkMode,
+      'viewMode': _viewMode.name,
       'firstLaunchMs': _firstLaunchMs,
       'lastPromptMs': _lastPromptMs,
       'cachedVaultCount': _cachedVaultCount,
@@ -585,6 +597,56 @@ class NotesStore extends ChangeNotifier {
     _isDarkMode = value ?? !_isDarkMode;
     unawaited(_writeSettingsNow());
     notifyListeners();
+  }
+
+  void setViewMode(NotesViewMode mode) {
+    if (_viewMode == mode) return;
+    _viewMode = mode;
+    unawaited(_writeSettingsNow());
+    notifyListeners();
+  }
+
+  /// Merges remote public collections and notes from Firestore by newest
+  /// `updatedAt`, ignoring any note flagged with `inVault == true`.
+  Future<void> mergeFromCloud({
+    required List<NoteCollection> remoteCollections,
+    required List<StickyNote> remoteNotes,
+  }) async {
+    final existingColMap = {for (final c in _collections) c.id: c};
+    var changed = false;
+
+    for (final rc in remoteCollections) {
+      if (!existingColMap.containsKey(rc.id)) {
+        _collections.add(rc);
+        changed = true;
+      }
+    }
+
+    final localNoteIdx = {
+      for (var i = 0; i < _publicNotes.length; i++) _publicNotes[i].id: i,
+    };
+
+    for (final rn in remoteNotes) {
+      if (rn.inVault) continue;
+      final idx = localNoteIdx[rn.id];
+      if (idx == null) {
+        _publicNotes.add(rn);
+        changed = true;
+      } else {
+        final local = _publicNotes[idx];
+        if (rn.updatedAt.isAfter(local.updatedAt)) {
+          _publicNotes[idx] = rn.copyWith(inVault: false);
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      _purgeExpiredTrash(DateTime.now());
+      _normalizeCollectionReferences();
+      await _writePublicNow();
+      notifyListeners();
+    }
   }
 
   void snoozeBackupReminder([DateTime? now]) {
