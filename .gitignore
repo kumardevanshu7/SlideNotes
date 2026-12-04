@@ -52,6 +52,8 @@ android/.idea/
 
 # 5. Secrets, Keystores, Firebase Config & Compiled Binaries (NEVER commit!)
 *.apk
+!public/apk/*.apk
+!apk/*.apk
 *.aab
 *.zip
 *.jks

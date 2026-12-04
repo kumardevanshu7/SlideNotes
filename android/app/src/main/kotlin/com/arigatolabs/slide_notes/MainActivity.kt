@@ -9,6 +9,7 @@ import android.util.Base64
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -18,14 +19,20 @@ import javax.crypto.spec.GCMParameterSpec
 
 class MainActivity : FlutterActivity() {
     companion object {
-        private const val CHANNEL = "com.arigatolabs.slide_notes/security"
+        private const val SECURITY_CHANNEL = "com.arigatolabs.slide_notes/security"
+        private const val OTA_CHANNEL = "com.arigatolabs.slide_notes/ota"
+        private const val OTA_EVENTS_CHANNEL = "com.arigatolabs.slide_notes/ota_events"
         private const val KEY_ALIAS = "slide_notes_hw_key_v1"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     }
 
+    private lateinit var otaManager: OtaUpdateManager
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+        otaManager = OtaUpdateManager(applicationContext)
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SECURITY_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "setSecureScreen" -> {
@@ -81,6 +88,76 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, OTA_EVENTS_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    otaManager.setEventSink { payload ->
+                        events?.success(payload)
+                    }
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    otaManager.setEventSink(null)
+                }
+            })
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, OTA_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getInstalledVersion" -> {
+                        val (code, name) = otaManager.getInstalledVersion()
+                        result.success(
+                            mapOf(
+                                "versionCode" to code,
+                                "versionName" to name
+                            )
+                        )
+                    }
+                    "consumeJustUpdated" -> {
+                        result.success(otaManager.consumeJustUpdated())
+                    }
+                    "checkForUpdate" -> {
+                        val repo = call.argument<String>("githubRepo")
+                        val liveSite = call.argument<String>("liveSiteBaseUrl")
+                        otaManager.checkForUpdate(repo, liveSite) { outcome ->
+                            outcome.fold(
+                                onSuccess = { map -> result.success(map) },
+                                onFailure = { err ->
+                                    result.error(
+                                        "OTA_CHECK_FAILED",
+                                        err.message ?: "Update check failed",
+                                        null
+                                    )
+                                }
+                            )
+                        }
+                    }
+                    "downloadAndInstall" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val infoMap = call.argument<Map<String, Any?>>("info") ?: emptyMap()
+                        val repo = call.argument<String>("githubRepo")
+                        val liveSite = call.argument<String>("liveSiteBaseUrl")
+                        otaManager.downloadAndInstall(infoMap, repo, liveSite)
+                        result.success(true)
+                    }
+                    "openInstallPermissionSettings" -> {
+                        otaManager.openInstallPermissionSettings()
+                        result.success(null)
+                    }
+                    "retryInstallPending" -> {
+                        result.success(otaManager.retryInstallPending())
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::otaManager.isInitialized) {
+            otaManager.onHostResume()
+        }
     }
 
     private fun getOrCreateSecretKey(): SecretKey {

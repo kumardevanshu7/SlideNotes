@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/note_models.dart';
@@ -13,6 +15,7 @@ import '../widgets/sticky_note_card.dart';
 import '../widgets/vault_password_sheet.dart';
 import '../widgets/vault_view.dart';
 import 'collection_detail_screen.dart';
+import '../widgets/ota_update_dialog.dart';
 import 'slide_notes_screen.dart';
 
 enum _BottomView {
@@ -29,8 +32,13 @@ enum _AllNotesFilter {
 
 class HomeScreen extends StatefulWidget {
   final NotesStore store;
+  final OtaUpdateController? otaController;
 
-  const HomeScreen({super.key, required this.store});
+  const HomeScreen({
+    super.key,
+    required this.store,
+    this.otaController,
+  });
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -38,6 +46,10 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   final SecurityBridge _securityBridge = SecurityBridge();
+  late final OtaUpdateController _otaController;
+  late final bool _ownsOtaController;
+  bool _otaDialogOpen = false;
+  BuildContext? _otaDialogContext;
   HomeCategoryTab _selectedTopTab = HomeCategoryTab.allNotes;
   _BottomView _bottomView = _BottomView.notesHome;
   _AllNotesFilter _allFilter = _AllNotesFilter.all;
@@ -52,10 +64,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
+    _ownsOtaController = widget.otaController == null;
+    _otaController = widget.otaController ?? OtaUpdateController();
+    _otaController.addListener(_onOtaStateChanged);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _checkedStartupDialogs) return;
       _checkedStartupDialogs = true;
+      unawaited(_otaController.initializeAndSilentCheck());
       if (widget.store.loadRecoveryWarning != null) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -71,12 +87,63 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _otaController.removeListener(_onOtaStateChanged);
+    if (_ownsOtaController) {
+      _otaController.dispose();
+    }
     WidgetsBinding.instance.removeObserver(this);
     if (_isScreenSecure) {
       _securityBridge.setSecureScreen(false);
     }
     _searchController.dispose();
     super.dispose();
+  }
+
+  void _onOtaStateChanged() {
+    if (!mounted) return;
+    setState(() {});
+    final state = _otaController.state;
+    if (state is! OtaHidden && !_otaDialogOpen) {
+      _otaDialogOpen = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            !_otaDialogOpen ||
+            _otaController.state is OtaHidden) {
+          _otaDialogOpen = false;
+          return;
+        }
+        showDialog<void>(
+          context: context,
+          builder: (dialogCtx) {
+            _otaDialogContext = dialogCtx;
+            return WillPopScope(
+              onWillPop: () async {
+                _otaDialogOpen = false;
+                _otaDialogContext = null;
+                if (_otaController.state is! OtaHidden) {
+                  _otaController.dismiss();
+                }
+                return true;
+              },
+              child: OtaUpdateDialog(controller: _otaController),
+            );
+          },
+        ).whenComplete(() {
+          _otaDialogOpen = false;
+          _otaDialogContext = null;
+          if (mounted && _otaController.state is! OtaHidden) {
+            _otaController.dismiss();
+          }
+        });
+      });
+    } else if (state is OtaHidden && _otaDialogOpen) {
+      _otaDialogOpen = false;
+      final dCtx = _otaDialogContext;
+      _otaDialogContext = null;
+      if (dCtx != null) {
+        Navigator.of(dCtx).pop();
+      }
+    }
   }
 
   @override
@@ -495,10 +562,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _checkForOtaUpdate() async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => _OtaCheckDialog(securityBridge: _securityBridge),
-    );
+    await _otaController.openFromToolbar();
   }
 
   void _showTrashSheet() {
@@ -789,6 +853,44 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ],
               ),
               tooltip: 'Encrypted Backup & Restore',
+            ),
+            IconButton(
+              key: const Key('ota_header_btn'),
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              onPressed: _checkForOtaUpdate,
+              icon: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(
+                    _otaController.hasAvailableUpdate
+                        ? Icons.system_update_rounded
+                        : Icons.system_update_outlined,
+                    size: 21,
+                    color: _otaController.hasAvailableUpdate
+                        ? AppColors.impGreen
+                        : inkPrimary,
+                  ),
+                  if (_otaController.hasAvailableUpdate)
+                    Positioned(
+                      key: const Key('ota_update_dot'),
+                      right: -1,
+                      top: -1,
+                      child: Container(
+                        width: 7.5,
+                        height: 7.5,
+                        decoration: const BoxDecoration(
+                          color: AppColors.impGreen,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              tooltip: _otaController.hasAvailableUpdate
+                  ? 'Update available (v${_otaController.availableUpdate!.versionName})'
+                  : 'Check for App Updates',
             ),
             const SizedBox(width: 4),
             Tooltip(
@@ -1554,10 +1656,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.system_update_outlined),
+                  leading: Icon(
+                    _otaController.hasAvailableUpdate
+                        ? Icons.system_update_rounded
+                        : Icons.system_update_outlined,
+                    color: _otaController.hasAvailableUpdate
+                        ? AppColors.impGreen
+                        : null,
+                  ),
                   title: const Text('Check for App Updates (OTA)'),
-                  subtitle: const Text(
-                    'Current v${OtaUpdateService.currentVersion} • GitHub Releases',
+                  subtitle: Text(
+                    _otaController.hasAvailableUpdate
+                        ? 'Update v${_otaController.availableUpdate!.versionName} ready • Tap to install'
+                        : 'In-app OTA • Multi-mirror GitHub & CDN',
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: _checkForOtaUpdate,
@@ -2092,171 +2203,3 @@ class _StatStickyTile extends StatelessWidget {
   }
 }
 
-class _OtaCheckDialog extends StatefulWidget {
-  final SecurityBridge securityBridge;
-
-  const _OtaCheckDialog({required this.securityBridge});
-
-  @override
-  State<_OtaCheckDialog> createState() => _OtaCheckDialogState();
-}
-
-class _OtaCheckDialogState extends State<_OtaCheckDialog> {
-  final TextEditingController _repoController = TextEditingController(
-    text: OtaUpdateService.buildGithubRepo,
-  );
-  bool _loading = false;
-  OtaReleaseInfo? _release;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    if (OtaUpdateService.buildGithubRepo.isNotEmpty) {
-      _runCheck();
-    }
-  }
-
-  @override
-  void dispose() {
-    _repoController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _runCheck() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    try {
-      final info =
-          await OtaUpdateService.checkLatestRelease(_repoController.text);
-      if (!mounted) return;
-      setState(() => _release = info);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = e.toString());
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final canvasBg = AppColors.canvasOf(context);
-    final softBg = AppColors.surfaceSoftOf(context);
-    final inkPrimary = AppColors.inkPrimaryOf(context);
-    final inkSecondary = AppColors.inkSecondaryOf(context);
-
-    return AlertDialog(
-      backgroundColor: canvasBg,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      title: Text(
-        'App Updates (OTA)',
-        style: TextStyle(fontWeight: FontWeight.w700, color: inkPrimary),
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Installed version: v${OtaUpdateService.currentVersion}',
-            style: TextStyle(fontSize: 12.5, color: inkSecondary),
-          ),
-          const SizedBox(height: 10),
-          if (OtaUpdateService.buildGithubRepo.isEmpty) ...[
-            TextField(
-              controller: _repoController,
-              decoration: InputDecoration(
-                labelText: 'GitHub Repository',
-                hintText: 'username/SlideNotes',
-                filled: true,
-                fillColor: softBg,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
-                ),
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
-          if (_loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 12),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_error != null)
-            Text(
-              _error!,
-              style: const TextStyle(
-                fontSize: 12.5,
-                color: AppColors.unimpCoral,
-              ),
-            )
-          else if (_release != null)
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: softBg,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _release!.hasUpdate
-                        ? 'Update available: ${_release!.tagName}'
-                        : 'You are up to date (${_release!.tagName})',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: _release!.hasUpdate
-                          ? AppColors.impGreen
-                          : inkPrimary,
-                    ),
-                  ),
-                  if (_release!.releaseNotes.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      _release!.releaseNotes,
-                      maxLines: 5,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: inkSecondary),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Close'),
-        ),
-        if (_release != null && _release!.hasUpdate)
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.impGreen,
-              foregroundColor: Colors.white,
-            ),
-            onPressed: () async {
-              final url = _release!.downloadUrl;
-              Navigator.pop(context);
-              await widget.securityBridge.openExternalUrl(url);
-            },
-            child: const Text('Download APK'),
-          )
-        else
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: inkPrimary,
-              foregroundColor: canvasBg,
-            ),
-            onPressed: _loading ? null : _runCheck,
-            child: const Text('Check Now'),
-          ),
-      ],
-    );
-  }
-}

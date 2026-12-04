@@ -7,5 +7,8 @@
 -keep class io.flutter.embedding.engine.** { *; }
 -dontwarn io.flutter.embedding.**
 
-# Slide Notes MainActivity MethodChannel bridge
+# Slide Notes native security & OTA bridges
 -keep class com.arigatolabs.slide_notes.MainActivity { *; }
+-keep class com.arigatolabs.slide_notes.OtaUpdateManager { *; }
+-keep class com.arigatolabs.slide_notes.OtaVersionInfo { *; }
+-keep class com.arigatolabs.slide_notes.OtaReleaseEntry { *; }

@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slide_notes/main.dart';
 import 'package:slide_notes/models/note_models.dart';
+import 'package:slide_notes/screens/home_screen.dart';
 import 'package:slide_notes/services/ota_update_service.dart';
 import 'package:slide_notes/state/notes_store.dart';
+import 'package:slide_notes/theme/app_theme.dart';
 
 Future<NotesStore> _createInMemoryStore() async {
   final store = NotesStore(useCryptoIsolate: false);
@@ -240,32 +243,73 @@ void main() {
       expect(toggled, '[x] first\n[x] second');
     });
 
-    test('OTA release parser and semver comparison work accurately', () {
-      expect(OtaUpdateService.isNewerVersion('v1.0.1-b4-abc1234', '1.0.0'), isTrue);
-      expect(OtaUpdateService.isNewerVersion('v1.0.0', '1.0.0'), isFalse);
-      expect(OtaUpdateService.isNewerVersion('v2.0.0', '1.9.9'), isTrue);
-
-      final parsed = OtaUpdateService.parseReleaseJson(
+    test('OTA manifest parser filters missed releases, sorts descending, and falls back to notes',
+        () {
+      final parsed = OtaVersionInfo.fromManifestJson(
         jsonEncode({
-          'tag_name': 'v1.1.0-b2-99aa',
-          'body': 'Added OTA updates',
-          'html_url': 'https://github.com/user/SlideNotes/releases/tag/v1.1.0',
-          'assets': [
+          'versionCode': 4,
+          'versionName': '1.3.0',
+          'apkUrl': 'https://example.com/apk/SlideNotes.apk',
+          'notes': 'Cumulative release',
+          'updatedAt': '2026-12-05T00:00:00Z',
+          'releases': [
             {
-              'name': 'SlideNotes.apk',
-              'browser_download_url':
-                  'https://github.com/user/SlideNotes/releases/download/v1.1.0/SlideNotes.apk',
+              'versionCode': 1,
+              'versionName': '1.0.0',
+              'updatedAt': '2026-12-01T00:00:00Z',
+              'points': ['Initial release'],
+            },
+            {
+              'versionCode': 2,
+              'versionName': '1.1.0',
+              'updatedAt': '2026-12-02T00:00:00Z',
+              'points': ['Bug fixes'],
+            },
+            {
+              'versionCode': 4,
+              'versionName': '1.3.0',
+              'updatedAt': '2026-12-05T00:00:00Z',
+              'points': ['Fast OTA'],
+            },
+            {
+              'versionCode': 3,
+              'versionName': '1.2.0',
+              'updatedAt': '2026-12-04T00:00:00Z',
+              'points': ['Dark polish'],
             },
           ],
         }),
-        localVersion: '1.0.0',
+        currentVersionCode: 1,
+        currentVersionName: '1.0.0',
+        mirrorSource: 'GitHub API',
       );
+
       expect(parsed.hasUpdate, isTrue);
-      expect(parsed.versionName, '1.1.0');
-      expect(
-        parsed.downloadUrl,
-        'https://github.com/user/SlideNotes/releases/download/v1.1.0/SlideNotes.apk',
+      expect(parsed.versionCode, 4);
+      expect(parsed.releases.map((r) => r.versionCode).toList(), [4, 3, 2]);
+
+      final fallback = OtaVersionInfo.fromManifestJson(
+        jsonEncode({
+          'versionCode': 2,
+          'versionName': '1.1.0',
+          'apkUrl': 'https://example.com/apk/SlideNotes.apk',
+          'notes': 'Faster sync; Cleaner toolbar',
+          'updatedAt': '2026-12-05T00:00:00Z',
+        }),
+        currentVersionCode: 1,
+        currentVersionName: '1.0.0',
       );
+      expect(fallback.hasUpdate, isTrue);
+      expect(fallback.releases.length, 1);
+      expect(fallback.releases.first.points, ['Faster sync', 'Cleaner toolbar']);
+
+      final upToDate = OtaVersionInfo.fromManifestJson(
+        jsonEncode({'versionCode': 1, 'versionName': '1.0.0'}),
+        currentVersionCode: 1,
+        currentVersionName: '1.0.0',
+      );
+      expect(upToDate.hasUpdate, isFalse);
+      expect(upToDate.releases, isEmpty);
     });
   });
 
@@ -476,5 +520,195 @@ void main() {
       expect(store.publicNotes[0].id, secondBefore);
       expect(store.publicNotes[1].id, firstBefore);
     });
+
+    testWidgets('OTA silent check, badge dot, missed changelog, download & permission states work',
+        (WidgetTester tester) async {
+      _usePhoneViewport(tester);
+      final store = await _createInMemoryStore();
+      final bridge = _FakeOtaPlatformBridge();
+      bridge.nextCheckResult = OtaVersionInfo.fromManifestJson(
+        jsonEncode({
+          'versionCode': 3,
+          'versionName': '1.2.0',
+          'apkUrl': 'https://example.com/apk/SlideNotes.apk',
+          'updatedAt': '2026-12-05T01:00:00Z',
+          'releases': [
+            {
+              'versionCode': 3,
+              'versionName': '1.2.0',
+              'updatedAt': '2026-12-05T01:00:00Z',
+              'points': ['Direct OTA APK installer'],
+            },
+            {
+              'versionCode': 2,
+              'versionName': '1.1.0',
+              'updatedAt': '2026-12-03T10:00:00Z',
+              'points': ['Faster encrypted search'],
+            },
+          ],
+        }),
+        currentVersionCode: 1,
+        currentVersionName: '1.0.0',
+        mirrorSource: 'GitHub API',
+      );
+
+      final otaController = OtaUpdateController(bridge: bridge);
+      addTearDown(() async {
+        otaController.dispose();
+        await bridge.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          home: HomeScreen(store: store, otaController: otaController),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Top-bar update dot is visible without auto-popping modal on silent check
+      expect(find.byKey(const Key('ota_header_btn')), findsOneWidget);
+      expect(find.byKey(const Key('ota_update_dot')), findsOneWidget);
+      expect(find.text('Update Available · v1.2.0'), findsNothing);
+
+      // Tap toolbar OTA icon -> shows UpdateAvailable with LATEST & missed updates
+      await tester.tap(find.byKey(const Key('ota_header_btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Update Available · v1.2.0'), findsOneWidget);
+      expect(find.text('LATEST'), findsOneWidget);
+      expect(find.text('Direct OTA APK installer'), findsOneWidget);
+      expect(find.text('PREVIOUS MISSED UPDATES'), findsOneWidget);
+      expect(find.text('Faster encrypted search'), findsOneWidget);
+
+      // Download & Install -> progress state -> permission prompt -> ready state
+      await tester.tap(find.byKey(const Key('ota_download_install_btn')));
+      await tester.pump();
+
+      bridge.emit({
+        'type': 'progress',
+        'progress': 0.64,
+        'percent': 64,
+        'downloadedMb': 12.8,
+        'totalMb': 20.0,
+        'mirror': 'GitHub Raw',
+      });
+      await tester.pump();
+      expect(find.text('Downloading v1.2.0...'), findsOneWidget);
+      expect(find.text('64%'), findsOneWidget);
+      expect(find.text('12.8 MB / 20.0 MB'), findsOneWidget);
+
+      bridge.emit({'type': 'needs_permission'});
+      await tester.pumpAndSettle();
+      expect(find.text('Allow App Installs'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('ota_open_settings_btn')));
+      await tester.pump();
+      expect(bridge.openedPermissionSettings, isTrue);
+
+      bridge.emit({'type': 'ready_to_install'});
+      await tester.pumpAndSettle();
+      expect(find.text('Ready to Install v1.2.0'), findsOneWidget);
+
+      // Test UpToDate + Error transitions cleanly
+      bridge.nextCheckResult = const OtaVersionInfo(
+        currentVersionCode: 3,
+        currentVersionName: '1.2.0',
+        versionCode: 3,
+        versionName: '1.2.0',
+        apkUrl: '',
+        notes: 'Up to date',
+        updatedAt: '2026-12-05T01:00:00Z',
+        mirrorSource: 'GitHub API',
+        hasUpdate: false,
+        releases: [],
+      );
+      await otaController.checkForUpdate(silent: false);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('ota_fetch_live_btn')), findsOneWidget);
+
+      bridge.emit({'type': 'error', 'message': 'CDN stale build detected'});
+      await tester.pumpAndSettle();
+      expect(find.text('Update Check Failed'), findsOneWidget);
+      expect(find.text('CDN stale build detected'), findsOneWidget);
+
+      otaController.dismiss();
+      await tester.pumpAndSettle();
+      expect(find.text('Update Check Failed'), findsNothing);
+    });
+
+    testWidgets('OTA shows JustUpdated celebration dialog once when upgraded',
+        (WidgetTester tester) async {
+      _usePhoneViewport(tester);
+      final store = await _createInMemoryStore();
+      final bridge = _FakeOtaPlatformBridge()
+        ..justUpdatedPayload = {'versionCode': 2, 'versionName': '1.1.0'};
+      final otaController = OtaUpdateController(bridge: bridge);
+      addTearDown(() async {
+        otaController.dispose();
+        await bridge.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          home: HomeScreen(store: store, otaController: otaController),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Updated to v1.1.0!'), findsOneWidget);
+      await tester.tap(find.text('Awesome!'));
+      await tester.pumpAndSettle();
+      expect(find.text('Updated to v1.1.0!'), findsNothing);
+    });
   });
+}
+
+class _FakeOtaPlatformBridge implements OtaPlatformBridge {
+  final StreamController<Map<dynamic, dynamic>> _controller =
+      StreamController<Map<dynamic, dynamic>>.broadcast();
+
+  Map<String, dynamic>? justUpdatedPayload;
+  OtaVersionInfo? nextCheckResult;
+  bool openedPermissionSettings = false;
+
+  void emit(Map<String, dynamic> event) {
+    _controller.add(event);
+  }
+
+  Future<void> dispose() => _controller.close();
+
+  @override
+  Stream<Map<dynamic, dynamic>> get events => _controller.stream;
+
+  @override
+  Future<Map<String, dynamic>?> consumeJustUpdated() async =>
+      justUpdatedPayload;
+
+  @override
+  Future<OtaVersionInfo> checkForUpdate({
+    String? githubRepo,
+    String? liveSiteBaseUrl,
+  }) async {
+    return nextCheckResult!;
+  }
+
+  @override
+  Future<void> downloadAndInstall(
+    OtaVersionInfo info, {
+    String? githubRepo,
+    String? liveSiteBaseUrl,
+  }) async {}
+
+  @override
+  Future<void> openInstallPermissionSettings() async {
+    openedPermissionSettings = true;
+  }
+
+  @override
+  Future<bool> retryInstallPending() async => true;
 }
