@@ -1,0 +1,68 @@
+# ==============================================================================
+# Slide Notes - Git Ignore (Flutter + Android + Secrets)
+# ==============================================================================
+
+# 1. Miscellaneous & OS
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+Thumbs.db
+.atom/
+.buildlog/
+.history
+.svn/
+migrate_working_dir/
+
+# 2. IDE & Editor Configs
+*.iml
+*.ipr
+*.iws
+.idea/
+.vscode/
+
+# 3. Flutter / Dart / Pub
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+.pub/
+/build/
+
+# Symbolication & Obfuscation maps (keep private for crash decoding)
+app.*.symbols
+app.*.map.json
+debug-info/
+build/debug-info/
+
+# 4. Android Build Artifacts & Local SDK Paths
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/captures/
+android/.idea/
+/android/app/debug
+/android/app/profile
+/android/app/release
+
+# 5. Secrets, Keystores, Firebase Config & Compiled Binaries (NEVER commit!)
+*.apk
+*.aab
+*.zip
+*.jks
+*.keystore
+*.p12
+key.properties
+keystore.properties
+android/key.properties
+android/keystore.properties
+android/app/google-services.json
+ios/Runner/GoogleService-Info.plist
+.env
+.env.*
+!.env.example

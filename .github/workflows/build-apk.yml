@@ -1,0 +1,135 @@
+name: Build and Release SlideNotes APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Test, Harden & Release Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Java 11 (Gradle 7.5 Compatible)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '11'
+
+      - name: Setup Flutter 3.10.5
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.10.5'
+          channel: 'stable'
+          cache: true
+
+      - name: Setup Gradle Cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
+
+      - name: Restore Optional Secrets (Keystore & google-services.json)
+        env:
+          KS_B64: ${{ secrets.SLIDENOTES_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.SLIDENOTES_KEYSTORE_PASS }}
+          KS_ALIAS: ${{ secrets.SLIDENOTES_KEY_ALIAS }}
+          KS_KEY_PASS: ${{ secrets.SLIDENOTES_KEY_PASS }}
+          GS_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 --decode > /tmp/slidenotes-release.keystore
+            echo "SLIDENOTES_KEYSTORE_FILE=/tmp/slidenotes-release.keystore" >> $GITHUB_ENV
+            echo "SLIDENOTES_KEYSTORE_PASS=$KS_PASS" >> $GITHUB_ENV
+            echo "SLIDENOTES_KEY_ALIAS=$KS_ALIAS" >> $GITHUB_ENV
+            echo "SLIDENOTES_KEY_PASS=$KS_KEY_PASS" >> $GITHUB_ENV
+            echo "Configured release signing keystore from GitHub Secrets."
+          else
+            echo "No SLIDENOTES_KEYSTORE_BASE64 secret set; falling back to debug keystore."
+          fi
+
+          if [ -n "$GS_JSON_B64" ]; then
+            echo "$GS_JSON_B64" | base64 --decode > android/app/google-services.json
+            echo "Restored android/app/google-services.json from GitHub Secrets."
+          fi
+
+      - name: Install Flutter Dependencies
+        run: flutter pub get
+
+      - name: Run Static Analysis & Tests
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Build Hardened Release APK (R8 + Dart Obfuscation)
+        run: |
+          mkdir -p build/debug-info
+          flutter build apk --release \
+            --obfuscate \
+            --split-debug-info=build/debug-info \
+            --dart-define=GITHUB_REPO=${{ github.repository }}
+
+      - name: Prepare Release Artifacts & Checksum
+        id: vars
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk SlideNotes.apk
+          cp build/app/outputs/flutter-apk/app-release.apk app-release.apk
+          APK_SHA256=$(sha256sum SlideNotes.apk | awk '{print $1}')
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          PUBSPEC_VER=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
+          BUILD_NUM=$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f2)
+
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            TAG_NAME="${{ github.ref_name }}"
+          else
+            TAG_NAME="v${PUBSPEC_VER}-b${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
+          fi
+
+          COMMIT_MSG=$(git log -1 --pretty=%B | head -n 1)
+          echo "apk_sha256=$APK_SHA256" >> $GITHUB_OUTPUT
+          echo "short_sha=$SHORT_SHA" >> $GITHUB_OUTPUT
+          echo "pubspec_ver=$PUBSPEC_VER" >> $GITHUB_OUTPUT
+          echo "build_num=$BUILD_NUM" >> $GITHUB_OUTPUT
+          echo "tag_name=$TAG_NAME" >> $GITHUB_OUTPUT
+          echo "commit_msg=$COMMIT_MSG" >> $GITHUB_OUTPUT
+          ls -lh SlideNotes.apk app-release.apk
+
+      - name: Upload Obfuscation Debug Symbols Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-symbols-${{ steps.vars.outputs.short_sha }}
+          path: build/debug-info/
+          retention-days: 30
+
+      - name: Publish GitHub Release (OTA)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.vars.outputs.tag_name }}
+          target_commitish: ${{ github.sha }}
+          name: Slide Notes ${{ steps.vars.outputs.tag_name }}
+          body: |
+            - **Version:** `${{ steps.vars.outputs.pubspec_ver }}+${{ steps.vars.outputs.build_num }}`
+            - **Commit:** `${{ steps.vars.outputs.short_sha }}` — ${{ steps.vars.outputs.commit_msg }}
+            - **SHA-256 (`SlideNotes.apk`):** `${{ steps.vars.outputs.apk_sha256 }}`
+
+            Download **`SlideNotes.apk`** directly on Android or tap **Insights → Check for App Updates (OTA)** inside Slide Notes.
+          draft: false
+          prerelease: false
+          make_latest: true
+          files: |
+            SlideNotes.apk
+            app-release.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

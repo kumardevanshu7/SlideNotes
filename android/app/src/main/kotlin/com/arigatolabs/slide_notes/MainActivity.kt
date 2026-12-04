@@ -1,0 +1,141 @@
+package com.arigatolabs.slide_notes
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import android.view.WindowManager
+import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+class MainActivity : FlutterActivity() {
+    companion object {
+        private const val CHANNEL = "com.arigatolabs.slide_notes/security"
+        private const val KEY_ALIAS = "slide_notes_hw_key_v1"
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+    }
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setSecureScreen" -> {
+                        val secure = call.argument<Boolean>("secure") ?: false
+                        runOnUiThread {
+                            if (secure) {
+                                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            } else {
+                                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            }
+                        }
+                        result.success(null)
+                    }
+                    "wrapKey" -> {
+                        val plainB64 = call.argument<String>("plainBase64")
+                        if (plainB64 == null) {
+                            result.error("INVALID_ARGS", "Missing plainBase64", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            result.success(wrapWithKeystore(plainB64))
+                        } catch (e: Exception) {
+                            result.error("KEYSTORE_ERROR", e.message, null)
+                        }
+                    }
+                    "unwrapKey" -> {
+                        val wrappedB64 = call.argument<String>("wrappedBase64")
+                        if (wrappedB64 == null) {
+                            result.error("INVALID_ARGS", "Missing wrappedBase64", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            result.success(unwrapWithKeystore(wrappedB64))
+                        } catch (e: Exception) {
+                            result.error("KEYSTORE_ERROR", e.message, null)
+                        }
+                    }
+                    "openExternalUrl" -> {
+                        val url = call.argument<String>("url") ?: ""
+                        if (!url.startsWith("https://github.com/") &&
+                            !url.startsWith("https://objects.githubusercontent.com/")) {
+                            result.error("INVALID_URL", "Only GitHub HTTPS URLs are permitted", null)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            result.error("OPEN_URL_ERROR", e.message, null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun getOrCreateSecretKey(): SecretKey {
+        val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+        val existing = keyStore.getKey(KEY_ALIAS, null) as? SecretKey
+        if (existing != null) return existing
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            throw UnsupportedOperationException("Android Keystore AES requires API 23+")
+        }
+
+        val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+        val spec = KeyGenParameterSpec.Builder(
+            KEY_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(256)
+            .build()
+        keyGen.init(spec)
+        return keyGen.generateKey()
+    }
+
+    private fun wrapWithKeystore(plainBase64: String): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return "RAW:$plainBase64"
+        }
+        val plainBytes = Base64.decode(plainBase64, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+        val iv = cipher.iv
+        val ciphertext = cipher.doFinal(plainBytes)
+        val combined = ByteArray(1 + iv.size + ciphertext.size)
+        combined[0] = iv.size.toByte()
+        System.arraycopy(iv, 0, combined, 1, iv.size)
+        System.arraycopy(ciphertext, 0, combined, 1 + iv.size, ciphertext.size)
+        return "AKS1:${Base64.encodeToString(combined, Base64.NO_WRAP)}"
+    }
+
+    private fun unwrapWithKeystore(wrappedPayload: String): String {
+        if (wrappedPayload.startsWith("RAW:")) {
+            return wrappedPayload.removePrefix("RAW:")
+        }
+        if (!wrappedPayload.startsWith("AKS1:")) {
+            throw IllegalArgumentException("Unknown wrapped key format")
+        }
+        val combined = Base64.decode(wrappedPayload.removePrefix("AKS1:"), Base64.NO_WRAP)
+        val ivLen = combined[0].toInt() and 0xFF
+        val iv = combined.copyOfRange(1, 1 + ivLen)
+        val ciphertext = combined.copyOfRange(1 + ivLen, combined.size)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        val spec = GCMParameterSpec(128, iv)
+        cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), spec)
+        val plainBytes = cipher.doFinal(ciphertext)
+        return Base64.encodeToString(plainBytes, Base64.NO_WRAP)
+    }
+}

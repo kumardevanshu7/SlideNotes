@@ -1,0 +1,761 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../models/note_models.dart';
+import '../screens/full_page_note_screen.dart';
+import '../state/notes_store.dart';
+import '../theme/app_theme.dart';
+import 'sticky_note_card.dart';
+
+Future<NoteEditorResult?> showNoteEditorSheet({
+  required BuildContext context,
+  required NotesStore store,
+  StickyNote? existingNote,
+  String? initialCollectionId,
+  bool initialInVault = false,
+  NoteImportance initialImportance = NoteImportance.unreviewed,
+}) async {
+  final res = await showModalBottomSheet<NoteEditorResult>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.transparent,
+    builder: (ctx) => _NoteEditorSheet(
+      store: store,
+      existingNote: existingNote,
+      initialCollectionId: initialCollectionId,
+      initialInVault: initialInVault,
+      initialImportance: initialImportance,
+    ),
+  );
+
+  // P1-3: Offer Undo SnackBar whenever a public note is moved to Trash
+  if (res != null &&
+      res.action == NoteEditorAction.deleted &&
+      res.note != null &&
+      !res.note!.inVault &&
+      context.mounted) {
+    final deletedId = res.note!.id;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 5),
+          content: const Text('Note moved to Trash'),
+          action: SnackBarAction(
+            label: 'UNDO',
+            onPressed: () => store.restoreFromTrash(deletedId),
+          ),
+        ),
+      );
+  }
+  return res;
+}
+
+class _NoteEditorSheet extends StatefulWidget {
+  final NotesStore store;
+  final StickyNote? existingNote;
+  final String? initialCollectionId;
+  final bool initialInVault;
+  final NoteImportance initialImportance;
+
+  const _NoteEditorSheet({
+    required this.store,
+    this.existingNote,
+    this.initialCollectionId,
+    required this.initialInVault,
+    required this.initialImportance,
+  });
+
+  @override
+  State<_NoteEditorSheet> createState() => _NoteEditorSheetState();
+}
+
+class _NoteEditorSheetState extends State<_NoteEditorSheet> {
+  late final TextEditingController _titleController;
+  late final TextEditingController _contentController;
+  late String _colorId;
+  late String _collectionId;
+  late NoteImportance _importance;
+  late bool _inVault;
+  String _prevContent = '';
+
+  bool get _isEditing => widget.existingNote != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final n = widget.existingNote;
+    _titleController = TextEditingController(text: n?.title ?? '');
+    _contentController = TextEditingController(text: n?.content ?? '');
+    _prevContent = n?.content ?? '';
+    _colorId = n?.colorId ?? 'butter';
+    _collectionId = widget.store.ensureValidCollection(
+      n?.collectionId ??
+          widget.initialCollectionId ??
+          widget.store.defaultCollectionId,
+    );
+    _importance = n?.importance ?? widget.initialImportance;
+    _inVault = n?.inVault ?? widget.initialInVault;
+    _contentController.addListener(_onContentChanged);
+  }
+
+  @override
+  void dispose() {
+    _contentController.removeListener(_onContentChanged);
+    _titleController.dispose();
+    _contentController.dispose();
+    super.dispose();
+  }
+
+  void _onContentChanged() {
+    final next = _contentController.text;
+    if (next.length == _prevContent.length + 1) {
+      final cursor = _contentController.selection.baseOffset;
+      if (cursor > 0 && cursor <= next.length && next[cursor - 1] == '\n') {
+        final beforeNewline = next.substring(0, cursor - 1);
+        final lastNl = beforeNewline.lastIndexOf('\n');
+        final prevLine = beforeNewline.substring(lastNl + 1);
+        String? nextPrefix;
+        if (RegExp(r'^\[[ xX]\]\s+(.+)$').hasMatch(prevLine.trim())) {
+          nextPrefix = '[ ] ';
+        } else if (RegExp(r'^[-*•]\s+(.+)$').hasMatch(prevLine.trim())) {
+          nextPrefix = '• ';
+        }
+        if (nextPrefix != null) {
+          final updated =
+              '${next.substring(0, cursor)}$nextPrefix${next.substring(cursor)}';
+          _prevContent = updated;
+          _contentController.value = TextEditingValue(
+            text: updated,
+            selection: TextSelection.collapsed(
+              offset: cursor + nextPrefix.length,
+            ),
+          );
+          return;
+        }
+      }
+    }
+    _prevContent = next;
+  }
+
+  void _insertBulletPrefix(String prefix) {
+    final text = _contentController.text;
+    final sel = _contentController.selection;
+    final cursor = sel.isValid ? sel.baseOffset : text.length;
+    final safeCursor = cursor.clamp(0, text.length);
+    final before = text.substring(0, safeCursor);
+    final after = text.substring(safeCursor);
+    final needsNewline = before.isNotEmpty && !before.endsWith('\n');
+    final inserted = '${needsNewline ? '\n' : ''}$prefix';
+    final next = '$before$inserted$after';
+    _prevContent = next;
+    _contentController.value = TextEditingValue(
+      text: next,
+      selection:
+          TextSelection.collapsed(offset: before.length + inserted.length),
+    );
+  }
+
+  Future<void> _expandToFullPage() async {
+    final navigator = Navigator.of(context);
+    final result = await navigator.push<NoteEditorResult>(
+      MaterialPageRoute(
+        builder: (_) => FullPageNoteScreen(
+          store: widget.store,
+          existingNote: widget.existingNote,
+          initialTitle: _titleController.text,
+          initialContent: _contentController.text,
+          initialColorId: _colorId,
+          initialCollectionId: _collectionId,
+          initialImportance: _importance,
+          initialInVault: _inVault,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    // P1-5: Close bottom sheet both on Save and Delete from full-page editor!
+    if (result != null && result.action != NoteEditorAction.cancelled) {
+      navigator.pop(result);
+    }
+  }
+
+  Future<void> _handleVaultToggle(bool value) async {
+    if (value && !widget.store.hasVaultPin) {
+      final createdPin = await showDialog<String>(
+        context: context,
+        builder: (_) => const _QuickPinSetupDialog(),
+      );
+      if (!mounted || createdPin == null) return;
+      await widget.store.setVaultPin(createdPin);
+      if (!mounted) return;
+    } else if (value &&
+        widget.store.hasVaultPin &&
+        !widget.store.isVaultUnlocked) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unlock your Vault first to move notes inside.'),
+        ),
+      );
+      return;
+    }
+    setState(() => _inVault = value);
+  }
+
+  void _saveAndClose() {
+    final title = _titleController.text.trim();
+    final content = _contentController.text.trim();
+    if (title.isEmpty && content.isEmpty) {
+      Navigator.of(context).pop(
+        const NoteEditorResult(action: NoteEditorAction.cancelled),
+      );
+      return;
+    }
+
+    if (_isEditing) {
+      final updated = widget.existingNote!.copyWith(
+        title: title.isEmpty ? 'Untitled Note' : title,
+        content: content,
+        colorId: _colorId,
+        collectionId: _collectionId,
+        importance: _importance,
+        inVault: _inVault,
+      );
+      final ok = widget.store.updateNote(updated);
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not update note — it may have been deleted.'),
+          ),
+        );
+        Navigator.of(context).pop(
+          const NoteEditorResult(action: NoteEditorAction.cancelled),
+        );
+        return;
+      }
+      Navigator.of(context).pop(
+        NoteEditorResult(action: NoteEditorAction.saved, note: updated),
+      );
+    } else {
+      final created = widget.store.addNote(
+        title: title.isEmpty ? 'Untitled Note' : title,
+        content: content,
+        collectionId: _collectionId,
+        colorId: _colorId,
+        importance: _importance,
+        inVault: _inVault,
+      );
+      Navigator.of(context).pop(
+        NoteEditorResult(action: NoteEditorAction.saved, note: created),
+      );
+    }
+  }
+
+  void _deleteNote() {
+    if (!_isEditing) return;
+    final target = widget.existingNote!;
+    widget.store.deleteNote(target.id);
+    Navigator.of(context).pop(
+      NoteEditorResult(action: NoteEditorAction.deleted, note: target),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppColors.paletteOf(context, _colorId);
+    final canvasBg = AppColors.canvasOf(context);
+    final softBg = AppColors.surfaceSoftOf(context);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkSecondary = AppColors.inkSecondaryOf(context);
+    final borderSubtle = AppColors.borderSubtleOf(context);
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: bottomInset),
+      child: Container(
+        decoration: BoxDecoration(
+          color: canvasBg,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: borderSubtle,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        _isEditing ? 'Edit Sticky Note' : 'New Sticky Note',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 17.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.3,
+                          color: inkPrimary,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      key: const Key('editor_fullpage_btn'),
+                      constraints:
+                          const BoxConstraints(minWidth: 36, minHeight: 36),
+                      padding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      onPressed: _expandToFullPage,
+                      icon: Icon(
+                        Icons.open_in_full_rounded,
+                        size: 20,
+                        color: inkPrimary,
+                      ),
+                      tooltip: 'Expand to Full Page',
+                    ),
+                    if (_isEditing)
+                      IconButton(
+                        key: const Key('editor_delete_btn'),
+                        constraints:
+                            const BoxConstraints(minWidth: 36, minHeight: 36),
+                        padding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _deleteNote,
+                        icon: const Icon(
+                          Icons.delete_outline_rounded,
+                          size: 20,
+                          color: AppColors.unimpCoral,
+                        ),
+                        tooltip: 'Move to Trash',
+                      ),
+                    const SizedBox(width: 4),
+                    FilledButton(
+                      key: const Key('editor_save_btn'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: inkPrimary,
+                        foregroundColor: canvasBg,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 10,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: _saveAndClose,
+                      child: const Text(
+                        'Save',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                CustomPaint(
+                  painter: StickyNotePainter(
+                    backgroundColor: palette.background,
+                    foldColor: palette.foldColor,
+                    cornerRadius: 18,
+                    foldSize: 28,
+                    drawShadow: true,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextField(
+                          key: const Key('editor_title_field'),
+                          controller: _titleController,
+                          textCapitalization: TextCapitalization.sentences,
+                          style: TextStyle(
+                            fontSize: 18.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.textColor,
+                            letterSpacing: -0.2,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'Note title...',
+                            hintStyle: TextStyle(
+                              color: palette.mutedColor.withOpacity(0.55),
+                              fontWeight: FontWeight.w600,
+                            ),
+                            border: InputBorder.none,
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        TextField(
+                          key: const Key('editor_content_field'),
+                          controller: _contentController,
+                          textCapitalization: TextCapitalization.sentences,
+                          maxLines: 6,
+                          minLines: 4,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            height: 1.42,
+                            color: palette.mutedColor,
+                          ),
+                          decoration: InputDecoration(
+                            hintText:
+                                'Write your idea, or add bullet points below...',
+                            hintStyle: TextStyle(
+                              color: palette.mutedColor.withOpacity(0.55),
+                            ),
+                            border: InputBorder.none,
+                            isDense: true,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: Row(
+                                  children: [
+                                    _QuickPointPill(
+                                      icon: Icons.format_list_bulleted_rounded,
+                                      label: '+ Point',
+                                      textColor: palette.textColor,
+                                      bgColor:
+                                          palette.foldColor.withOpacity(0.18),
+                                      onTap: () => _insertBulletPrefix('• '),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    _QuickPointPill(
+                                      icon: Icons.check_box_outlined,
+                                      label: '+ Check',
+                                      textColor: palette.textColor,
+                                      bgColor:
+                                          palette.foldColor.withOpacity(0.18),
+                                      onTap: () => _insertBulletPrefix('[ ] '),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            GestureDetector(
+                              onTap: _expandToFullPage,
+                              child: Text(
+                                'Full Page ⤢',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: palette.foldColor,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Text(
+                      'Color',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: AppColors.palettesFor(context).map((p) {
+                            final selected = p.id == _colorId;
+                            return GestureDetector(
+                              onTap: () => setState(() => _colorId = p.id),
+                              child: Container(
+                                margin: const EdgeInsets.only(right: 10),
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: p.background,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: selected
+                                        ? inkPrimary
+                                        : p.foldColor.withOpacity(0.6),
+                                    width: selected ? 2.2 : 1,
+                                  ),
+                                ),
+                                child: selected
+                                    ? Icon(
+                                        Icons.check_rounded,
+                                        size: 16,
+                                        color: inkPrimary,
+                                      )
+                                    : null,
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Collection',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: inkSecondary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: widget.store.collections.map((col) {
+                      final selected = col.id == _collectionId;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ChoiceChip(
+                          label: Text('${col.emoji} ${col.name}'),
+                          selected: selected,
+                          selectedColor: inkPrimary,
+                          backgroundColor: softBg,
+                          labelStyle: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: selected ? canvasBg : inkPrimary,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            side: BorderSide.none,
+                          ),
+                          onSelected: (_) =>
+                              setState(() => _collectionId = col.id),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SegmentedButton<NoteImportance>(
+                        showSelectedIcon: false,
+                        style: ButtonStyle(
+                          visualDensity: VisualDensity.compact,
+                          textStyle: MaterialStateProperty.all(
+                            const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        segments: const [
+                          ButtonSegment(
+                            value: NoteImportance.unreviewed,
+                            label: Text('Inbox'),
+                          ),
+                          ButtonSegment(
+                            value: NoteImportance.important,
+                            label: Text('IMP ★'),
+                          ),
+                          ButtonSegment(
+                            value: NoteImportance.unimportant,
+                            label: Text('Later'),
+                          ),
+                        ],
+                        selected: {_importance},
+                        onSelectionChanged: (set) {
+                          setState(() => _importance = set.first);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    FilterChip(
+                      selected: _inVault,
+                      avatar: Icon(
+                        _inVault
+                            ? Icons.lock_rounded
+                            : Icons.lock_outline_rounded,
+                        size: 16,
+                        color: _inVault ? Colors.white : inkPrimary,
+                      ),
+                      label: Text(
+                        'Vault',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: _inVault ? Colors.white : inkPrimary,
+                        ),
+                      ),
+                      selectedColor: AppColors.vaultIndigo,
+                      backgroundColor: softBg,
+                      showCheckmark: false,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide.none,
+                      ),
+                      onSelected: _handleVaultToggle,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickPointPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color textColor;
+  final Color bgColor;
+  final VoidCallback onTap;
+
+  const _QuickPointPill({
+    required this.icon,
+    required this.label,
+    required this.textColor,
+    required this.bgColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: textColor),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: textColor,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// P0-7 + P2-7: Owns & disposes TextEditingController, strictly allows 4-6 digits only.
+class _QuickPinSetupDialog extends StatefulWidget {
+  const _QuickPinSetupDialog();
+
+  @override
+  State<_QuickPinSetupDialog> createState() => _QuickPinSetupDialogState();
+}
+
+class _QuickPinSetupDialogState extends State<_QuickPinSetupDialog> {
+  final TextEditingController _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canvasBg = AppColors.canvasOf(context);
+    final softBg = AppColors.surfaceSoftOf(context);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkSecondary = AppColors.inkSecondaryOf(context);
+
+    return AlertDialog(
+      backgroundColor: canvasBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+      ),
+      title: Text(
+        'Set Vault PIN',
+        style: TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          color: inkPrimary,
+        ),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Create a 4-digit numeric PIN to encrypt private notes and passwords.',
+            style: TextStyle(fontSize: 13, color: inkSecondary),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            maxLength: 4,
+            obscureText: true,
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: '••••',
+              errorText: _error,
+              filled: true,
+              fillColor: softBg,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: inkPrimary,
+            foregroundColor: canvasBg,
+          ),
+          onPressed: () {
+            final pin = _controller.text.trim();
+            if (!RegExp(r'^\d{4}$').hasMatch(pin)) {
+              setState(() => _error = 'Enter exactly 4 digits (0-9)');
+              return;
+            }
+            Navigator.pop(context, pin);
+          },
+          child: const Text('Set PIN'),
+        ),
+      ],
+    );
+  }
+}

@@ -1,0 +1,2262 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import '../models/note_models.dart';
+import '../services/ota_update_service.dart';
+import '../services/security_bridge.dart';
+import '../state/notes_store.dart';
+import '../theme/app_theme.dart';
+import '../widgets/category_pill_bar.dart';
+import '../widgets/draggable_notes_grid.dart';
+import '../widgets/note_editor_sheet.dart';
+import '../widgets/sign_in_sheet.dart';
+import '../widgets/sticky_note_card.dart';
+import '../widgets/vault_password_sheet.dart';
+import '../widgets/vault_view.dart';
+import 'collection_detail_screen.dart';
+import 'slide_notes_screen.dart';
+
+enum _BottomView {
+  notesHome,
+  triageBoard,
+  stats,
+}
+
+enum _AllNotesFilter {
+  all,
+  unreviewed,
+  unimportant,
+}
+
+class HomeScreen extends StatefulWidget {
+  final NotesStore store;
+
+  const HomeScreen({super.key, required this.store});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
+  final SecurityBridge _securityBridge = SecurityBridge();
+  HomeCategoryTab _selectedTopTab = HomeCategoryTab.allNotes;
+  _BottomView _bottomView = _BottomView.notesHome;
+  _AllNotesFilter _allFilter = _AllNotesFilter.all;
+  bool _isSearching = false;
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  NoteImportance _triageBucket = NoteImportance.unimportant;
+  bool _checkedStartupDialogs = false;
+  bool _isScreenSecure = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _checkedStartupDialogs) return;
+      _checkedStartupDialogs = true;
+      if (widget.store.loadRecoveryWarning != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 6),
+            content: Text(widget.store.loadRecoveryWarning!),
+          ),
+        );
+      } else if (widget.store.shouldShowBackupReminder) {
+        showBackupReminderDialog(context: context, store: widget.store);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_isScreenSecure) {
+      _securityBridge.setSecureScreen(false);
+    }
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      widget.store.flushPersist();
+      if (widget.store.isVaultUnlocked) {
+        widget.store.lockVault();
+      }
+    }
+  }
+
+  void _syncSecureScreenFlag() {
+    final wantsSecure = _bottomView == _BottomView.notesHome &&
+        _selectedTopTab == HomeCategoryTab.vault;
+    if (wantsSecure != _isScreenSecure) {
+      _isScreenSecure = wantsSecure;
+      _securityBridge.setSecureScreen(wantsSecure);
+    }
+  }
+
+  void _openSlideNotes({
+    String? collectionId,
+    DeckScope scope = DeckScope.allInScope,
+  }) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => SlideNotesScreen(
+          store: widget.store,
+          initialCollectionId: collectionId,
+          initialScope: scope,
+          onViewImpNotes: () {
+            setState(() {
+              _bottomView = _BottomView.notesHome;
+              _selectedTopTab = HomeCategoryTab.impNotes;
+            });
+          },
+        ),
+      ),
+    );
+  }
+
+  void _handleFabPressed() {
+    if (_bottomView == _BottomView.notesHome &&
+        _selectedTopTab == HomeCategoryTab.vault &&
+        widget.store.isVaultUnlocked) {
+      _showVaultCreateChooser();
+      return;
+    }
+    _openNewNoteEditor();
+  }
+
+  void _showVaultCreateChooser() {
+    final canvasBg = AppColors.canvasOf(context);
+    final softBg = AppColors.surfaceSoftOf(context);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final borderSubtle = AppColors.borderSubtleOf(context);
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: canvasBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: borderSubtle,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Add to Private Vault',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: inkPrimary,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  tileColor: softBg,
+                  leading: const Icon(
+                    Icons.pattern_rounded,
+                    color: AppColors.vaultIndigo,
+                  ),
+                  title: Text(
+                    'Add Password / Pattern',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: inkPrimary,
+                    ),
+                  ),
+                  subtitle: const Text('9-dot pattern, PIN number, or text'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    showVaultPasswordSheet(
+                      context: context,
+                      store: widget.store,
+                    );
+                  },
+                ),
+                const SizedBox(height: 10),
+                ListTile(
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  tileColor: softBg,
+                  leading: Icon(Icons.sticky_note_2_outlined, color: inkPrimary),
+                  title: Text(
+                    'Add Private Note',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: inkPrimary,
+                    ),
+                  ),
+                  subtitle: const Text('Sticky or full-page private note'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _openNewNoteEditor();
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _openNewNoteEditor() {
+    final inVault = _selectedTopTab == HomeCategoryTab.vault &&
+        widget.store.isVaultUnlocked;
+    final imp = _selectedTopTab == HomeCategoryTab.impNotes
+        ? NoteImportance.important
+        : NoteImportance.unreviewed;
+    showNoteEditorSheet(
+      context: context,
+      store: widget.store,
+      initialInVault: inVault,
+      initialImportance: imp,
+    );
+  }
+
+  void _softDeleteWithUndo(StickyNote note) {
+    final deleted = widget.store.deleteNote(note.id);
+    if (!deleted || !mounted) return;
+    if (!note.inVault) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 5),
+            content: Text(
+              'Moved "${note.title.isEmpty ? 'Note' : note.title}" to Trash',
+            ),
+            action: SnackBarAction(
+              label: 'UNDO',
+              onPressed: () => widget.store.restoreFromTrash(note.id),
+            ),
+          ),
+        );
+    }
+  }
+
+  void _showNoteQuickActions(StickyNote note) {
+    final canvasBg = AppColors.canvasOf(context);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final borderSubtle = AppColors.borderSubtleOf(context);
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: canvasBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: borderSubtle,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  note.title.isEmpty ? 'Untitled Note' : note.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: inkPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (!note.inVault)
+                  ListTile(
+                    leading: const Icon(Icons.style_rounded),
+                    title: const Text('Slide this category'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _openSlideNotes(collectionId: note.collectionId);
+                    },
+                  ),
+                if (!note.inVault)
+                  ListTile(
+                    leading: Icon(
+                      note.importance == NoteImportance.important
+                          ? Icons.star_border_rounded
+                          : Icons.star_rounded,
+                      color: AppColors.impGold,
+                    ),
+                    title: Text(
+                      note.importance == NoteImportance.important
+                          ? 'Remove from IMP Notes'
+                          : 'Mark as Important (IMP)',
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      widget.store.classifyNote(
+                        note.id,
+                        note.importance == NoteImportance.important
+                            ? NoteImportance.unreviewed
+                            : NoteImportance.important,
+                      );
+                    },
+                  ),
+                if (!note.inVault &&
+                    note.importance != NoteImportance.unimportant)
+                  ListTile(
+                    leading: const Icon(Icons.low_priority_rounded),
+                    title: const Text('Move to Unimportant'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      widget.store.classifyNote(
+                        note.id,
+                        NoteImportance.unimportant,
+                      );
+                    },
+                  ),
+                ListTile(
+                  leading: Icon(
+                    note.inVault
+                        ? Icons.lock_open_rounded
+                        : Icons.lock_outline_rounded,
+                    color: AppColors.vaultIndigo,
+                  ),
+                  title: Text(
+                    note.inVault ? 'Remove from Vault' : 'Move to Vault',
+                  ),
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    if (!note.inVault &&
+                        widget.store.hasVaultPin &&
+                        !widget.store.isVaultUnlocked) {
+                      setState(() {
+                        _bottomView = _BottomView.notesHome;
+                        _selectedTopTab = HomeCategoryTab.vault;
+                      });
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Unlock Vault first to move notes inside.'),
+                        ),
+                      );
+                      return;
+                    }
+                    if (!note.inVault && !widget.store.hasVaultPin) {
+                      setState(() {
+                        _bottomView = _BottomView.notesHome;
+                        _selectedTopTab = HomeCategoryTab.vault;
+                      });
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Create a Vault PIN first.'),
+                        ),
+                      );
+                      return;
+                    }
+                    await widget.store.toggleVault(note.id, !note.inVault);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(
+                    Icons.delete_outline_rounded,
+                    color: AppColors.unimpCoral,
+                  ),
+                  title: Text(
+                    note.inVault ? 'Delete Vault Note' : 'Move to Trash',
+                    style: const TextStyle(color: AppColors.unimpCoral),
+                  ),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _softDeleteWithUndo(note);
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _showCollectionDialog({NoteCollection? existing}) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _CollectionEditorDialog(
+        store: widget.store,
+        existing: existing,
+      ),
+    );
+  }
+
+  void _showCollectionOptions(NoteCollection col) {
+    final canvasBg = AppColors.canvasOf(context);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final borderSubtle = AppColors.borderSubtleOf(context);
+    final canDelete = widget.store.collections.length > 1;
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: canvasBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: borderSubtle,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  '${col.emoji} ${col.name}',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: inkPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                ListTile(
+                  leading: const Icon(Icons.style_rounded),
+                  title: const Text('Slide Notes in this collection'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _openSlideNotes(collectionId: col.id);
+                  },
+                ),
+                ListTile(
+                  leading: const Icon(Icons.edit_outlined),
+                  title: const Text('Rename / Edit color'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _showCollectionDialog(existing: col);
+                  },
+                ),
+                if (canDelete)
+                  ListTile(
+                    leading: const Icon(
+                      Icons.delete_outline_rounded,
+                      color: AppColors.unimpCoral,
+                    ),
+                    title: const Text(
+                      'Delete Collection',
+                      style: TextStyle(color: AppColors.unimpCoral),
+                    ),
+                    subtitle: const Text(
+                      'Notes will be moved to your first remaining collection',
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      widget.store.deleteCollection(col.id);
+                    },
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _checkForOtaUpdate() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _OtaCheckDialog(securityBridge: _securityBridge),
+    );
+  }
+
+  void _showTrashSheet() {
+    final canvasBg = AppColors.canvasOf(context);
+    final softBg = AppColors.surfaceSoftOf(context);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkSecondary = AppColors.inkSecondaryOf(context);
+    final borderSubtle = AppColors.borderSubtleOf(context);
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: canvasBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return AnimatedBuilder(
+          animation: widget.store,
+          builder: (ctx, _) {
+            final items = widget.store.trashedNotes;
+            return SafeArea(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.72,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: borderSubtle,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Text(
+                            'Trash (${items.length})',
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              color: inkPrimary,
+                            ),
+                          ),
+                          const Spacer(),
+                          if (items.isNotEmpty)
+                            TextButton(
+                              onPressed: widget.store.emptyTrash,
+                              child: const Text(
+                                'Empty Trash',
+                                style: TextStyle(color: AppColors.unimpCoral),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      if (items.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 32),
+                          child: Text(
+                            'Trash is empty. Deleted notes stay here for 30 days before auto-purge.',
+                            textAlign: TextAlign.center,
+                            style:
+                                TextStyle(fontSize: 13, color: inkSecondary),
+                          ),
+                        )
+                      else
+                        Flexible(
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: items.length,
+                            separatorBuilder: (_, __) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (_, i) {
+                              final n = items[i];
+                              return ListTile(
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                tileColor: softBg,
+                                title: Text(
+                                  n.title.isEmpty ? 'Untitled Note' : n.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: inkPrimary,
+                                  ),
+                                ),
+                                subtitle: Text(
+                                  n.content,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: inkSecondary,
+                                  ),
+                                ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'Restore',
+                                      icon: const Icon(
+                                        Icons.restore_from_trash_rounded,
+                                        color: AppColors.impGreen,
+                                      ),
+                                      onPressed: () =>
+                                          widget.store.restoreFromTrash(n.id),
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Delete forever',
+                                      icon: const Icon(
+                                        Icons.delete_forever_outlined,
+                                        color: AppColors.unimpCoral,
+                                      ),
+                                      onPressed: () => widget.store
+                                          .permanentlyDeleteFromTrash(n.id),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  List<StickyNote> _filterNotes(List<StickyNote> source) {
+    final q = _searchQuery.trim().toLowerCase();
+    if (q.isEmpty) return source;
+    return source.where((n) {
+      final colName = widget.store.collectionName(n.collectionId).toLowerCase();
+      return n.title.toLowerCase().contains(q) ||
+          n.content.toLowerCase().contains(q) ||
+          colName.contains(q);
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canvasBg = AppColors.canvasOf(context);
+    return AnimatedBuilder(
+      animation: widget.store,
+      builder: (context, _) {
+        _syncSecureScreenFlag();
+
+        final showFab = _bottomView != _BottomView.stats &&
+            (_bottomView != _BottomView.notesHome ||
+                _selectedTopTab != HomeCategoryTab.vault ||
+                widget.store.isVaultUnlocked);
+
+        return Scaffold(
+          backgroundColor: canvasBg,
+          floatingActionButton: showFab
+              ? StickyFabButton(
+                  key: const Key('home_fab_btn'),
+                  onPressed: _handleFabPressed,
+                )
+              : null,
+          bottomNavigationBar: _buildBottomNav(),
+          body: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: _buildBody(),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildBody() {
+    switch (_bottomView) {
+      case _BottomView.notesHome:
+        return _buildNotesHomeView();
+      case _BottomView.triageBoard:
+        return _buildTriageBoardView();
+      case _BottomView.stats:
+        return _buildStatsView();
+    }
+  }
+
+  Widget _buildNotesHomeView() {
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final softBg = AppColors.surfaceSoftOf(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Slide Notes',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 25,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.7,
+                  color: inkPrimary,
+                ),
+              ),
+            ),
+            IconButton(
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              onPressed: () {
+                setState(() {
+                  _isSearching = !_isSearching;
+                  if (!_isSearching) {
+                    _searchController.clear();
+                    _searchQuery = '';
+                  }
+                });
+              },
+              icon: Icon(
+                _isSearching ? Icons.close_rounded : Icons.search_rounded,
+                size: 21,
+                color: inkPrimary,
+              ),
+              tooltip: 'Search notes',
+            ),
+            IconButton(
+              key: const Key('theme_toggle_btn'),
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              onPressed: () => widget.store.toggleDarkMode(),
+              icon: Icon(
+                widget.store.isDarkMode
+                    ? Icons.light_mode_outlined
+                    : Icons.dark_mode_outlined,
+                size: 21,
+                color: inkPrimary,
+              ),
+              tooltip: widget.store.isDarkMode
+                  ? 'Switch to Light Mode'
+                  : 'Switch to Dark Mode',
+            ),
+            IconButton(
+              key: const Key('backup_btn'),
+              constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              onPressed: () =>
+                  showBackupSheet(context: context, store: widget.store),
+              icon: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Icon(
+                    widget.store.hasRecentBackup
+                        ? Icons.cloud_done_rounded
+                        : Icons.shield_outlined,
+                    size: 21,
+                    color: inkPrimary,
+                  ),
+                  if (widget.store.hasRecentBackup)
+                    Positioned(
+                      right: -1,
+                      top: -1,
+                      child: Container(
+                        width: 7.5,
+                        height: 7.5,
+                        decoration: const BoxDecoration(
+                          color: AppColors.impGreen,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              tooltip: 'Encrypted Backup & Restore',
+            ),
+            const SizedBox(width: 4),
+            Tooltip(
+              message: 'Open Slide Notes',
+              child: GestureDetector(
+                key: const Key('header_slide_pill'),
+                onTap: () => _openSlideNotes(),
+                child: Container(
+                  width: 32,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF7C5CFF), Color(0xFFE93BC0)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: const Color(0xFF7C5CFF).withOpacity(0.28),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: const Icon(
+                    Icons.layers_rounded,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+
+        if (_isSearching) ...[
+          const SizedBox(height: 8),
+          TextField(
+            controller: _searchController,
+            autofocus: true,
+            style: TextStyle(color: inkPrimary),
+            onChanged: (v) => setState(() => _searchQuery = v),
+            decoration: InputDecoration(
+              hintText: 'Search public notes or collections...',
+              prefixIcon: const Icon(Icons.search_rounded, size: 20),
+              filled: true,
+              fillColor: softBg,
+              contentPadding: const EdgeInsets.symmetric(vertical: 10),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+        ],
+
+        const SizedBox(height: 14),
+
+        CategoryPillBar(
+          selectedTab: _selectedTopTab,
+          onSelect: (tab) => setState(() => _selectedTopTab = tab),
+          allCount: widget.store.totalPublicCount,
+          impCount: widget.store.impCount,
+          collectionsCount: widget.store.collections.length,
+          vaultCount: widget.store.vaultCount,
+          isVaultUnlocked: widget.store.isVaultUnlocked,
+        ),
+
+        const SizedBox(height: 14),
+
+        Expanded(
+          child: _buildTopTabContent(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTopTabContent() {
+    switch (_selectedTopTab) {
+      case HomeCategoryTab.allNotes:
+        return _buildAllNotesGrid();
+      case HomeCategoryTab.impNotes:
+        return _buildImpNotesGrid();
+      case HomeCategoryTab.collections:
+        return _buildCollectionsGrid();
+      case HomeCategoryTab.vault:
+        return VaultView(
+          store: widget.store,
+          onTapNote: (note) => showNoteEditorSheet(
+            context: context,
+            store: widget.store,
+            existingNote: note,
+          ),
+          onMenuNote: _showNoteQuickActions,
+          onAddVaultNote: _openNewNoteEditor,
+        );
+    }
+  }
+
+  Widget _buildAllNotesGrid() {
+    List<StickyNote> baseNotes;
+    switch (_allFilter) {
+      case _AllNotesFilter.all:
+        baseNotes = widget.store.publicNotes;
+        break;
+      case _AllNotesFilter.unreviewed:
+        baseNotes = widget.store.unreviewedNotes;
+        break;
+      case _AllNotesFilter.unimportant:
+        baseNotes = widget.store.unimportantNotes;
+        break;
+    }
+
+    final notes = _filterNotes(baseNotes);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final canvasBg = AppColors.canvasOf(context);
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    _MiniFilterChip(
+                      label: 'All (${widget.store.totalPublicCount})',
+                      selected: _allFilter == _AllNotesFilter.all,
+                      onTap: () =>
+                          setState(() => _allFilter = _AllNotesFilter.all),
+                    ),
+                    const SizedBox(width: 6),
+                    _MiniFilterChip(
+                      label: 'Inbox (${widget.store.unreviewedCount})',
+                      selected: _allFilter == _AllNotesFilter.unreviewed,
+                      onTap: () => setState(
+                          () => _allFilter = _AllNotesFilter.unreviewed),
+                    ),
+                    const SizedBox(width: 6),
+                    _MiniFilterChip(
+                      label: 'Later (${widget.store.unimportantCount})',
+                      selected: _allFilter == _AllNotesFilter.unimportant,
+                      onTap: () => setState(
+                          () => _allFilter = _AllNotesFilter.unimportant),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            GestureDetector(
+              key: const Key('all_notes_slide_cta'),
+              onTap: () => _openSlideNotes(
+                scope: _allFilter == _AllNotesFilter.unimportant
+                    ? DeckScope.unimportantOnly
+                    : (_allFilter == _AllNotesFilter.unreviewed
+                        ? DeckScope.unreviewedOnly
+                        : DeckScope.allInScope),
+              ),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: inkPrimary,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.style_rounded, size: 13, color: canvasBg),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Slide',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: canvasBg,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: notes.isEmpty
+              ? _buildEmptyNotesState(
+                  title: _searchQuery.isNotEmpty
+                      ? 'No matching notes'
+                      : 'No notes in this view',
+                  subtitle: _searchQuery.isNotEmpty
+                      ? 'Try a different keyword.'
+                      : 'Tap + to jot down a sticky note, or switch filter.',
+                )
+              : DraggableNotesGrid(
+                  store: widget.store,
+                  notes: notes,
+                  showStackBackOnFirst: true,
+                  onTapNote: (note) => showNoteEditorSheet(
+                    context: context,
+                    store: widget.store,
+                    existingNote: note,
+                  ),
+                  onMenuNote: _showNoteQuickActions,
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildImpNotesGrid() {
+    final notes = _filterNotes(widget.store.importantNotes);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkSecondary = AppColors.inkSecondaryOf(context);
+    final inkMuted = AppColors.inkMutedOf(context);
+    final softBg = AppColors.surfaceSoftOf(context);
+    final canvasBg = AppColors.canvasOf(context);
+
+    return Column(
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.star_rounded, size: 17, color: AppColors.impGold),
+            const SizedBox(width: 5),
+            Text(
+              '${notes.length} Important Notes',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: inkSecondary,
+              ),
+            ),
+            const Spacer(),
+            GestureDetector(
+              onTap: () => _openSlideNotes(scope: DeckScope.unreviewedOnly),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: softBg,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  'Slide more →',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: inkPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: notes.isEmpty
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.star_outline_rounded,
+                          size: 46,
+                          color: inkMuted,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'No IMP Notes yet',
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: inkPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Swipe RIGHT on cards in Slide Notes to promote them to Important.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: inkSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: inkPrimary,
+                            foregroundColor: canvasBg,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          onPressed: () => _openSlideNotes(),
+                          child: const Text('Start Sliding'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : DraggableNotesGrid(
+                  store: widget.store,
+                  notes: notes,
+                  onTapNote: (note) => showNoteEditorSheet(
+                    context: context,
+                    store: widget.store,
+                    existingNote: note,
+                  ),
+                  onMenuNote: _showNoteQuickActions,
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCollectionsGrid() {
+    final cols = widget.store.collections;
+    final cardBg = AppColors.surfaceCardOf(context);
+    final borderSubtle = AppColors.borderSubtleOf(context);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkSecondary = AppColors.inkSecondaryOf(context);
+    final canvasBg = AppColors.canvasOf(context);
+
+    return GridView.builder(
+      padding: const EdgeInsets.only(bottom: 92),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        crossAxisSpacing: 12,
+        mainAxisSpacing: 12,
+        childAspectRatio: 0.96,
+      ),
+      itemCount: cols.length + 1,
+      itemBuilder: (context, index) {
+        if (index == cols.length) {
+          return GestureDetector(
+            onTap: () => _showCollectionDialog(),
+            child: Container(
+              decoration: BoxDecoration(
+                color: cardBg,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: borderSubtle,
+                  width: 1.5,
+                ),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.create_new_folder_outlined,
+                    size: 30,
+                    color: inkSecondary,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'New Collection',
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                      color: inkPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
+        final col = cols[index];
+        final colNotes = widget.store.notesForCollection(col.id);
+        final unrevCount = colNotes
+            .where((n) => n.importance == NoteImportance.unreviewed)
+            .length;
+        final palette = AppColors.paletteOf(context, col.colorId);
+
+        return GestureDetector(
+          onLongPress: () => _showCollectionOptions(col),
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => CollectionDetailScreen(
+                  store: widget.store,
+                  collection: col,
+                  onJumpToImp: () {
+                    setState(() {
+                      _bottomView = _BottomView.notesHome;
+                      _selectedTopTab = HomeCategoryTab.impNotes;
+                    });
+                  },
+                ),
+              ),
+            );
+          },
+          child: CustomPaint(
+            painter: StickyNotePainter(
+              backgroundColor: palette.background,
+              foldColor: palette.foldColor,
+              cornerRadius: 16,
+              foldSize: 22,
+              drawShadow: true,
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Text(col.emoji, style: const TextStyle(fontSize: 24)),
+                      const Spacer(),
+                      GestureDetector(
+                        onTap: () => _openSlideNotes(collectionId: col.id),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: inkPrimary,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.style_rounded,
+                                size: 11,
+                                color: canvasBg,
+                              ),
+                              const SizedBox(width: 3),
+                              Text(
+                                'Slide',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: canvasBg,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const Spacer(),
+                  Text(
+                    col.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                      color: palette.textColor,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '${colNotes.length} notes${unrevCount > 0 ? ' · $unrevCount new' : ''}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: palette.mutedColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildTriageBoardView() {
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkSecondary = AppColors.inkSecondaryOf(context);
+
+    List<StickyNote> notes;
+    switch (_triageBucket) {
+      case NoteImportance.unreviewed:
+        notes = widget.store.unreviewedNotes;
+        break;
+      case NoteImportance.important:
+        notes = widget.store.importantNotes;
+        break;
+      case NoteImportance.unimportant:
+        notes = widget.store.unimportantNotes;
+        break;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Text(
+              'Triage Board',
+              style: TextStyle(
+                fontSize: 26,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.7,
+                color: inkPrimary,
+              ),
+            ),
+            const Spacer(),
+            if (_triageBucket == NoteImportance.unimportant &&
+                notes.isNotEmpty)
+              TextButton(
+                onPressed: widget.store.restoreAllUnimportantToReview,
+                child: const Text('Restore All'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Review notes sorted by your right & left swipes.',
+          style: TextStyle(fontSize: 13, color: inkSecondary),
+        ),
+        const SizedBox(height: 14),
+        SegmentedButton<NoteImportance>(
+          showSelectedIcon: false,
+          segments: [
+            ButtonSegment(
+              value: NoteImportance.unreviewed,
+              label: Text('Inbox (${widget.store.unreviewedCount})'),
+            ),
+            ButtonSegment(
+              value: NoteImportance.important,
+              label: Text('IMP (${widget.store.impCount})'),
+            ),
+            ButtonSegment(
+              value: NoteImportance.unimportant,
+              label: Text('Later (${widget.store.unimportantCount})'),
+            ),
+          ],
+          selected: {_triageBucket},
+          onSelectionChanged: (set) {
+            setState(() => _triageBucket = set.first);
+          },
+        ),
+        const SizedBox(height: 14),
+        Expanded(
+          child: notes.isEmpty
+              ? _buildEmptyNotesState(
+                  title: 'Nothing in this bucket',
+                  subtitle: _triageBucket == NoteImportance.unimportant
+                      ? 'Notes you swipe left in Slide Notes land here safely.'
+                      : 'Tap Slide Notes to sort your cards quickly.',
+                )
+              : DraggableNotesGrid(
+                  store: widget.store,
+                  notes: notes,
+                  onTapNote: (note) => showNoteEditorSheet(
+                    context: context,
+                    store: widget.store,
+                    existingNote: note,
+                  ),
+                  onMenuNote: _showNoteQuickActions,
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStatsView() {
+    final total = widget.store.totalPublicCount;
+    final imp = widget.store.impCount;
+    final unrev = widget.store.unreviewedCount;
+    final unimp = widget.store.unimportantCount;
+    final vault = widget.store.vaultCount;
+    final trashCount = widget.store.trashCount;
+
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkSecondary = AppColors.inkSecondaryOf(context);
+    final softBg = AppColors.surfaceSoftOf(context);
+    final lastBackup = widget.store.lastBackupAt;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.only(top: 12, bottom: 32),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Insights',
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.8,
+              color: inkPrimary,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Overview, encrypted backup & preferences',
+            style: TextStyle(fontSize: 13.5, color: inkSecondary),
+          ),
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: softBg,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    color: widget.store.hasRecentBackup
+                        ? AppColors.impGreen.withOpacity(0.16)
+                        : AppColors.vaultIndigo.withOpacity(0.16),
+                    borderRadius: BorderRadius.circular(13),
+                  ),
+                  child: Icon(
+                    widget.store.hasRecentBackup
+                        ? Icons.verified_user_rounded
+                        : Icons.shield_outlined,
+                    color: widget.store.hasRecentBackup
+                        ? AppColors.impGreen
+                        : AppColors.vaultIndigo,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Encrypted Backup',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: inkPrimary,
+                        ),
+                      ),
+                      Text(
+                        lastBackup == null
+                            ? 'Local-only mode • Export encrypted backup'
+                            : 'Last backup ${lastBackup.day}/${lastBackup.month}/${lastBackup.year}',
+                        style: TextStyle(fontSize: 12, color: inkSecondary),
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: inkPrimary,
+                    foregroundColor: AppColors.canvasOf(context),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  onPressed: () =>
+                      showBackupSheet(context: context, store: widget.store),
+                  child: const Text('Backup'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _StatStickyTile(
+                  label: 'Total Notes',
+                  value: '$total',
+                  colorId: 'cloud',
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _StatStickyTile(
+                  label: 'IMP Notes',
+                  value: '$imp',
+                  colorId: 'butter',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: _StatStickyTile(
+                  label: 'Unreviewed',
+                  value: '$unrev',
+                  colorId: 'pink',
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _StatStickyTile(
+                  label: 'Vault Items',
+                  value: '$vault',
+                  colorId: 'violet',
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: softBg,
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Preferences & Actions',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: inkPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  secondary: Icon(
+                    widget.store.isDarkMode
+                        ? Icons.dark_mode_rounded
+                        : Icons.light_mode_rounded,
+                  ),
+                  title: const Text('Dark Mode'),
+                  subtitle: const Text('Obsidian surface with glowing sticky corners'),
+                  value: widget.store.isDarkMode,
+                  onChanged: (v) => widget.store.toggleDarkMode(v),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.style_rounded),
+                  title: const Text('Slide Unreviewed Notes'),
+                  subtitle: Text('$unrev waiting for swipe triage'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => _openSlideNotes(
+                    scope: unrev > 0
+                        ? DeckScope.unreviewedOnly
+                        : DeckScope.allInScope,
+                  ),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.delete_outline_rounded),
+                  title: Text('Trash ($trashCount)'),
+                  subtitle: const Text('Recover deleted notes within 30 days'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _showTrashSheet,
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.system_update_outlined),
+                  title: const Text('Check for App Updates (OTA)'),
+                  subtitle: const Text(
+                    'Current v${OtaUpdateService.currentVersion} • GitHub Releases',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: _checkForOtaUpdate,
+                ),
+                if (unimp > 0)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.cleaning_services_outlined),
+                    title: const Text('Move Unimportant Notes to Trash'),
+                    subtitle: Text('$unimp notes marked Later'),
+                    onTap: () async {
+                      final confirm = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          backgroundColor: AppColors.canvasOf(ctx),
+                          title: const Text('Move Unimportant to Trash?'),
+                          content: Text(
+                            '$unimp notes marked Later will be moved to Trash (recoverable for 30 days).',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('Cancel'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('Move to Trash'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirm == true && mounted) {
+                        final count = widget.store.clearUnimportant();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Moved $count notes to Trash.'),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                if (kDebugMode)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.restore_rounded),
+                    title: const Text('Reset Demo Notes (Debug)'),
+                    subtitle: const Text('Restore starter sample sticky notes'),
+                    onTap: () async {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (ctx) => AlertDialog(
+                          title: const Text('Reset Demo Notes?'),
+                          content: const Text(
+                            'This replaces public notes with starter sample notes.',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(ctx, false),
+                              child: const Text('Cancel'),
+                            ),
+                            FilledButton(
+                              onPressed: () => Navigator.pop(ctx, true),
+                              child: const Text('Reset'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (ok == true && mounted) {
+                        widget.store.resetToDemo();
+                      }
+                    },
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyNotesState({
+    required String title,
+    required String subtitle,
+  }) {
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkSecondary = AppColors.inkSecondaryOf(context);
+    final inkMuted = AppColors.inkMutedOf(context);
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.sticky_note_2_outlined,
+              size: 42,
+              color: inkMuted,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              title,
+              style: TextStyle(
+                fontSize: 16.5,
+                fontWeight: FontWeight.w700,
+                color: inkPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                color: inkSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomNav() {
+    final canvasBg = AppColors.canvasOf(context);
+    final borderSubtle = AppColors.borderSubtleOf(context);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: canvasBg,
+        border: Border(
+          top: BorderSide(color: borderSubtle, width: 0.8),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 58,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _BottomNavIcon(
+                key: const Key('nav_notes_btn'),
+                icon: Icons.sticky_note_2_outlined,
+                activeIcon: Icons.sticky_note_2_rounded,
+                selected: _bottomView == _BottomView.notesHome,
+                tooltip: 'Notes',
+                onTap: () => setState(() => _bottomView = _BottomView.notesHome),
+              ),
+              _BottomNavIcon(
+                key: const Key('nav_slide_btn'),
+                icon: Icons.play_arrow_outlined,
+                activeIcon: Icons.play_arrow_rounded,
+                selected: false,
+                tooltip: 'Slide Notes',
+                onTap: () => _openSlideNotes(),
+              ),
+              _BottomNavIcon(
+                key: const Key('nav_triage_btn'),
+                icon: Icons.grid_view_outlined,
+                activeIcon: Icons.grid_view_rounded,
+                selected: _bottomView == _BottomView.triageBoard,
+                tooltip: 'Triage Board',
+                onTap: () =>
+                    setState(() => _bottomView = _BottomView.triageBoard),
+              ),
+              _BottomNavIcon(
+                key: const Key('nav_imp_btn'),
+                icon: Icons.adjust_rounded,
+                activeIcon: Icons.adjust_rounded,
+                selected: _bottomView == _BottomView.notesHome &&
+                    _selectedTopTab == HomeCategoryTab.impNotes,
+                tooltip: 'IMP Notes',
+                onTap: () {
+                  setState(() {
+                    _bottomView = _BottomView.notesHome;
+                    _selectedTopTab = HomeCategoryTab.impNotes;
+                  });
+                },
+              ),
+              _BottomNavIcon(
+                key: const Key('nav_stats_btn'),
+                icon: Icons.bar_chart_rounded,
+                activeIcon: Icons.bar_chart_rounded,
+                selected: _bottomView == _BottomView.stats,
+                tooltip: 'Insights',
+                onTap: () => setState(() => _bottomView = _BottomView.stats),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CollectionEditorDialog extends StatefulWidget {
+  final NotesStore store;
+  final NoteCollection? existing;
+
+  const _CollectionEditorDialog({
+    required this.store,
+    this.existing,
+  });
+
+  @override
+  State<_CollectionEditorDialog> createState() => _CollectionEditorDialogState();
+}
+
+class _CollectionEditorDialogState extends State<_CollectionEditorDialog> {
+  static const List<String> _emojis = [
+    '📌',
+    '💡',
+    '🎬',
+    '⚡',
+    '🌿',
+    '🚀',
+    '📚',
+    '💼',
+  ];
+
+  late final TextEditingController _nameController;
+  late String _selectedEmoji;
+  late String _selectedColor;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.existing?.name ?? '');
+    _selectedEmoji = widget.existing?.emoji ?? '📌';
+    _selectedColor = widget.existing?.colorId ?? 'pink';
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canvasBg = AppColors.canvasOf(context);
+    final softBg = AppColors.surfaceSoftOf(context);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkSecondary = AppColors.inkSecondaryOf(context);
+    final isEdit = widget.existing != null;
+
+    return AlertDialog(
+      backgroundColor: canvasBg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+      ),
+      title: Text(
+        isEdit ? 'Edit Collection' : 'New Collection',
+        style: TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+          color: inkPrimary,
+        ),
+      ),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _nameController,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              style: TextStyle(color: inkPrimary),
+              decoration: InputDecoration(
+                hintText: 'e.g. Startup Ideas, Travel...',
+                filled: true,
+                fillColor: softBg,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Icon',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: inkSecondary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: _emojis.map((e) {
+                final active = e == _selectedEmoji;
+                return GestureDetector(
+                  onTap: () => setState(() => _selectedEmoji = e),
+                  child: Container(
+                    width: 38,
+                    height: 38,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: active ? inkPrimary : softBg,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(e, style: const TextStyle(fontSize: 18)),
+                  ),
+                );
+              }).toList(),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Theme Color',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: inkSecondary,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: AppColors.palettesFor(context).map((p) {
+                final active = p.id == _selectedColor;
+                return GestureDetector(
+                  onTap: () => setState(() => _selectedColor = p.id),
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    decoration: BoxDecoration(
+                      color: p.background,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: active ? inkPrimary : p.foldColor,
+                        width: active ? 2.2 : 1.2,
+                      ),
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: inkPrimary,
+            foregroundColor: canvasBg,
+          ),
+          onPressed: () {
+            final name = _nameController.text.trim();
+            if (name.isEmpty) return;
+            if (isEdit) {
+              widget.store.updateCollection(
+                widget.existing!.copyWith(
+                  name: name,
+                  emoji: _selectedEmoji,
+                  colorId: _selectedColor,
+                ),
+              );
+            } else {
+              widget.store.addCollection(
+                name: name,
+                emoji: _selectedEmoji,
+                colorId: _selectedColor,
+              );
+            }
+            Navigator.pop(context);
+          },
+          child: Text(isEdit ? 'Save' : 'Create'),
+        ),
+      ],
+    );
+  }
+}
+
+class _MiniFilterChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _MiniFilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkSecondary = AppColors.inkSecondaryOf(context);
+    final softBg = AppColors.surfaceSoftOf(context);
+    final borderSubtle = AppColors.borderSubtleOf(context);
+
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected ? softBg : Colors.transparent,
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: selected ? inkPrimary : borderSubtle,
+            width: 1,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11.5,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? inkPrimary : inkSecondary,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BottomNavIcon extends StatelessWidget {
+  final IconData icon;
+  final IconData activeIcon;
+  final bool selected;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  const _BottomNavIcon({
+    super.key,
+    required this.icon,
+    required this.activeIcon,
+    required this.selected,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkMuted = AppColors.inkMutedOf(context);
+
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: SizedBox(
+          width: 52,
+          height: 46,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                selected ? activeIcon : icon,
+                size: 24,
+                color: selected ? inkPrimary : inkMuted,
+              ),
+              const SizedBox(height: 3),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 160),
+                width: selected ? 5 : 0,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: inkPrimary,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatStickyTile extends StatelessWidget {
+  final String label;
+  final String value;
+  final String colorId;
+
+  const _StatStickyTile({
+    required this.label,
+    required this.value,
+    required this.colorId,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppColors.paletteOf(context, colorId);
+    return SizedBox(
+      height: 108,
+      child: CustomPaint(
+        painter: StickyNotePainter(
+          backgroundColor: palette.background,
+          foldColor: palette.foldColor,
+          cornerRadius: 16,
+          foldSize: 20,
+          drawShadow: true,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: palette.mutedColor,
+                ),
+              ),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.6,
+                  color: palette.textColor,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OtaCheckDialog extends StatefulWidget {
+  final SecurityBridge securityBridge;
+
+  const _OtaCheckDialog({required this.securityBridge});
+
+  @override
+  State<_OtaCheckDialog> createState() => _OtaCheckDialogState();
+}
+
+class _OtaCheckDialogState extends State<_OtaCheckDialog> {
+  final TextEditingController _repoController = TextEditingController(
+    text: OtaUpdateService.buildGithubRepo,
+  );
+  bool _loading = false;
+  OtaReleaseInfo? _release;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (OtaUpdateService.buildGithubRepo.isNotEmpty) {
+      _runCheck();
+    }
+  }
+
+  @override
+  void dispose() {
+    _repoController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _runCheck() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final info =
+          await OtaUpdateService.checkLatestRelease(_repoController.text);
+      if (!mounted) return;
+      setState(() => _release = info);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final canvasBg = AppColors.canvasOf(context);
+    final softBg = AppColors.surfaceSoftOf(context);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkSecondary = AppColors.inkSecondaryOf(context);
+
+    return AlertDialog(
+      backgroundColor: canvasBg,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+      title: Text(
+        'App Updates (OTA)',
+        style: TextStyle(fontWeight: FontWeight.w700, color: inkPrimary),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Installed version: v${OtaUpdateService.currentVersion}',
+            style: TextStyle(fontSize: 12.5, color: inkSecondary),
+          ),
+          const SizedBox(height: 10),
+          if (OtaUpdateService.buildGithubRepo.isEmpty) ...[
+            TextField(
+              controller: _repoController,
+              decoration: InputDecoration(
+                labelText: 'GitHub Repository',
+                hintText: 'username/SlideNotes',
+                filled: true,
+                fillColor: softBg,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+          ],
+          if (_loading)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 12),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (_error != null)
+            Text(
+              _error!,
+              style: const TextStyle(
+                fontSize: 12.5,
+                color: AppColors.unimpCoral,
+              ),
+            )
+          else if (_release != null)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: softBg,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _release!.hasUpdate
+                        ? 'Update available: ${_release!.tagName}'
+                        : 'You are up to date (${_release!.tagName})',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: _release!.hasUpdate
+                          ? AppColors.impGreen
+                          : inkPrimary,
+                    ),
+                  ),
+                  if (_release!.releaseNotes.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      _release!.releaseNotes,
+                      maxLines: 5,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: inkSecondary),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Close'),
+        ),
+        if (_release != null && _release!.hasUpdate)
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.impGreen,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () async {
+              final url = _release!.downloadUrl;
+              Navigator.pop(context);
+              await widget.securityBridge.openExternalUrl(url);
+            },
+            child: const Text('Download APK'),
+          )
+        else
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: inkPrimary,
+              foregroundColor: canvasBg,
+            ),
+            onPressed: _loading ? null : _runCheck,
+            child: const Text('Check Now'),
+          ),
+      ],
+    );
+  }
+}
