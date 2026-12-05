@@ -296,16 +296,28 @@ class _BackupSheetState extends State<_BackupSheet> {
                     ),
                   ),
                   const SizedBox(height: 12),
+                  Text(
+                    'Encryption Passphrase',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: inkSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   TextField(
                     key: const Key('backup_export_pass_field'),
                     controller: _exportPassController,
                     obscureText: true,
                     style: TextStyle(color: inkPrimary),
                     decoration: InputDecoration(
-                      labelText: 'Encryption Passphrase',
                       hintText: 'Choose a passphrase (min 4 chars)',
                       filled: true,
                       fillColor: softBg,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 13,
+                      ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(14),
                         borderSide: BorderSide.none,
@@ -354,32 +366,57 @@ class _BackupSheetState extends State<_BackupSheet> {
                     ),
                   ),
                 ] else ...[
+                  Text(
+                    'Encrypted Backup Text',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: inkSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   TextField(
                     key: const Key('backup_import_payload_field'),
                     controller: _importPayloadController,
                     maxLines: 3,
                     style: TextStyle(color: inkPrimary, fontSize: 12.5),
                     decoration: InputDecoration(
-                      labelText: 'Encrypted Backup Text',
                       hintText: 'Paste SLIDENOTES_ENC_V1:... string here',
                       filled: true,
                       fillColor: softBg,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(14),
                         borderSide: BorderSide.none,
                       ),
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Decryption Passphrase',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: inkSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   TextField(
                     key: const Key('backup_import_pass_field'),
                     controller: _importPassController,
                     obscureText: true,
                     style: TextStyle(color: inkPrimary),
                     decoration: InputDecoration(
-                      labelText: 'Decryption Passphrase',
+                      hintText: 'Enter passphrase',
                       filled: true,
                       fillColor: softBg,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 13,
+                      ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(14),
                         borderSide: BorderSide.none,

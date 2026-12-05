@@ -546,20 +546,17 @@ class StickyNoteListTile extends StatelessWidget {
                   ),
                 ],
         ),
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                width: 6,
-                decoration: BoxDecoration(
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(17),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Container(
+                  width: 6,
                   color: palette.foldColor,
-                  borderRadius: const BorderRadius.horizontal(
-                    left: Radius.circular(17),
-                  ),
                 ),
-              ),
-              Expanded(
+                Expanded(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
                   child: Column(
@@ -832,7 +829,8 @@ class StickyNoteListTile extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ),
+  );
   }
 }
 

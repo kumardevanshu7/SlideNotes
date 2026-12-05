@@ -160,13 +160,22 @@ class _ProfileOnboardingSheetState extends State<_ProfileOnboardingSheet> {
                       style: TextStyle(fontSize: 13, color: inkSecondary),
                     ),
                     const SizedBox(height: 18),
+                    Text(
+                      'Full Name',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
                     TextField(
                       key: const Key('onboard_name_field'),
                       controller: _nameController,
                       textCapitalization: TextCapitalization.words,
                       style: TextStyle(color: inkPrimary),
                       decoration: InputDecoration(
-                        labelText: 'Full Name',
+                        hintText: 'Enter your full name',
                         prefixIcon: const Icon(Icons.person_outline_rounded),
                         filled: true,
                         fillColor: softBg,
@@ -177,13 +186,22 @@ class _ProfileOnboardingSheetState extends State<_ProfileOnboardingSheet> {
                       ),
                     ),
                     const SizedBox(height: 12),
+                    Text(
+                      'Username',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
                     TextField(
                       key: const Key('onboard_username_field'),
                       controller: _usernameController,
                       autocorrect: false,
                       style: TextStyle(color: inkPrimary),
                       decoration: InputDecoration(
-                        labelText: 'Username',
+                        hintText: 'username',
                         prefixText: '@',
                         prefixIcon: const Icon(Icons.alternate_email_rounded),
                         filled: true,

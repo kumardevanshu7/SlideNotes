@@ -85,6 +85,14 @@ class _SetupVaultPinDialogState extends State<_SetupVaultPinDialog> {
             style: TextStyle(fontSize: 13),
           ),
           const SizedBox(height: 14),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'New Vault PIN (4-6 digits)',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(height: 6),
           TextField(
             key: const Key('vault_setup_pin_field'),
             controller: _pinController,
@@ -93,17 +101,34 @@ class _SetupVaultPinDialogState extends State<_SetupVaultPinDialog> {
             maxLength: 6,
             autofocus: true,
             decoration: InputDecoration(
-              labelText: 'New Vault PIN (4-6 digits)',
+              hintText: 'Enter 4–6 digit PIN',
               counterText: '',
               filled: true,
               fillColor: softBg,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide.none,
               ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(
+                  color: AppColors.vaultIndigo,
+                  width: 1.5,
+                ),
+              ),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 12),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Confirm PIN',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(height: 6),
           TextField(
             key: const Key('vault_setup_confirm_field'),
             controller: _confirmController,
@@ -111,13 +136,22 @@ class _SetupVaultPinDialogState extends State<_SetupVaultPinDialog> {
             obscureText: true,
             maxLength: 6,
             decoration: InputDecoration(
-              labelText: 'Confirm PIN',
+              hintText: 'Re-enter PIN',
               counterText: '',
               filled: true,
               fillColor: softBg,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(
+                  color: AppColors.vaultIndigo,
+                  width: 1.5,
+                ),
               ),
             ),
           ),
@@ -234,6 +268,14 @@ class _UnlockVaultPinDialogState extends State<_UnlockVaultPinDialog> {
             style: const TextStyle(fontSize: 13),
           ),
           const SizedBox(height: 14),
+          const Align(
+            alignment: Alignment.centerLeft,
+            child: Text(
+              'Vault PIN',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ),
+          const SizedBox(height: 6),
           TextField(
             key: const Key('vault_unlock_pin_field'),
             controller: _pinController,
@@ -243,13 +285,22 @@ class _UnlockVaultPinDialogState extends State<_UnlockVaultPinDialog> {
             autofocus: true,
             onSubmitted: (_) => _unlock(),
             decoration: InputDecoration(
-              labelText: 'Vault PIN',
+              hintText: 'Enter Vault PIN',
               counterText: '',
               filled: true,
               fillColor: softBg,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
                 borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: const BorderSide(
+                  color: AppColors.vaultIndigo,
+                  width: 1.5,
+                ),
               ),
             ),
           ),

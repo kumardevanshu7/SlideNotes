@@ -20,6 +20,22 @@
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="tez" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="gpay" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="bhim" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="cred" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="amazonpay" />
+        </intent>
     </queries>
 
     <application
@@ -43,6 +59,12 @@
               android:resource="@style/NormalTheme"
               />
         </activity>
+
+        <activity
+            android:name=".CashfreeCheckoutActivity"
+            android:exported="false"
+            android:theme="@style/NormalTheme"
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize" />
 
         <activity-alias
             android:name=".MainActivityDefault"

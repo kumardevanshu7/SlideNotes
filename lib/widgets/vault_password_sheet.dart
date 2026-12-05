@@ -271,6 +271,15 @@ class _VaultPasswordSheetState extends State<_VaultPasswordSheet> {
                           ),
                         ),
                         const SizedBox(height: 14),
+                        Text(
+                          'Device or Account Name',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: inkSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
                         TextField(
                           key: const Key('vpwd_title_field'),
                           controller: _titleController,
@@ -278,26 +287,41 @@ class _VaultPasswordSheetState extends State<_VaultPasswordSheet> {
                           style: TextStyle(
                               color: inkPrimary, fontWeight: FontWeight.w600),
                           decoration: InputDecoration(
-                            labelText: 'Device or Account Name',
                             hintText: 'e.g., My Phone Lock, Laptop, Bank PIN',
                             filled: true,
                             fillColor: softBg,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 13,
+                            ),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
                               borderSide: BorderSide.none,
                             ),
                           ),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 12),
+                        Text(
+                          'Note / Hint (optional)',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: inkSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
                         TextField(
                           controller: _subtitleController,
                           textCapitalization: TextCapitalization.sentences,
                           style: TextStyle(color: inkPrimary, fontSize: 13.5),
                           decoration: InputDecoration(
-                            labelText: 'Note / Hint (optional)',
                             hintText: 'e.g., Work phone or email username',
                             filled: true,
                             fillColor: softBg,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 13,
+                            ),
                             border: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(14),
                               borderSide: BorderSide.none,
@@ -397,6 +421,17 @@ class _VaultPasswordSheetState extends State<_VaultPasswordSheet> {
                             ),
                           ],
                         ] else ...[
+                          Text(
+                            _type == VaultSecretType.number
+                                ? 'PIN / Number'
+                                : 'Password Text',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: inkSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
                           TextField(
                             key: const Key('vpwd_secret_field'),
                             controller: _secretController,
@@ -415,14 +450,15 @@ class _VaultPasswordSheetState extends State<_VaultPasswordSheet> {
                                   _type == VaultSecretType.number ? 2.5 : 0.4,
                             ),
                             decoration: InputDecoration(
-                              labelText: _type == VaultSecretType.number
-                                  ? 'PIN / Number'
-                                  : 'Password Text',
                               hintText: _type == VaultSecretType.number
                                   ? 'e.g., 258045'
                                   : 'Enter password...',
                               filled: true,
                               fillColor: softBg,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 13,
+                              ),
                               border: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(14),
                                 borderSide: BorderSide.none,

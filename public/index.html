@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Slide Notes — Tactile Sticky Notes for Android</title>
-  <meta name="description" content="Swipe to sort what matters, level up your best ideas, and keep private secrets locked away. Download Slide Notes APK or scan the QR code on Android." />
+  <title>Slide Notes — Slide Left or Right Notes for Android</title>
+  <meta name="description" content="Slide Right for Important, Slide Left for Later — smart swipe sorting, lock screen checklists, and AES-locked Vault on Android." />
   <meta name="theme-color" content="#22C55E" />
   <link rel="icon" href="/favicon.ico" />
   <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
@@ -910,6 +910,9 @@
       <a href="#features" class="nav-link hide-mobile">Features</a>
       <a href="#pro-plans" class="nav-link hide-mobile">Pricing</a>
       <button type="button" class="nav-link hide-mobile" onclick="openPolicyModal('privacy')">Privacy</button>
+      <button type="button" class="theme-btn" id="soundToggleBtn" aria-label="Toggle Pop Sound" title="Enable / Mute click pop sound">
+        <span id="soundIcon" style="display:inline-flex;align-items:center;justify-content:center;"></span>
+      </button>
       <button type="button" class="theme-btn" id="themeToggleBtn" aria-label="Toggle Light/Dark theme" title="Switch Light / Obsidian Dark">
         <span id="themeIcon" style="display:inline-flex;align-items:center;justify-content:center;"></span>
       </button>
@@ -939,12 +942,12 @@
     </div>
 
     <h1 class="hero-title">
-      Sticky notes<br />
+      Slide (L/R) notes<br />
       for <em>everyone</em>.
     </h1>
 
     <p class="hero-subtitle">
-      Swipe to sort what matters, pin checklists right on your lock screen, and keep private thoughts AES-locked.
+      Slide Right to mark Important, Slide Left for Later — pin live checklists on your lock screen and keep secrets AES-locked.
     </p>
 
     <div class="cta-row">
@@ -1042,8 +1045,8 @@
             <path d="M15 3v6h6"></path>
           </svg>
         </div>
-        <h3>Tactile Sticky Cards</h3>
-        <p>10 pastel sticky note themes, peeled corners, 5 layouts (Listing, Scroll, 1/2/3-Col), and hold-to-bunch actions.</p>
+        <h3>Slide Left or Right</h3>
+        <p>Swipe Right for IMP (1×–3×), Left for Later with 1d/3d/7d resurface, plus 10 pastel themes &amp; 5 clean layouts.</p>
       </div>
       <div class="feature-box">
         <div class="feature-icon feature-icon--amber" aria-hidden="true">
@@ -1294,16 +1297,102 @@
       }
     });
 
-    // 5. Sample mouse glides to logo -> click ripple pop -> Pro Crown logo shines (~2s) -> repeats
+    // 5. Crisp synthesized click + pop sound + sample cursor morph loop
     (function initEmblemMorph() {
       const emblem = document.getElementById('heroEmblem');
       const ripple = document.getElementById('emblemRipple');
       const cursor = document.getElementById('sampleCursor');
+      const soundBtn = document.getElementById('soundToggleBtn');
+      const soundIcon = document.getElementById('soundIcon');
       if (!emblem || !ripple || !cursor) return;
+
+      const SOUND_ON_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path><path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path></svg>';
+      const SOUND_OFF_SVG = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon><line x1="22" y1="9" x2="16" y2="15"></line><line x1="16" y1="9" x2="22" y2="15"></line></svg>';
+
+      let soundEnabled = localStorage.getItem('sn_web_sound') !== 'off';
+      let audioCtx = null;
+      let audioUnlocked = false;
+
+      function renderSoundIcon() {
+        if (soundIcon) soundIcon.innerHTML = soundEnabled ? SOUND_ON_SVG : SOUND_OFF_SVG;
+      }
+      renderSoundIcon();
+
+      function ensureAudioContext() {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return null;
+        if (!audioCtx) audioCtx = new Ctx();
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(function () {});
+        }
+        return audioCtx;
+      }
+
+      function unlockAudio() {
+        if (audioUnlocked) return;
+        const ctx = ensureAudioContext();
+        if (ctx) audioUnlocked = true;
+      }
+
+      ['pointerdown', 'click', 'touchstart', 'keydown'].forEach(function (evt) {
+        window.addEventListener(evt, unlockAudio, { once: true, passive: true });
+      });
+
+      function playPopSound(toPro, force) {
+        if (!soundEnabled && !force) return;
+        const ctx = ensureAudioContext();
+        if (!ctx) return;
+        if (ctx.state === 'suspended') {
+          if (!force) return;
+          ctx.resume().catch(function () {});
+        }
+
+        const now = ctx.currentTime;
+        // 1. Crisp mouse click transient
+        const clickOsc = ctx.createOscillator();
+        const clickGain = ctx.createGain();
+        clickOsc.type = 'triangle';
+        clickOsc.frequency.setValueAtTime(1400, now);
+        clickOsc.frequency.exponentialRampToValueAtTime(360, now + 0.025);
+        clickGain.gain.setValueAtTime(0.08, now);
+        clickGain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+        clickOsc.connect(clickGain);
+        clickGain.connect(ctx.destination);
+        clickOsc.start(now);
+        clickOsc.stop(now + 0.035);
+
+        // 2. Pop-up bubble tone (higher celebratory chime when switching to Pro)
+        const popOsc = ctx.createOscillator();
+        const popGain = ctx.createGain();
+        popOsc.type = 'sine';
+        const startHz = toPro ? 480 : 620;
+        const endHz = toPro ? 920 : 410;
+        popOsc.frequency.setValueAtTime(startHz, now + 0.015);
+        popOsc.frequency.exponentialRampToValueAtTime(endHz, now + 0.13);
+        popGain.gain.setValueAtTime(0.001, now);
+        popGain.gain.linearRampToValueAtTime(0.14, now + 0.03);
+        popGain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+        popOsc.connect(popGain);
+        popGain.connect(ctx.destination);
+        popOsc.start(now + 0.01);
+        popOsc.stop(now + 0.17);
+      }
+
+      if (soundBtn) {
+        soundBtn.addEventListener('click', function () {
+          soundEnabled = !soundEnabled;
+          localStorage.setItem('sn_web_sound', soundEnabled ? 'on' : 'off');
+          renderSoundIcon();
+          if (soundEnabled) {
+            unlockAudio();
+            playPopSound(true, true);
+          }
+        });
+      }
 
       let isPro = false;
 
-      function triggerRippleAndPop(nextPro) {
+      function triggerRippleAndPop(nextPro, userGesture) {
         isPro = nextPro;
         emblem.classList.toggle('is-pro', isPro);
         emblem.classList.remove('pop-in');
@@ -1313,14 +1402,16 @@
         ripple.classList.remove('pop');
         void ripple.offsetWidth;
         ripple.classList.add('pop');
+
+        if (userGesture || audioUnlocked) {
+          playPopSound(isPro, userGesture);
+        }
       }
 
       function runClickDemoCycle() {
-        // 1. Sample mouse glides up to logo
         cursor.classList.remove('clicking');
         cursor.classList.add('hovering');
 
-        // 2. Click press & pop-up morph into Pro Crown
         setTimeout(function () {
           cursor.classList.remove('hovering');
           cursor.classList.add('clicking');
@@ -1330,9 +1421,8 @@
             emblem.classList.remove('is-pressed');
             cursor.classList.remove('clicking');
             cursor.classList.add('hovering');
-            triggerRippleAndPop(!isPro);
+            triggerRippleAndPop(!isPro, false);
 
-            // 3. Cursor softly retreats after click
             setTimeout(function () {
               cursor.classList.remove('hovering');
             }, 500);
@@ -1340,17 +1430,17 @@
         }, 620);
       }
 
-      // First click arrives ~1.3s so Pro logo pops in right around ~2s after page load
       setTimeout(function () {
         runClickDemoCycle();
         setInterval(runClickDemoCycle, 2600);
       }, 1250);
 
       emblem.addEventListener('click', function () {
+        unlockAudio();
         emblem.classList.add('is-pressed');
         setTimeout(function () {
           emblem.classList.remove('is-pressed');
-          triggerRippleAndPop(!isPro);
+          triggerRippleAndPop(!isPro, true);
         }, 100);
       });
     })();

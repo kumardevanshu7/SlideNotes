@@ -77,6 +77,7 @@ module.exports = async function handler(req, res) {
           customer_phone: phone.length === 10 ? phone : '9999999999',
         },
         order_meta: {
+          return_url: `${host}/api/cashfree-checkout?returned=1&order_id={order_id}`,
           notify_url: `${host}/api/cashfree-verify`,
         },
         order_tags: {
@@ -123,10 +124,14 @@ module.exports = async function handler(req, res) {
       // Non-fatal: caller can still use hosted payment_link fallback if needed
     }
 
+    const actualOrderId = orderJson.order_id || orderId;
+    const checkoutUrl = `${host}/api/cashfree-checkout?sessionId=${encodeURIComponent(sessionId)}&orderId=${encodeURIComponent(actualOrderId)}&amount=${meta.amountInr}&plan=${encodeURIComponent(meta.plan)}`;
+
     return res.status(200).json({
       ok: true,
-      orderId: orderJson.order_id || orderId,
+      orderId: actualOrderId,
       paymentSessionId: sessionId,
+      checkoutUrl,
       amountInr: meta.amountInr,
       plan: meta.plan,
       links,

@@ -1109,12 +1109,35 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
         _orderSession = session;
         _creatingOrder = false;
       });
+      if (!session.hasAnyUpiLink &&
+          (session.checkoutUrl?.trim().isNotEmpty ?? false)) {
+        await _openInAppCheckout();
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _creatingOrder = false;
         _statusFeedback =
             'Could not start UPI checkout: ${e.toString().replaceFirst('Exception: ', '')}';
+      });
+    }
+  }
+
+  Future<void> _openInAppCheckout() async {
+    final url = _orderSession?.checkoutUrl?.trim();
+    if (url == null || url.isEmpty) return;
+
+    var opened = await CashfreePaymentService.openInAppCheckout(url);
+    if (!opened) {
+      opened = await ExternalLinkService.openUrl(url);
+    }
+    if (!mounted) return;
+    if (opened) {
+      await _verifyPurchaseNow();
+    } else {
+      setState(() {
+        _statusFeedback =
+            'Could not open UPI checkout screen. Check your internet connection & try again.';
       });
     }
   }
@@ -1331,51 +1354,64 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Tap your UPI app to pay directly inside Slide Notes:',
+                      _orderSession!.hasAnyUpiLink
+                          ? 'Tap your UPI app to pay directly inside Slide Notes:'
+                          : 'Complete UPI payment inside Slide Notes using Google Pay, PhonePe, Paytm, or QR:',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 12, color: inkSecondary),
                     ),
                     const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      alignment: WrapAlignment.center,
-                      children: [
-                        _UpiAppChip(
-                          key: const Key('cf_upi_gpay_btn'),
-                          label: 'Google Pay',
-                          icon: Icons.account_balance_wallet_rounded,
-                          accentColor: const Color(0xFF1A73E8),
-                          onTap: () => _launchUpiLink(_orderSession!.gpayUrl),
-                        ),
-                        _UpiAppChip(
-                          key: const Key('cf_upi_phonepe_btn'),
-                          label: 'PhonePe',
-                          icon: Icons.currency_rupee_rounded,
-                          accentColor: const Color(0xFF5F259F),
-                          onTap: () =>
-                              _launchUpiLink(_orderSession!.phonepeUrl),
-                        ),
-                        _UpiAppChip(
-                          key: const Key('cf_upi_paytm_btn'),
-                          label: 'Paytm',
-                          icon: Icons.qr_code_2_rounded,
-                          accentColor: const Color(0xFF00BAF2),
-                          onTap: () => _launchUpiLink(_orderSession!.paytmUrl),
-                        ),
-                        _UpiAppChip(
-                          key: const Key('cf_upi_any_btn'),
-                          label: 'Any UPI App',
-                          icon: Icons.open_in_new_rounded,
-                          accentColor: AppColors.impGreen,
-                          onTap: () => _launchUpiLink(
-                            _orderSession!.defaultUpiUrl ??
-                                _orderSession!.bhimUrl ??
-                                _orderSession!.webUrl,
+                    if (_orderSession!.hasAnyUpiLink)
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          _UpiAppChip(
+                            key: const Key('cf_upi_gpay_btn'),
+                            label: 'Google Pay',
+                            icon: Icons.account_balance_wallet_rounded,
+                            accentColor: const Color(0xFF1A73E8),
+                            onTap: () =>
+                                _launchUpiLink(_orderSession!.gpayUrl),
                           ),
-                        ),
-                      ],
-                    ),
+                          _UpiAppChip(
+                            key: const Key('cf_upi_phonepe_btn'),
+                            label: 'PhonePe',
+                            icon: Icons.currency_rupee_rounded,
+                            accentColor: const Color(0xFF5F259F),
+                            onTap: () =>
+                                _launchUpiLink(_orderSession!.phonepeUrl),
+                          ),
+                          _UpiAppChip(
+                            key: const Key('cf_upi_paytm_btn'),
+                            label: 'Paytm',
+                            icon: Icons.qr_code_2_rounded,
+                            accentColor: const Color(0xFF00BAF2),
+                            onTap: () =>
+                                _launchUpiLink(_orderSession!.paytmUrl),
+                          ),
+                          _UpiAppChip(
+                            key: const Key('cf_upi_any_btn'),
+                            label: 'Any UPI App',
+                            icon: Icons.open_in_new_rounded,
+                            accentColor: AppColors.impGreen,
+                            onTap: () => _launchUpiLink(
+                              _orderSession!.defaultUpiUrl ??
+                                  _orderSession!.bhimUrl ??
+                                  _orderSession!.webUrl,
+                            ),
+                          ),
+                        ],
+                      )
+                    else
+                      _UpiAppChip(
+                        key: const Key('cf_open_checkout_btn'),
+                        label: 'Open GPay / PhonePe / Paytm',
+                        icon: Icons.qr_code_scanner_rounded,
+                        accentColor: AppColors.impGreen,
+                        onTap: _openInAppCheckout,
+                      ),
                   ],
                 ),
               ),
@@ -1481,7 +1517,7 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
             ],
             const SizedBox(height: 8),
             Text(
-              'Cancel anytime. Plans: ₹9 (30 days), ₹199 (Quarterly), ₹269 (Annual). Payment gateway integration coming soon. Terms & Conditions apply.',
+              'Cancel anytime. Plans: ₹9 (30 days), ₹199 (Quarterly), ₹269 (Annual). Instant activation via Cashfree UPI Payments.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 10.5,

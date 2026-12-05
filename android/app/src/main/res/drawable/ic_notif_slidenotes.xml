@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Left sparkle / speed lines -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5.2,6.2 L7.1,7.8 L6.2,8.8 L4.3,7.2 Z M3.2,9.8 L5.7,10.5 L5.3,11.8 L2.8,11.1 Z M4.0,13.6 L6.2,13.0 L6.6,14.3 L4.4,14.9 Z" />
+    <!-- Cute round Slide Notes mascot body with sticky paper cutout & eyes -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M13.2,5.5 C9.1,5.5 6.0,8.6 6.0,12.7 C6.0,16.8 9.1,19.8 13.2,19.8 C15.0,19.8 16.5,19.1 17.6,18.0 L13.8,16.5 L15.8,11.8 L20.0,13.6 C20.2,13.3 20.3,13.0 20.3,12.7 C20.3,8.6 17.3,5.5 13.2,5.5 Z M11.7,10.0 A1.0,1.2 0 1 0 11.7,12.4 A1.0,1.2 0 1 0 11.7,10.0 Z M14.2,9.6 A1.0,1.2 0 1 0 14.2,12.0 A1.0,1.2 0 1 0 14.2,9.6 Z" />
+    <!-- Sticky note card in mascot's mouth -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M16.1,12.6 L21.0,14.8 L19.1,19.4 L14.2,17.2 Z" />
+</vector>

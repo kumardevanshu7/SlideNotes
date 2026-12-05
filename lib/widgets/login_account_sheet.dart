@@ -607,15 +607,27 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                         style: TextStyle(fontSize: 12, color: inkSecondary),
                       ),
                       const SizedBox(height: 10),
+                      Text(
+                        'Cloud Backup Passphrase',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: inkSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
                       TextField(
                         controller: _cloudPassphraseController,
                         obscureText: true,
                         style: TextStyle(color: inkPrimary),
                         decoration: InputDecoration(
-                          labelText: 'Cloud Backup Passphrase',
                           hintText: 'Min 4 characters',
                           filled: true,
                           fillColor: softBg,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 13,
+                          ),
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(14),
                             borderSide: BorderSide.none,

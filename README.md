@@ -9,11 +9,11 @@
 **Tactile sticky notes that move with you.**  
 *Swipe to sort what matters, level up your best ideas, and keep private secrets locked away.*
 
-[![Latest Version](https://img.shields.io/badge/Latest_Version-v1.2.5-22C55E?style=for-the-badge&logo=android&logoColor=white)](public/apk/SlideNotes.apk)
+[![Latest Version](https://img.shields.io/badge/Latest_Version-v1.2.6-22C55E?style=for-the-badge&logo=android&logoColor=white)](public/apk/SlideNotes.apk)
 [![Theme](https://img.shields.io/badge/Theme-Light_%26_Obsidian_Dark-14151C?style=for-the-badge)](#)
 [![Updates](https://img.shields.io/badge/Updates-Automatic_In--App-10B981?style=for-the-badge)](#)
 
-[Download Latest APK (v1.2.5)](public/apk/SlideNotes.apk) &nbsp;•&nbsp; [See All Releases](#release-history--whats-new)
+[Download Latest APK (v1.2.6)](public/apk/SlideNotes.apk) &nbsp;•&nbsp; [See All Releases](#release-history--whats-new)
 
 </div>
 
@@ -55,12 +55,17 @@ Most note apps become messy graveyards of forgotten thoughts. **Slide Notes** fe
 
 Every version added something new — written simply so you can see how Slide Notes grew step by step.
 
-### `v1.2.5` — True In-App UPI Checkout (GPay / PhonePe / Paytm) & Instant Pro Unlock *(Latest)*
-- **Zero Website Redirect:** Upgrade to Pro (**30 Days ₹9**, **Quarterly ₹199**, or **Annual ₹269**) right inside Slide Notes using **Google Pay**, **PhonePe**, **Paytm**, or **Any UPI App** via Cashfree UPI Intent.
-- **1-Second Auto-Unlock:** The moment your UPI payment succeeds and you return to Slide Notes, your Pro plan, **Crowned Purple App Icon**, and **Rainbow Crown Avatar** unlock automatically.
+### `v1.2.6` — In-App Cashfree UPI Checkout, Notification Mascot Logo & Visual Polish *(Latest)*
+- **Working In-App UPI Checkout:** Tapping **30 Days (₹9)**, **Quarterly (₹199)**, or **Annual (₹269)** opens Cashfree's native **Slide Notes UPI Checkout** right inside the app, launching **Google Pay**, **PhonePe**, **Paytm**, or UPI QR smoothly and auto-activating Pro when you finish.
+- **Mascot Notification Badge:** Pinned Lock Screen checklists now show the **Slide Notes mascot logo** instead of a generic checkbox icon.
+- **Clean Listing Cards & Input Boxes:** Fixed the green IMP card accent bar overflowing rounded corners and moved floating labels (`Vault PIN`, Onboarding, Backup, Password Vault) cleanly above input boxes so nothing collides with borders.
 
 <details>
-<summary><b>See Older Releases (v1.2.4 → v1.0.0)</b></summary>
+<summary><b>See Older Releases (v1.2.5 → v1.0.0)</b></summary>
+
+#### `v1.2.5` — Cashfree API Backend & Instant Pro Sync Foundation
+- **Cashfree UPI Backend:** Added Vercel Cashfree order creation & verification endpoints for **30 Days (₹9)**, **Quarterly (₹199)**, and **Annual (₹269)** plans.
+- **1-Second Auto-Unlock:** Added automatic Pro entitlement verification on app resume.
 
 #### `v1.2.4` — Live SuperProfile ₹9 UPI Checkout & Auto-Unlock
 - **Live ₹9 Pro Pass Checkout:** Tapping **30 Days (₹9)** in Go Unlimited now opens your live SuperProfile UPI / GPay / PhonePe checkout right from the app.
@@ -107,7 +112,7 @@ Every version added something new — written simply so you can see how Slide No
 
 ### Install Once, Stay Updated Forever
 
-Grab **[SlideNotes.apk](public/apk/SlideNotes.apk)** (`v1.2.5`) to get started — every future upgrade arrives directly inside the app.
+Grab **[SlideNotes.apk](public/apk/SlideNotes.apk)** (`v1.2.6`) to get started — every future upgrade arrives directly inside the app.
 
 Made with care by **[Kumar Devanshu](https://github.com/kumardevanshu7)**
 

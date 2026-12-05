@@ -1,9 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'auth_sync_service.dart';
 
 class CashfreeOrderSession {
   final String orderId;
+  final String? paymentSessionId;
+  final String? checkoutUrl;
   final int amountInr;
   final String plan;
   final String? gpayUrl;
@@ -15,6 +18,8 @@ class CashfreeOrderSession {
 
   const CashfreeOrderSession({
     required this.orderId,
+    this.paymentSessionId,
+    this.checkoutUrl,
     required this.amountInr,
     required this.plan,
     this.gpayUrl,
@@ -109,6 +114,8 @@ class VercelCashfreeBackend implements CashfreePaymentBackend {
 
     return CashfreeOrderSession(
       orderId: json['orderId']?.toString() ?? '',
+      paymentSessionId: json['paymentSessionId']?.toString(),
+      checkoutUrl: json['checkoutUrl']?.toString(),
       amountInr: (json['amountInr'] as num?)?.toInt() ?? 9,
       plan: json['plan']?.toString() ?? tierId,
       gpayUrl: strOrNull('gpay'),
@@ -142,6 +149,9 @@ class VercelCashfreeBackend implements CashfreePaymentBackend {
 class CashfreePaymentService {
   CashfreePaymentService._();
 
+  static const MethodChannel _channel =
+      MethodChannel('com.arigatolabs.slide_notes/branding');
+
   static CashfreePaymentBackend backend = const VercelCashfreeBackend();
   static String? _pendingOrderId;
 
@@ -149,6 +159,17 @@ class CashfreePaymentService {
 
   static void setPendingOrder(String? orderId) {
     _pendingOrderId = orderId;
+  }
+
+  static Future<bool> openInAppCheckout(String checkoutUrl) async {
+    try {
+      final ok = await _channel.invokeMethod<bool>('openCashfreeCheckout', {
+        'url': checkoutUrl,
+      });
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
   }
 
   static Future<CashfreeOrderSession> createOrder({

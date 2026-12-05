@@ -9,6 +9,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -37,12 +38,14 @@ class MainActivity : FlutterActivity() {
         private const val LOCKSCREEN_CHANNEL_ID = "slide_notes_lockscreen_v2"
         private const val LOCKSCREEN_NOTIFICATION_ID = 4401
         private const val NOTIF_PERM_REQ_CODE = 4402
+        private const val CHECKOUT_REQ_CODE = 4403
         private const val KEY_ALIAS = "slide_notes_hw_key_v1"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     }
 
     private lateinit var otaManager: OtaUpdateManager
     private var pendingNotifPermResult: MethodChannel.Result? = null
+    private var pendingCheckoutResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -229,6 +232,20 @@ class MainActivity : FlutterActivity() {
                         val rawUrl = call.argument<String>("url")?.trim().orEmpty()
                         result.success(openExternalUrl(rawUrl))
                     }
+                    "openCashfreeCheckout" -> {
+                        val checkoutUrl = call.argument<String>("url")?.trim().orEmpty()
+                        if (!checkoutUrl.startsWith("https://slidenotes.vercel.app/")) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        pendingCheckoutResult?.success(false)
+                        pendingCheckoutResult = result
+                        val intent = Intent(this, CashfreeCheckoutActivity::class.java).apply {
+                            putExtra(CashfreeCheckoutActivity.EXTRA_CHECKOUT_URL, checkoutUrl)
+                        }
+                        @Suppress("DEPRECATION")
+                        startActivityForResult(intent, CHECKOUT_REQ_CODE)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -301,6 +318,15 @@ class MainActivity : FlutterActivity() {
             val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
             pendingNotifPermResult?.success(granted)
             pendingNotifPermResult = null
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == CHECKOUT_REQ_CODE) {
+            pendingCheckoutResult?.success(resultCode == RESULT_OK)
+            pendingCheckoutResult = null
         }
     }
 
@@ -382,8 +408,23 @@ class MainActivity : FlutterActivity() {
             }
         }
 
-        val notification = builder
-            .setSmallIcon(R.drawable.ic_lock_checklist)
+        val isProIcon = applicationContext.packageManager.getComponentEnabledSetting(
+            ComponentName(packageName, "$packageName.MainActivityPro")
+        ) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        val largeLogoRes = if (isProIcon) {
+            R.drawable.ic_slidenotes_logo_pro
+        } else {
+            R.drawable.ic_slidenotes_logo
+        }
+        val largeBitmap = try {
+            BitmapFactory.decodeResource(resources, largeLogoRes)
+        } catch (_: Exception) {
+            null
+        }
+
+        val notifBuilder = builder
+            .setSmallIcon(R.drawable.ic_notif_slidenotes)
+            .setColor(if (isProIcon) 0xFF7C5CFF.toInt() else 0xFF0A84FF.toInt())
             .setContentTitle("$title ($doneCount/$totalCount)")
             .setContentText(summaryLine)
             .setStyle(inbox)
@@ -393,7 +434,10 @@ class MainActivity : FlutterActivity() {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setContentIntent(pendingIntent)
-            .build()
+        if (largeBitmap != null) {
+            notifBuilder.setLargeIcon(largeBitmap)
+        }
+        val notification = notifBuilder.build()
 
         manager.notify(LOCKSCREEN_NOTIFICATION_ID, notification)
         return "UPDATED"
