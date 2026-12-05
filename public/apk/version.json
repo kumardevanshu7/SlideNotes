@@ -1,10 +1,19 @@
 {
-    "versionCode":  9,
-    "versionName":  "1.2.6",
+    "versionCode":  10,
+    "versionName":  "1.2.7",
     "apkUrl":  "https://raw.githubusercontent.com/kumardevanshu7/SlideNotes/main/public/apk/SlideNotes.apk",
-    "notes":  "Slide Notes v1.2.6 (build 9)",
-    "updatedAt":  "2026-12-05T16:37:28Z",
+    "notes":  "Slide Notes v1.2.7 (build 10)",
+    "updatedAt":  "2026-12-05T17:10:29Z",
     "releases":  [
+                     {
+                         "versionCode":  10,
+                         "versionName":  "1.2.7",
+                         "updatedAt":  "2026-12-05T17:10:29Z",
+                         "points":  [
+                                        "Cleaner, everyday language across Vault and Cloud Backup",
+                                        "Instant In-App Cashfree UPI Payment Links support for GPay, PhonePe, Paytm and QR"
+                                    ]
+                     },
                      {
                          "versionCode":  9,
                          "versionName":  "1.2.6",
@@ -29,7 +38,7 @@
                          "versionName":  "1.2.4",
                          "updatedAt":  "2026-12-05T12:03:31Z",
                          "points":  [
-                                        "Connected live SuperProfile Ã¢â€šÂ¹9 (30 Days) UPI / GPay / PhonePe checkout inside Go Unlimited",
+                                        "Connected live SuperProfile ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¹9 (30 Days) UPI / GPay / PhonePe checkout inside Go Unlimited",
                                         "Automatic Pro verification when returning to Slide Notes + 1-tap Activate Pro refresh",
                                         "Offline Pro entitlement caching so paid members keep Crowned Pro features across devices",
                                         "Includes all v1.2.3 fixes: Lock Screen checklists, Lock icon badge \u0026 Admin Pro/Unpro toggle"
@@ -42,7 +51,7 @@
                          "points":  [
                                         "Fixed Lock Screen checklists visibility on Android (visible below clock + 1-tap OS Settings shortcut)",
                                         "Added clean Lock icon badge (without text) on any note pinned to Lock Screen",
-                                        "Updated Go Unlimited pricing cards: 30 Days (ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¹9), Quarterly (ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¹199), and Annual (ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¹269)",
+                                        "Updated Go Unlimited pricing cards: 30 Days (ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹9), Quarterly (ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹199), and Annual (ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹269)",
                                         "Developer Admin can now switch freely between Pro and Unpro preview mode anytime"
                                     ]
                      },

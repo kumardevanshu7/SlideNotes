@@ -102,7 +102,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
     final ok = await widget.authSync.uploadEncryptedBackup(pass);
     if (ok && mounted) {
       setState(() => _localMessage =
-          'AES-256 encrypted backup (including unlocked Vault) saved to Cloud!');
+          'Private backup (including Vault) safely saved to Cloud!');
     }
   }
 
@@ -603,7 +603,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Encrypted on your device with AES-256-GCM before upload — Firebase only stores ciphertext.',
+                        'Locked with your passphrase on this device before saving to Cloud — only you can open it.',
                         style: TextStyle(fontSize: 12, color: inkSecondary),
                       ),
                       const SizedBox(height: 10),

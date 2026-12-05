@@ -58,9 +58,11 @@ module.exports = async function handler(req, res) {
   const host = req.headers.host ? `https://${req.headers.host}` : 'https://slidenotes.vercel.app';
   const safePhone = phone.length === 10 ? phone : '9999999999';
 
+  let linkFallbackReason = null;
   try {
     // 1. Prefer Cashfree Payment Links API (hosted on payments.cashfree.com -> no domain whitelisting block!)
     try {
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
       const linkRes = await fetch(`${baseUrl}/links`, {
         method: 'POST',
         headers: {
@@ -74,10 +76,15 @@ module.exports = async function handler(req, res) {
           link_amount: meta.amountInr,
           link_currency: 'INR',
           link_purpose: `Slide Notes ${meta.title}`,
+          link_expiry_time: expiresAt,
           customer_details: {
             customer_name: name,
             customer_email: email,
             customer_phone: safePhone,
+          },
+          link_notify: {
+            send_sms: false,
+            send_email: false,
           },
           link_meta: {
             return_url: `${host}/api/cashfree-checkout?returned=1&order_id=${encodeURIComponent(linkId)}`,
@@ -104,8 +111,10 @@ module.exports = async function handler(req, res) {
           links: {},
         });
       }
+      linkFallbackReason = linkJson.message || `HTTP ${linkRes.status}`;
     } catch (linkErr) {
-      console.warn('Payment Link fallback to PG order:', linkErr && linkErr.message);
+      linkFallbackReason = (linkErr && linkErr.message) || 'Payment Link request failed';
+      console.warn('Payment Link fallback to PG order:', linkFallbackReason);
     }
 
     // 2. Fallback: Create PG Order on Cashfree
@@ -186,6 +195,7 @@ module.exports = async function handler(req, res) {
       amountInr: meta.amountInr,
       plan: meta.plan,
       links,
+      ...(linkFallbackReason ? { linkFallbackReason } : {}),
     });
   } catch (err) {
     console.error('Cashfree create-order error:', err);

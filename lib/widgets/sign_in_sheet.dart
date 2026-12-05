@@ -286,8 +286,8 @@ class _BackupSheetState extends State<_BackupSheet> {
                     ),
                     child: Text(
                       widget.store.isVaultUnlocked
-                          ? 'AES-256-GCM encrypted backup will include public notes, collections, and unlocked Vault entries.'
-                          : 'AES-256-GCM encrypted backup will include public notes & collections. Unlock Vault first if you want Vault items included.',
+                          ? 'Your locked backup includes public notes, collections, and unlocked Vault entries.'
+                          : 'Your locked backup includes public notes & collections. Unlock Vault first to include Vault items too.',
                       style: TextStyle(
                         fontSize: 12.5,
                         height: 1.4,
@@ -381,7 +381,7 @@ class _BackupSheetState extends State<_BackupSheet> {
                     maxLines: 3,
                     style: TextStyle(color: inkPrimary, fontSize: 12.5),
                     decoration: InputDecoration(
-                      hintText: 'Paste SLIDENOTES_ENC_V1:... string here',
+                      hintText: 'Paste your backed-up text here',
                       filled: true,
                       fillColor: softBg,
                       contentPadding: const EdgeInsets.symmetric(

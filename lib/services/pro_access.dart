@@ -43,7 +43,7 @@ extension ProFeatureInfo on ProFeature {
       case ProFeature.collectionCreate:
         return 'Organize unlimited custom collections with custom icons and colors.';
       case ProFeature.cloudEncryptedBackup:
-        return 'Back up and restore your encrypted Vault notes & passwords via Firebase Cloud.';
+        return 'Safely back up and restore your private Vault notes & passwords in the cloud.';
       case ProFeature.extraViewLayouts:
         return 'Browse notes in Horizontal swipe carousel or compact 3-Column overview.';
       case ProFeature.lockScreenChecklist:

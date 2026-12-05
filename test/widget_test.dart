@@ -448,7 +448,7 @@ void main() {
         await tester.pump();
       }
       await tester.pumpAndSettle();
-      expect(find.text('Vault Unlocked · AES-256'), findsOneWidget);
+      expect(find.text('Vault Unlocked • Your Eyes Only'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('vault_add_password_btn')));
       await tester.pumpAndSettle();

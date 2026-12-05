@@ -349,7 +349,7 @@ class _VaultViewState extends State<VaultView>
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Vault Unlocked · AES-256',
+                  'Vault Unlocked • Your Eyes Only',
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
