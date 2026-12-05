@@ -2,11 +2,23 @@ module.exports = async function handler(req, res) {
   const query = req.query || {};
   const returned = query.returned === '1' || query.returned === 'true';
   const orderId = String(query.order_id || query.orderId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const linkUrl = String(query.linkUrl || '').trim();
   const sessionId = String(query.sessionId || query.payment_session_id || '').trim();
   const amount = String(query.amount || '').replace(/[^0-9]/g, '');
   const env = (process.env.CASHFREE_ENV || 'production').trim().toLowerCase() === 'sandbox'
     ? 'sandbox'
     : 'production';
+
+  if (
+    !returned &&
+    linkUrl &&
+    (linkUrl.startsWith('https://payments.cashfree.com/') ||
+      linkUrl.startsWith('https://payments-test.cashfree.com/'))
+  ) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.writeHead(302, { Location: linkUrl });
+    return res.end();
+  }
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');

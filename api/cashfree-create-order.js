@@ -52,12 +52,63 @@ module.exports = async function handler(req, res) {
   }
 
   const meta = resolvePlanMeta({ tierId });
+  const linkId = `snl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const orderId = `sn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const baseUrl = getCashfreeBaseUrl();
   const host = req.headers.host ? `https://${req.headers.host}` : 'https://slidenotes.vercel.app';
+  const safePhone = phone.length === 10 ? phone : '9999999999';
 
   try {
-    // 1. Create Order on Cashfree
+    // 1. Prefer Cashfree Payment Links API (hosted on payments.cashfree.com -> no domain whitelisting block!)
+    try {
+      const linkRes = await fetch(`${baseUrl}/links`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-version': CF_API_VERSION,
+          'x-client-id': appId,
+          'x-client-secret': secretKey,
+        },
+        body: JSON.stringify({
+          link_id: linkId,
+          link_amount: meta.amountInr,
+          link_currency: 'INR',
+          link_purpose: `Slide Notes ${meta.title}`,
+          customer_details: {
+            customer_name: name,
+            customer_email: email,
+            customer_phone: safePhone,
+          },
+          link_meta: {
+            return_url: `${host}/api/cashfree-checkout?returned=1&order_id=${encodeURIComponent(linkId)}`,
+            notify_url: `${host}/api/cashfree-verify`,
+            upi_intent: true,
+          },
+          link_notes: {
+            plan: meta.plan,
+            email,
+          },
+        }),
+      });
+      const linkJson = await linkRes.json();
+      if (linkRes.ok && linkJson.link_url) {
+        const finalLinkId = linkJson.link_id || linkId;
+        const checkoutUrl = `${host}/api/cashfree-checkout?linkUrl=${encodeURIComponent(linkJson.link_url)}&orderId=${encodeURIComponent(finalLinkId)}`;
+        return res.status(200).json({
+          ok: true,
+          orderId: finalLinkId,
+          paymentSessionId: String(linkJson.cf_link_id || ''),
+          checkoutUrl,
+          amountInr: meta.amountInr,
+          plan: meta.plan,
+          links: {},
+        });
+      }
+    } catch (linkErr) {
+      console.warn('Payment Link fallback to PG order:', linkErr && linkErr.message);
+    }
+
+    // 2. Fallback: Create PG Order on Cashfree
     const orderRes = await fetch(`${baseUrl}/orders`, {
       method: 'POST',
       headers: {
@@ -74,7 +125,7 @@ module.exports = async function handler(req, res) {
           customer_id: uid,
           customer_name: name,
           customer_email: email,
-          customer_phone: phone.length === 10 ? phone : '9999999999',
+          customer_phone: safePhone,
         },
         order_meta: {
           return_url: `${host}/api/cashfree-checkout?returned=1&order_id={order_id}`,

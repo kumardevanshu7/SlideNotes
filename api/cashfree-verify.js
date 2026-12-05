@@ -57,9 +57,10 @@ module.exports = async function handler(req, res) {
     }
   }
 
-  // Case A: Cashfree Server-to-Server Webhook event
+  // Case A: Cashfree Server-to-Server Webhook event (PG Order or Payment Link)
   const webhookOrderId =
-    body && body.data && body.data.order && body.data.order.order_id;
+    (body && body.data && body.data.order && body.data.order.order_id) ||
+    (body && body.data && body.data.link_id);
   if (webhookOrderId) {
     const cfSig = req.headers['x-webhook-signature'];
     const cfTs = req.headers['x-webhook-timestamp'];
@@ -76,7 +77,7 @@ module.exports = async function handler(req, res) {
     }
   }
 
-  const orderId = String(body.orderId || body.order_id || webhookOrderId || '').trim();
+  const orderId = String(body.orderId || body.order_id || body.link_id || webhookOrderId || '').trim();
   if (!orderId) {
     return res.status(400).json({ ok: false, error: 'Missing orderId' });
   }
@@ -84,7 +85,67 @@ module.exports = async function handler(req, res) {
   const baseUrl = getCashfreeBaseUrl();
 
   try {
-    // Always verify authoritative order status directly from Cashfree Orders API
+    // Payment Links (`snl_...`) use GET /pg/links/{link_id}; PG Orders (`sn_...`) use GET /pg/orders/{order_id}
+    if (orderId.startsWith('snl_')) {
+      const linkRes = await fetch(`${baseUrl}/links/${encodeURIComponent(orderId)}`, {
+        method: 'GET',
+        headers: {
+          'x-api-version': CF_API_VERSION,
+          'x-client-id': appId,
+          'x-client-secret': secretKey,
+        },
+      });
+      const linkObj = await linkRes.json();
+      if (!linkRes.ok) {
+        return res.status(linkRes.status || 502).json({
+          ok: false,
+          paid: false,
+          error: linkObj.message || 'Could not verify Cashfree payment link',
+        });
+      }
+
+      const linkStatus = String(linkObj.link_status || '').toUpperCase();
+      if (linkStatus !== 'PAID') {
+        return res.status(200).json({
+          ok: true,
+          paid: false,
+          orderStatus: linkStatus,
+        });
+      }
+
+      const email = String(
+        (linkObj.link_notes && linkObj.link_notes.email) ||
+          (linkObj.customer_details && linkObj.customer_details.customer_email) ||
+          ''
+      )
+        .trim()
+        .toLowerCase();
+
+      const meta = resolvePlanMeta({
+        tierId: linkObj.link_notes && linkObj.link_notes.plan,
+        amountInr: Number(linkObj.link_amount) || 0,
+        hint: linkObj.link_purpose || '',
+      });
+
+      const granted = await grantProEntitlement({
+        email,
+        plan: meta.plan,
+        durationDays: meta.durationDays,
+        amountInr: Number(linkObj.link_amount) || meta.amountInr,
+        orderId: linkObj.link_id || orderId,
+        productTitle: `Slide Notes ${meta.title}`,
+        source: 'cashfree',
+      });
+
+      return res.status(200).json({
+        ok: true,
+        paid: true,
+        orderStatus: linkStatus,
+        entitlement: granted,
+      });
+    }
+
+    // Verify PG order status directly from Cashfree Orders API
     const cfRes = await fetch(`${baseUrl}/orders/${encodeURIComponent(orderId)}`, {
       method: 'GET',
       headers: {
