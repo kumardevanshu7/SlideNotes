@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../services/app_branding_service.dart';
 import '../services/auth_sync_service.dart';
 import '../services/cashfree_payment_service.dart';
 import '../services/external_link_service.dart';
@@ -1233,6 +1234,7 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
     setState(() => _checkingPro = false);
 
     if (unlocked) {
+      unawaited(AppBrandingService.markPendingProCelebration());
       final messenger = ScaffoldMessenger.of(context);
       Navigator.pop(context);
       messenger

@@ -1018,6 +1018,7 @@ class AuthSyncService extends ChangeNotifier {
   Timer? _syncDebounce;
   bool _initialized = false;
   bool _firebaseReady = false;
+  bool _hasResolvedInitialPro = false;
   bool _isBusy = false;
   bool _isSyncing = false;
   AuthUserProfile? _user;
@@ -1036,6 +1037,7 @@ class AuthSyncService extends ChangeNotifier {
 
   bool get isInitialized => _initialized;
   bool get isFirebaseReady => _firebaseReady;
+  bool get hasResolvedInitialPro => _hasResolvedInitialPro;
   bool get isBusy => _isBusy;
   bool get isSyncing => _isSyncing;
   bool get isSignedIn => _user != null;
@@ -1081,6 +1083,7 @@ class AuthSyncService extends ChangeNotifier {
         unawaited(syncNow(silent: true));
       }
     }
+    _hasResolvedInitialPro = true;
     notifyListeners();
   }
 

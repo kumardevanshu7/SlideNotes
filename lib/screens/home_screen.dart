@@ -22,6 +22,7 @@ import '../widgets/note_editor_sheet.dart';
 import '../widgets/notes_toolbar.dart';
 import '../widgets/ota_update_dialog.dart';
 import '../widgets/pro_plan_sheet.dart';
+import '../widgets/pro_unlock_overlay.dart';
 import '../widgets/profile_onboarding_sheet.dart';
 import '../widgets/sign_in_sheet.dart';
 import '../widgets/skeleton_loaders.dart';
@@ -82,6 +83,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   String? _promptedOnboardingUid;
   bool _headerShowsProLogo = false;
   bool _wasProActive = false;
+  bool _showProCelebration = false;
+  bool _checkedCelebration = false;
   Timer? _logoMorphTimer;
 
   bool get _hasPro => ProAccess.hasPro(
@@ -102,7 +105,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _authSync.addListener(_onAuthStateChanged);
     widget.store.addListener(_onStoreChanged);
 
-    _syncBrandingState();
+    _wasProActive = _hasPro;
+    _headerShowsProLogo = _hasPro;
 
     _lastActiveTick = DateTime.now();
     _usageTimer = Timer.periodic(
@@ -152,7 +156,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _syncBrandingState() {
     final nowPro = _hasPro;
-    unawaited(AppBrandingService.syncLauncherIcon(isPro: nowPro));
+    if (_authSync.hasResolvedInitialPro) {
+      AppBrandingService.scheduleLauncherIcon(isPro: nowPro);
+    }
+    if (nowPro && !_checkedCelebration && _authSync.hasResolvedInitialPro) {
+      _checkedCelebration = true;
+      unawaited(_checkPendingProCelebration());
+    }
     if (nowPro && !_wasProActive) {
       _wasProActive = true;
       _triggerHeaderLogoMorph();
@@ -161,6 +171,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _logoMorphTimer?.cancel();
       _headerShowsProLogo = false;
     }
+  }
+
+  Future<void> _checkPendingProCelebration() async {
+    final pending = await AppBrandingService.consumePendingProCelebration();
+    if (!mounted || !pending || !_hasPro) return;
+    setState(() => _showProCelebration = true);
   }
 
   void _triggerHeaderLogoMorph() {
@@ -287,16 +303,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     if (!paid) {
       await _authSync.refreshProEntitlement(silent: true);
-    } else if (mounted) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Payment verified! Slide Notes Unlimited Pro is now active 🎉',
+    } else {
+      unawaited(AppBrandingService.markPendingProCelebration());
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Payment verified! Slide Notes Unlimited Pro is now active 🎉',
+              ),
             ),
-          ),
-        );
+          );
+      }
     }
   }
 
@@ -313,6 +332,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       widget.store.flushPersist();
       if (widget.store.isVaultUnlocked) {
         widget.store.lockVault();
+      }
+      if (state == AppLifecycleState.paused ||
+          state == AppLifecycleState.detached) {
+        unawaited(AppBrandingService.flushPendingLauncherIcon());
       }
     }
   }
@@ -1139,21 +1162,33 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 _selectedTopTab != HomeCategoryTab.vault ||
                 widget.store.isVaultUnlocked);
 
-        return Scaffold(
-          backgroundColor: canvasBg,
-          floatingActionButton: showFab
-              ? StickyFabButton(
-                  key: const Key('home_fab_btn'),
-                  onPressed: _handleFabPressed,
-                )
-              : null,
-          bottomNavigationBar: _buildBottomNav(),
-          body: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: _buildBody(),
+        return Stack(
+          children: [
+            Scaffold(
+              backgroundColor: canvasBg,
+              floatingActionButton: showFab
+                  ? StickyFabButton(
+                      key: const Key('home_fab_btn'),
+                      onPressed: _handleFabPressed,
+                    )
+                  : null,
+              bottomNavigationBar: _buildBottomNav(),
+              body: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: _buildBody(),
+                ),
+              ),
             ),
-          ),
+            if (_showProCelebration)
+              Positioned.fill(
+                child: ProUnlockCelebrationOverlay(
+                  onFinished: () {
+                    if (mounted) setState(() => _showProCelebration = false);
+                  },
+                ),
+              ),
+          ],
         );
       },
     );

@@ -9,11 +9,11 @@
 **Tactile sticky notes that move with you.**  
 *Swipe to sort what matters, level up your best ideas, and keep private secrets locked away.*
 
-[![Latest Version](https://img.shields.io/badge/Latest_Version-v1.3.0-22C55E?style=for-the-badge&logo=android&logoColor=white)](public/apk/SlideNotes.apk)
+[![Latest Version](https://img.shields.io/badge/Latest_Version-v1.3.1-22C55E?style=for-the-badge&logo=android&logoColor=white)](public/apk/SlideNotes.apk)
 [![Theme](https://img.shields.io/badge/Theme-Light_%26_Obsidian_Dark-14151C?style=for-the-badge)](#)
 [![Updates](https://img.shields.io/badge/Updates-Automatic_In--App-10B981?style=for-the-badge)](#)
 
-[Download Latest APK (v1.3.0)](public/apk/SlideNotes.apk) &nbsp;•&nbsp; [See All Releases](#release-history--whats-new)
+[Download Latest APK (v1.3.1)](public/apk/SlideNotes.apk) &nbsp;•&nbsp; [See All Releases](#release-history--whats-new)
 
 </div>
 
@@ -55,13 +55,17 @@ Most note apps become messy graveyards of forgotten thoughts. **Slide Notes** fe
 
 Every version added something new — written simply so you can see how Slide Notes grew step by step.
 
-### `v1.3.0` — 7-Day In-App Refund Request, Invoice Status Log & Admin Refunds Tab *(Latest)*
+### `v1.3.1` — Smooth Icon Switch Fix & 2.5s Pro Welcome Morph Animation *(Latest)*
+- **Zero Icon-Flip Crash Loop:** Fixed the bug where switching between Starter and Pro icons restarted the app in a loop. Icon updates now happen cleanly in the background after account sync finishes.
+- **2.5s Pro Welcome Animation:** Reopening Slide Notes after upgrading to Pro plays a smooth **2.5-second Blue Starter → Crowned Purple Pro** morph animation.
+
+<details>
+<summary><b>See Older Releases (v1.3.0 → v1.0.0)</b></summary>
+
+#### `v1.3.0` — 7-Day In-App Refund Request, Invoice Status Log & Admin Refunds Tab
 - **Simple 7-Day Refund Request:** Paid users can tap **Request Refund** inside their Pro Invoice within 7 days of purchase and track live status updates (**Requested → Accepted (Wait 24h) → Refunded & Pro Revoked**).
 - **Invoice History Stays Visible:** Even after a refund/revocation, the user's receipt remains visible in Account with the clear **REFUNDED • REVOKED** badge and Status Log.
 - **Admin Refunds Tab (`kumardevanshu3001@gmail.com` only):** Review refund requests in **Admin Console → Refunds**, send the 24-hour acceptance notice in 1 tap, and mark refunds completed after processing on Cashfree.
-
-<details>
-<summary><b>See Older Releases (v1.2.9 → v1.0.0)</b></summary>
 
 #### `v1.2.9` — Automatic Pro Revoke on Refunds & Live Refund Sync
 - **Instant Refund Revocation:** When any Cashfree payment is refunded (including initiated/pending refunds), Pro status is automatically removed so refunded accounts return to Starter right away.
@@ -129,7 +133,7 @@ Every version added something new — written simply so you can see how Slide No
 
 ### Install Once, Stay Updated Forever
 
-Grab **[SlideNotes.apk](public/apk/SlideNotes.apk)** (`v1.3.0`) to get started — every future upgrade arrives directly inside the app.
+Grab **[SlideNotes.apk](public/apk/SlideNotes.apk)** (`v1.3.1`) to get started — every future upgrade arrives directly inside the app.
 
 Made with care by **[Kumar Devanshu](https://github.com/kumardevanshu7)**
 
