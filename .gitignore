@@ -65,6 +65,8 @@ android/key.properties
 android/keystore.properties
 android/app/google-services.json
 ios/Runner/GoogleService-Info.plist
+*firebase-adminsdk*.json
+*service-account*.json
 .env
 .env.*
 !.env.example

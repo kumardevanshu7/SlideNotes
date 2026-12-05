@@ -1,0 +1,153 @@
+const crypto = require('crypto');
+const { grantProEntitlement, resolvePlanMeta } = require('./_firebase_admin');
+
+const CF_API_VERSION = '2023-08-01';
+
+function getCashfreeBaseUrl() {
+  const env = (process.env.CASHFREE_ENV || 'production').trim().toLowerCase();
+  return env === 'sandbox' || env === 'test'
+    ? 'https://sandbox.cashfree.com/pg'
+    : 'https://api.cashfree.com/pg';
+}
+
+function verifyCashfreeWebhookSignature({ rawBody, timestamp, signature, secretKey }) {
+  if (!timestamp || !signature || !secretKey || !rawBody) return false;
+  try {
+    const signedPayload = `${timestamp}${rawBody}`;
+    const expected = crypto
+      .createHmac('sha256', secretKey)
+      .update(signedPayload)
+      .digest('base64');
+    return expected === signature;
+  } catch (_) {
+    return false;
+  }
+}
+
+module.exports = async function handler(req, res) {
+  if (req.method === 'GET') {
+    return res.status(200).json({
+      ok: true,
+      service: 'Slide Notes Cashfree Verify & Webhook',
+      status: 'ready',
+    });
+  }
+
+  if (req.method !== 'POST') {
+    res.setHeader('Allow', 'GET, POST');
+    return res.status(405).json({ ok: false, error: 'Method Not Allowed' });
+  }
+
+  const appId = (process.env.CASHFREE_APP_ID || '').trim();
+  const secretKey = (process.env.CASHFREE_SECRET_KEY || '').trim();
+  if (!appId || !secretKey) {
+    return res.status(500).json({
+      ok: false,
+      error: 'Missing CASHFREE_APP_ID or CASHFREE_SECRET_KEY on server',
+    });
+  }
+
+  let body = req.body || {};
+  const rawBodyString = typeof req.body === 'string' ? req.body : JSON.stringify(body);
+  if (typeof body === 'string') {
+    try {
+      body = JSON.parse(body);
+    } catch (_) {
+      return res.status(400).json({ ok: false, error: 'Invalid JSON body' });
+    }
+  }
+
+  // Case A: Cashfree Server-to-Server Webhook event
+  const webhookOrderId =
+    body && body.data && body.data.order && body.data.order.order_id;
+  if (webhookOrderId) {
+    const cfSig = req.headers['x-webhook-signature'];
+    const cfTs = req.headers['x-webhook-timestamp'];
+    if (
+      cfSig &&
+      !verifyCashfreeWebhookSignature({
+        rawBody: rawBodyString,
+        timestamp: cfTs,
+        signature: cfSig,
+        secretKey,
+      })
+    ) {
+      return res.status(401).json({ ok: false, error: 'Invalid webhook signature' });
+    }
+  }
+
+  const orderId = String(body.orderId || body.order_id || webhookOrderId || '').trim();
+  if (!orderId) {
+    return res.status(400).json({ ok: false, error: 'Missing orderId' });
+  }
+
+  const baseUrl = getCashfreeBaseUrl();
+
+  try {
+    // Always verify authoritative order status directly from Cashfree Orders API
+    const cfRes = await fetch(`${baseUrl}/orders/${encodeURIComponent(orderId)}`, {
+      method: 'GET',
+      headers: {
+        'x-api-version': CF_API_VERSION,
+        'x-client-id': appId,
+        'x-client-secret': secretKey,
+      },
+    });
+    const order = await cfRes.json();
+
+    if (!cfRes.ok) {
+      return res.status(cfRes.status || 502).json({
+        ok: false,
+        paid: false,
+        error: order.message || 'Could not verify Cashfree order',
+      });
+    }
+
+    const orderStatus = String(order.order_status || '').toUpperCase();
+    if (orderStatus !== 'PAID') {
+      return res.status(200).json({
+        ok: true,
+        paid: false,
+        orderStatus,
+      });
+    }
+
+    const email = String(
+      (order.order_tags && order.order_tags.email) ||
+        (order.customer_details && order.customer_details.customer_email) ||
+        ''
+    )
+      .trim()
+      .toLowerCase();
+
+    const meta = resolvePlanMeta({
+      tierId: order.order_tags && order.order_tags.plan,
+      amountInr: Number(order.order_amount) || 0,
+      hint: order.order_note || '',
+    });
+
+    const granted = await grantProEntitlement({
+      email,
+      plan: meta.plan,
+      durationDays: meta.durationDays,
+      amountInr: Number(order.order_amount) || meta.amountInr,
+      orderId: order.order_id || orderId,
+      productTitle: `Slide Notes ${meta.title}`,
+      source: 'cashfree',
+    });
+
+    return res.status(200).json({
+      ok: true,
+      paid: true,
+      orderStatus,
+      entitlement: granted,
+    });
+  } catch (err) {
+    console.error('Cashfree verify error:', err);
+    return res.status(500).json({
+      ok: false,
+      paid: false,
+      error: err.message || 'Internal server error',
+    });
+  }
+};

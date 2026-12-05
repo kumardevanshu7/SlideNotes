@@ -9,6 +9,7 @@ import 'package:slide_notes/models/note_models.dart';
 import 'package:slide_notes/screens/home_screen.dart';
 import 'package:slide_notes/screens/slide_notes_screen.dart';
 import 'package:slide_notes/services/auth_sync_service.dart';
+import 'package:slide_notes/services/cashfree_payment_service.dart';
 import 'package:slide_notes/services/ota_update_service.dart';
 import 'package:slide_notes/services/pro_access.dart';
 import 'package:slide_notes/state/notes_store.dart';
@@ -1490,7 +1491,7 @@ void main() {
     });
 
     testWidgets(
-        'Non-admin Google buyer pays ₹9 via SuperProfile checkout and unlocks Pro via entitlement refresh',
+        'Non-admin Google buyer pays ₹9 via Cashfree in-app UPI checkout and unlocks Pro via entitlement verification',
         (WidgetTester tester) async {
       _usePhoneViewport(tester);
       final store = await _createInMemoryStore();
@@ -1504,6 +1505,10 @@ void main() {
           profession: 'Student',
         ),
       );
+      final cfBackend = _FakeCashfreeBackend();
+      CashfreePaymentService.backend = cfBackend;
+      CashfreePaymentService.setPendingOrder(null);
+
       final authSync = AuthSyncService(store: store, backend: backend);
       final otaBridge = _FakeOtaPlatformBridge()
         ..nextCheckResult = const OtaVersionInfo(
@@ -1520,6 +1525,8 @@ void main() {
         );
       final otaController = OtaUpdateController(bridge: otaBridge);
       addTearDown(() async {
+        CashfreePaymentService.backend = const VercelCashfreeBackend();
+        CashfreePaymentService.setPendingOrder(null);
         authSync.dispose();
         await backend.dispose();
         otaController.dispose();
@@ -1548,7 +1555,7 @@ void main() {
         isFalse,
       );
 
-      // Open Go Unlimited -> Pricing Modal -> ₹9 checkout
+      // Open Go Unlimited -> Pricing Modal -> ₹9 Cashfree in-app UPI checkout
       await tester.tap(find.byKey(const Key('header_pro_plan_btn')));
       await tester.pumpAndSettle();
       await tester.ensureVisible(
@@ -1561,11 +1568,15 @@ void main() {
       await tester.tap(find.byKey(const Key('pro_checkout_continue_btn')));
       await tester.pumpAndSettle();
 
-      // Awaiting payment card displays buyer's Google email & Activate button
+      // In-app Cashfree UPI options render without opening any browser website
       expect(find.byKey(const Key('pro_awaiting_payment_card')), findsOneWidget);
-      expect(find.text('buyer@gmail.com'), findsOneWidget);
+      expect(find.byKey(const Key('cf_upi_gpay_btn')), findsOneWidget);
+      expect(find.byKey(const Key('cf_upi_phonepe_btn')), findsOneWidget);
+      expect(find.byKey(const Key('cf_upi_paytm_btn')), findsOneWidget);
+      expect(find.byKey(const Key('cf_upi_any_btn')), findsOneWidget);
 
-      // Simulate SuperProfile webhook crediting Firestore pro_entitlements
+      // Simulate Cashfree payment success crediting Firestore pro_entitlements
+      cfBackend.paid = true;
       backend.remoteEntitlement = ProEntitlement(
         email: 'buyer@gmail.com',
         plan: 'monthly_30d',
@@ -1596,6 +1607,42 @@ void main() {
       expect(find.byKey(const Key('pro_rainbow_ring')), findsOneWidget);
     });
   });
+}
+
+class _FakeCashfreeBackend implements CashfreePaymentBackend {
+  bool paid = false;
+
+  @override
+  Future<CashfreeOrderSession> createOrder({
+    required String email,
+    required String name,
+    required String uid,
+    required String tierId,
+  }) async {
+    return CashfreeOrderSession(
+      orderId: 'sn_test_order_1',
+      amountInr: tierId == 'annual'
+          ? 269
+          : tierId == 'quarterly'
+              ? 199
+              : 9,
+      plan: tierId,
+      gpayUrl: 'tez://upi/pay?pa=merchant@cashfree&am=9',
+      phonepeUrl: 'phonepe://pay?pa=merchant@cashfree&am=9',
+      paytmUrl: 'paytmmp://pay?pa=merchant@cashfree&am=9',
+      bhimUrl: 'upi://pay?pa=merchant@cashfree&am=9',
+      defaultUpiUrl: 'upi://pay?pa=merchant@cashfree&am=9',
+      webUrl: 'https://payments.cashfree.com/order/test',
+    );
+  }
+
+  @override
+  Future<CashfreeVerifyResult> verifyOrder({required String orderId}) async {
+    return CashfreeVerifyResult(
+      paid: paid,
+      status: paid ? 'PAID' : 'ACTIVE',
+    );
+  }
 }
 
 class _FakeAuthSyncBackend implements AuthSyncBackend {

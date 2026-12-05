@@ -1,8 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../services/auth_sync_service.dart';
-import '../services/billing_config.dart';
+import '../services/cashfree_payment_service.dart';
 import '../services/external_link_service.dart';
 import '../services/pro_access.dart';
 import '../state/notes_store.dart';
@@ -1041,9 +1040,19 @@ class _ProPricingBottomModal extends StatefulWidget {
 
 class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
   _BillingTier _tier = _BillingTier.monthly30d;
-  bool _awaitingPayment = false;
+  CashfreeOrderSession? _orderSession;
+  bool _creatingOrder = false;
   bool _checkingPro = false;
   String? _statusFeedback;
+
+  void _selectTier(_BillingTier nextTier) {
+    if (_tier == nextTier) return;
+    setState(() {
+      _tier = nextTier;
+      _orderSession = null;
+      _statusFeedback = null;
+    });
+  }
 
   String get _tierId {
     switch (_tier) {
@@ -1085,33 +1094,84 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
       return;
     }
 
-    final checkoutUrl = BillingConfig.checkoutUrlForTier(
-      tierId: _tierId,
-      userEmail: currentUser.email,
-    );
-    if (checkoutUrl == null) {
-      setState(() {
-        _statusFeedback =
-            'Quarterly & Annual checkout links coming soon — select 30 Days (₹9) to unlock right now!';
-      });
-      return;
-    }
-
     setState(() {
-      _awaitingPayment = true;
+      _creatingOrder = true;
       _statusFeedback = null;
     });
-    await ExternalLinkService.openUrl(checkoutUrl);
+
+    try {
+      final session = await CashfreePaymentService.createOrder(
+        user: currentUser,
+        tierId: _tierId,
+      );
+      if (!mounted) return;
+      setState(() {
+        _orderSession = session;
+        _creatingOrder = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _creatingOrder = false;
+        _statusFeedback =
+            'Could not start UPI checkout: ${e.toString().replaceFirst('Exception: ', '')}';
+      });
+    }
+  }
+
+  Future<void> _launchUpiLink(String? preferredUrl) async {
+    final session = _orderSession;
+    if (session == null) return;
+
+    final candidates = <String>[
+      if (preferredUrl != null && preferredUrl.trim().isNotEmpty)
+        preferredUrl.trim(),
+      if (session.defaultUpiUrl != null &&
+          session.defaultUpiUrl!.trim().isNotEmpty)
+        session.defaultUpiUrl!.trim(),
+      if (session.webUrl != null && session.webUrl!.trim().isNotEmpty)
+        session.webUrl!.trim(),
+    ];
+
+    for (final url in candidates) {
+      final opened = await ExternalLinkService.openUrl(url);
+      if (opened) {
+        if (!mounted) return;
+        setState(() {
+          _statusFeedback =
+              'Complete payment in your UPI app. Pro unlocks automatically as soon as you return!';
+        });
+        return;
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _statusFeedback =
+          'No UPI app could handle this link. Try "Any UPI App" or install GPay / PhonePe / Paytm.';
+    });
   }
 
   Future<void> _verifyPurchaseNow() async {
     final auth = widget.authSync;
-    if (auth == null) return;
+    if (auth == null && _orderSession == null) return;
     setState(() {
       _checkingPro = true;
       _statusFeedback = null;
     });
-    final unlocked = await auth.refreshProEntitlement(silent: false);
+
+    var unlocked = false;
+    if (_orderSession != null) {
+      final res = await CashfreePaymentService.verifyOrderAndSync(
+        orderId: _orderSession!.orderId,
+        authSync: auth,
+      );
+      unlocked = res.paid;
+    }
+    if (!unlocked && auth != null) {
+      unlocked = await auth.refreshProEntitlement(silent: false);
+    }
+
     if (!mounted) return;
     setState(() => _checkingPro = false);
 
@@ -1122,14 +1182,14 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
         ..hideCurrentSnackBar()
         ..showSnackBar(
           const SnackBar(
-            content: Text('Payment verified! Slide Notes Unlimited Pro is now active 🎉'),
+            content:
+                Text('Payment verified! Slide Notes Unlimited Pro is now active 🎉'),
           ),
         );
     } else {
-      final email = auth.user?.email ?? widget.user?.email ?? 'your Google email';
       setState(() {
         _statusFeedback =
-            'Not received yet. Complete UPI payment using $email & tap Activate Pro again in a few seconds.';
+            'Payment not confirmed yet. Finish paying in your UPI app, then tap Verify Payment again.';
       });
     }
   }
@@ -1215,8 +1275,7 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                     footerLabel: '₹9 / mo',
                     selected: _tier == _BillingTier.monthly30d,
                     badgeText: null,
-                    onTap: () =>
-                        setState(() => _tier = _BillingTier.monthly30d),
+                    onTap: () => _selectTier(_BillingTier.monthly30d),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1228,8 +1287,7 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                     footerLabel: '3 Months',
                     selected: _tier == _BillingTier.quarterly,
                     badgeText: null,
-                    onTap: () =>
-                        setState(() => _tier = _BillingTier.quarterly),
+                    onTap: () => _selectTier(_BillingTier.quarterly),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -1241,13 +1299,13 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                     footerLabel: '₹22 / mo',
                     selected: _tier == _BillingTier.annual,
                     badgeText: 'Best Value',
-                    onTap: () => setState(() => _tier = _BillingTier.annual),
+                    onTap: () => _selectTier(_BillingTier.annual),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 16),
-            if (_awaitingPayment) ...[
+            if (_orderSession != null) ...[
               Container(
                 key: const Key('pro_awaiting_payment_card'),
                 width: double.infinity,
@@ -1264,61 +1322,59 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                 child: Column(
                   children: [
                     Text(
-                      'Complete Payment on SuperProfile',
+                      'Pay ₹${_orderSession!.amountInr} via UPI',
                       style: TextStyle(
-                        fontSize: 14.5,
+                        fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: inkPrimary,
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 4),
                     Text(
-                      'Enter this exact Gmail ID during UPI / Card checkout:',
+                      'Tap your UPI app to pay directly inside Slide Notes:',
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 12, color: inkSecondary),
                     ),
-                    const SizedBox(height: 8),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () {
-                        final em = (widget.authSync?.user ?? widget.user)?.email ?? '';
-                        if (em.isNotEmpty) {
-                          Clipboard.setData(ClipboardData(text: em));
-                        }
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 7,
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        _UpiAppChip(
+                          key: const Key('cf_upi_gpay_btn'),
+                          label: 'Google Pay',
+                          icon: Icons.account_balance_wallet_rounded,
+                          accentColor: const Color(0xFF1A73E8),
+                          onTap: () => _launchUpiLink(_orderSession!.gpayUrl),
                         ),
-                        decoration: BoxDecoration(
-                          color: AppColors.impGreen.withOpacity(0.14),
-                          borderRadius: BorderRadius.circular(10),
+                        _UpiAppChip(
+                          key: const Key('cf_upi_phonepe_btn'),
+                          label: 'PhonePe',
+                          icon: Icons.currency_rupee_rounded,
+                          accentColor: const Color(0xFF5F259F),
+                          onTap: () =>
+                              _launchUpiLink(_orderSession!.phonepeUrl),
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                (widget.authSync?.user ?? widget.user)?.email ?? '',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.impGreen,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            const Icon(
-                              Icons.copy_rounded,
-                              size: 14,
-                              color: AppColors.impGreen,
-                            ),
-                          ],
+                        _UpiAppChip(
+                          key: const Key('cf_upi_paytm_btn'),
+                          label: 'Paytm',
+                          icon: Icons.qr_code_2_rounded,
+                          accentColor: const Color(0xFF00BAF2),
+                          onTap: () => _launchUpiLink(_orderSession!.paytmUrl),
                         ),
-                      ),
+                        _UpiAppChip(
+                          key: const Key('cf_upi_any_btn'),
+                          label: 'Any UPI App',
+                          icon: Icons.open_in_new_rounded,
+                          accentColor: AppColors.impGreen,
+                          onTap: () => _launchUpiLink(
+                            _orderSession!.defaultUpiUrl ??
+                                _orderSession!.bhimUrl ??
+                                _orderSession!.webUrl,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1345,7 +1401,7 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                 ),
               ),
             ],
-            if (_awaitingPayment) ...[
+            if (_orderSession != null) ...[
               SizedBox(
                 width: double.infinity,
                 child: FilledButton(
@@ -1362,7 +1418,7 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                   child: Text(
                     _checkingPro
                         ? 'Checking Pro Status...'
-                        : "I've Paid • Activate Pro",
+                        : 'Verify Payment • Activate Pro',
                     style: const TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w700,
@@ -1372,8 +1428,13 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
               ),
               const SizedBox(height: 6),
               TextButton(
-                onPressed: _checkingPro ? null : _startCheckout,
-                child: const Text('Re-open SuperProfile Checkout'),
+                onPressed: _checkingPro
+                    ? null
+                    : () => setState(() {
+                          _orderSession = null;
+                          _statusFeedback = null;
+                        }),
+                child: const Text('Change Plan'),
               ),
             ] else
               SizedBox(
@@ -1390,11 +1451,13 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                       borderRadius: BorderRadius.circular(14),
                     ),
                   ),
-                  onPressed: _startCheckout,
+                  onPressed: _creatingOrder ? null : _startCheckout,
                   child: Text(
                     widget.hasActivePro
                         ? 'Already Subscribed (Admin)'
-                        : 'Continue ($_selectedPlanLabel)',
+                        : _creatingOrder
+                            ? 'Starting UPI Checkout...'
+                            : 'Continue ($_selectedPlanLabel)',
                     style: const TextStyle(
                       fontSize: 14.5,
                       fontWeight: FontWeight.w700,
@@ -1564,6 +1627,58 @@ class _PricingCard extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _UpiAppChip extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final Color accentColor;
+  final VoidCallback onTap;
+
+  const _UpiAppChip({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.accentColor,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = AppColors.isDark(context);
+    return Material(
+      color: accentColor.withOpacity(isDark ? 0.22 : 0.10),
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: accentColor.withOpacity(0.35),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 16, color: accentColor),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: isDark ? Colors.white : accentColor,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

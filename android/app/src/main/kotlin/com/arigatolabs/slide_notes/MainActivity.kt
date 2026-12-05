@@ -242,7 +242,8 @@ class MainActivity : FlutterActivity() {
             return false
         }
         val scheme = uri.scheme?.lowercase() ?: return false
-        if (scheme != "https" && scheme != "http") return false
+        val allowed = setOf("https", "http", "upi", "phonepe", "paytmmp", "tez", "gpay")
+        if (scheme !in allowed) return false
         return try {
             val intent = Intent(Intent.ACTION_VIEW, uri).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

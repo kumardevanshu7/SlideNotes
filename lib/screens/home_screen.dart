@@ -6,6 +6,7 @@ import '../models/collection_icons.dart';
 import '../models/note_models.dart';
 import '../services/app_branding_service.dart';
 import '../services/auth_sync_service.dart';
+import '../services/cashfree_payment_service.dart';
 import '../services/lock_screen_service.dart';
 import '../services/ota_update_service.dart';
 import '../services/pro_access.dart';
@@ -280,12 +281,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _verifyPendingCashfreeAndRefresh() async {
+    final paid = await CashfreePaymentService.verifyPendingOrderOnResume(
+      _authSync,
+    );
+    if (!paid) {
+      await _authSync.refreshProEntitlement(silent: true);
+    } else if (mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Payment verified! Slide Notes Unlimited Pro is now active 🎉',
+            ),
+          ),
+        );
+    }
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _lastActiveTick = DateTime.now();
       _syncLockScreenPreview();
-      unawaited(_authSync.refreshProEntitlement(silent: true));
+      unawaited(_verifyPendingCashfreeAndRefresh());
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {

@@ -1,16 +1,24 @@
 {
-    "versionCode":  7,
-    "versionName":  "1.2.4",
+    "versionCode":  8,
+    "versionName":  "1.2.5",
     "apkUrl":  "https://raw.githubusercontent.com/kumardevanshu7/SlideNotes/main/apk/SlideNotes.apk",
-    "notes":  "Live SuperProfile ₹9 UPI Checkout \u0026 Instant Auto Pro Unlock",
-    "updatedAt":  "2026-12-05T12:03:31Z",
+    "notes":  "Slide Notes v1.2.5 (build 8)",
+    "updatedAt":  "2026-12-05T15:26:38Z",
     "releases":  [
+                     {
+                         "versionCode":  8,
+                         "versionName":  "1.2.5",
+                         "updatedAt":  "2026-12-05T15:26:38Z",
+                         "points":  [
+                                        "Slide Notes v1.2.5 (build 8)"
+                                    ]
+                     },
                      {
                          "versionCode":  7,
                          "versionName":  "1.2.4",
                          "updatedAt":  "2026-12-05T12:03:31Z",
                          "points":  [
-                                        "Connected live SuperProfile ₹9 (30 Days) UPI / GPay / PhonePe checkout inside Go Unlimited",
+                                        "Connected live SuperProfile â‚¹9 (30 Days) UPI / GPay / PhonePe checkout inside Go Unlimited",
                                         "Automatic Pro verification when returning to Slide Notes + 1-tap Activate Pro refresh",
                                         "Offline Pro entitlement caching so paid members keep Crowned Pro features across devices",
                                         "Includes all v1.2.3 fixes: Lock Screen checklists, Lock icon badge \u0026 Admin Pro/Unpro toggle"
@@ -23,7 +31,7 @@
                          "points":  [
                                         "Fixed Lock Screen checklists visibility on Android (visible below clock + 1-tap OS Settings shortcut)",
                                         "Added clean Lock icon badge (without text) on any note pinned to Lock Screen",
-                                        "Updated Go Unlimited pricing cards: 30 Days (â‚¹9), Quarterly (â‚¹199), and Annual (â‚¹269)",
+                                        "Updated Go Unlimited pricing cards: 30 Days (Ã¢â€šÂ¹9), Quarterly (Ã¢â€šÂ¹199), and Annual (Ã¢â€šÂ¹269)",
                                         "Developer Admin can now switch freely between Pro and Unpro preview mode anytime"
                                     ]
                      },
