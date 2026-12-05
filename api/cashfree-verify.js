@@ -1,5 +1,9 @@
 const crypto = require('crypto');
-const { grantProEntitlement, resolvePlanMeta } = require('./_firebase_admin');
+const {
+  grantProEntitlement,
+  revokeProEntitlement,
+  resolvePlanMeta,
+} = require('./_firebase_admin');
 
 const CF_API_VERSION = '2023-08-01';
 
@@ -57,9 +61,11 @@ module.exports = async function handler(req, res) {
     }
   }
 
-  // Case A: Cashfree Server-to-Server Webhook event (PG Order or Payment Link)
+  // Case A: Cashfree Server-to-Server Webhook event (PG Order, Refund, or Payment Link)
+  const webhookRefund = body && body.data && body.data.refund;
   const webhookOrderId =
     (body && body.data && body.data.order && body.data.order.order_id) ||
+    (webhookRefund && webhookRefund.order_id) ||
     (body && body.data && body.data.link_id);
   if (webhookOrderId) {
     const cfSig = req.headers['x-webhook-signature'];
@@ -77,12 +83,38 @@ module.exports = async function handler(req, res) {
     }
   }
 
+  const baseUrl = getCashfreeBaseUrl();
+
+  // Handle REFUND_STATUS_WEBHOOK directly
+  if (
+    webhookRefund &&
+    String(webhookRefund.refund_status || '').toUpperCase() === 'SUCCESS'
+  ) {
+    try {
+      const revoked = await revokeProEntitlement({
+        orderId: webhookRefund.order_id,
+        refundId: webhookRefund.refund_id,
+        refundAmount: webhookRefund.refund_amount,
+      });
+      return res.status(200).json({
+        ok: true,
+        paid: false,
+        refunded: true,
+        orderStatus: 'REFUNDED',
+        ...revoked,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        error: err.message || 'Could not revoke refunded Pro entitlement',
+      });
+    }
+  }
+
   const orderId = String(body.orderId || body.order_id || body.link_id || webhookOrderId || '').trim();
   if (!orderId) {
     return res.status(400).json({ ok: false, error: 'Missing orderId' });
   }
-
-  const baseUrl = getCashfreeBaseUrl();
 
   try {
     // Payment Links (`snl_...`) use GET /pg/links/{link_id}; PG Orders (`sn_...`) use GET /pg/orders/{order_id}
@@ -180,6 +212,45 @@ module.exports = async function handler(req, res) {
     )
       .trim()
       .toLowerCase();
+
+    // Check if this PAID order has already been refunded on Cashfree
+    try {
+      const refRes = await fetch(
+        `${baseUrl}/orders/${encodeURIComponent(orderId)}/refunds`,
+        {
+          method: 'GET',
+          headers: {
+            'x-api-version': CF_API_VERSION,
+            'x-client-id': appId,
+            'x-client-secret': secretKey,
+          },
+        }
+      );
+      if (refRes.ok) {
+        const refunds = await refRes.json();
+        const successRefund = Array.isArray(refunds)
+          ? refunds.find(
+              (r) => String(r.refund_status || '').toUpperCase() === 'SUCCESS'
+            )
+          : null;
+        if (successRefund) {
+          await revokeProEntitlement({
+            email,
+            orderId: order.order_id || orderId,
+            refundId: successRefund.refund_id,
+            refundAmount: successRefund.refund_amount,
+          });
+          return res.status(200).json({
+            ok: true,
+            paid: false,
+            refunded: true,
+            orderStatus: 'REFUNDED',
+          });
+        }
+      }
+    } catch (_) {
+      // Non-fatal: continue normal verification if refunds endpoint unavailable
+    }
 
     const meta = resolvePlanMeta({
       tierId: order.order_tags && order.order_tags.plan,

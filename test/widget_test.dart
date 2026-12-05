@@ -1488,6 +1488,21 @@ void main() {
         find.byKey(const Key('lockscreen_pin_icon_seed_3')),
         findsOneWidget,
       );
+
+      // Admin opens Account -> sees Admin Console (Users & Payments)
+      await tester.tap(find.byKey(const Key('account_header_btn')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+          find.byKey(const Key('admin_console_entry_card')));
+      await tester.tap(find.byKey(const Key('admin_console_entry_card')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('admin_console_sheet')), findsOneWidget);
+      expect(find.text('Payments (1)'), findsOneWidget);
+      expect(find.text('Users (1)'), findsOneWidget);
+      expect(find.text('buyer@gmail.com'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('admin_tab_users')));
+      await tester.pumpAndSettle();
+      expect(find.text('Paid Buyer (@paidbuyer)'), findsOneWidget);
     });
 
     testWidgets(
@@ -1593,6 +1608,15 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('30-Day Pro Pass'), findsOneWidget);
+
+      // Verify View Invoice button & official receipt with expiry date
+      await tester.tap(find.byKey(const Key('pro_view_invoice_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pro_invoice_sheet')), findsOneWidget);
+      expect(find.text('₹9'), findsOneWidget);
+      expect(find.text('PAID • ACTIVE'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('pro_plan_close_btn')));
       await tester.pumpAndSettle();
@@ -1751,6 +1775,35 @@ class _FakeAuthSyncBackend implements AuthSyncBackend {
     required bool replaceExisting,
   }) async =>
       0;
+
+  @override
+  Future<AdminDashboardSnapshot> fetchAdminDashboard() async {
+    return AdminDashboardSnapshot(
+      users: [
+        AdminUserRecord(
+          uid: 'u1',
+          email: 'buyer@gmail.com',
+          displayName: 'Paid Buyer',
+          username: 'paidbuyer',
+          profession: 'Student',
+          updatedAt: DateTime.now(),
+        ),
+      ],
+      payments: [
+        AdminPaymentRecord(
+          orderId: 'sn_test_order_1',
+          email: 'buyer@gmail.com',
+          plan: 'monthly_30d',
+          productTitle: '30-Day Pro Pass',
+          amountInr: 9,
+          source: 'cashfree',
+          status: 'PAID',
+          paidAt: DateTime.now(),
+          expiresAt: DateTime.now().add(const Duration(days: 30)),
+        ),
+      ],
+    );
+  }
 }
 
 class _FakeOtaPlatformBridge implements OtaPlatformBridge {

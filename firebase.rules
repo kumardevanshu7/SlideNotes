@@ -18,6 +18,12 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() == 'kumardevanshu3001@gmail.com';
+    }
+
     function isStr(v, maxLen) {
       return v is string && v.size() <= maxLen;
     }
@@ -35,7 +41,7 @@ service cloud.firestore {
     // Note: Blocks arbitrary fields (e.g. client-forged Pro/admin flags).
     // -------------------------------------------------------------------------
     match /users/{userId} {
-      allow read: if isOwner(userId);
+      allow read: if isOwner(userId) || isAdmin();
 
       allow create, update: if isOwner(userId)
         && request.resource.data.keys().hasOnly([
@@ -185,12 +191,27 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     // Paid Pro Entitlements: /pro_entitlements/{emailLowercase}
     // Written ONLY by our Vercel Webhook (Firebase Admin SDK).
-    // Signed-in users can ONLY read their own verified Gmail entitlement.
+    // Signed-in users can read their own verified Gmail entitlement; Admin can read all.
     // -------------------------------------------------------------------------
     match /pro_entitlements/{emailKey} {
-      allow read: if isSignedIn()
+      allow read: if isAdmin() || (
+        isSignedIn()
         && request.auth.token.email != null
-        && request.auth.token.email.lower() == emailKey;
+        && request.auth.token.email.lower() == emailKey
+      );
+      allow write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Payment Receipts / Transactions: /payment_transactions/{txId}
+    // Written ONLY by Vercel backend; users see their own email, Admin sees all.
+    // -------------------------------------------------------------------------
+    match /payment_transactions/{txId} {
+      allow read: if isAdmin() || (
+        isSignedIn()
+        && request.auth.token.email != null
+        && resource.data.email == request.auth.token.email.lower()
+      );
       allow write: if false;
     }
 

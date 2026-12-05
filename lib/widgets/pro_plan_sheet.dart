@@ -6,6 +6,7 @@ import '../services/external_link_service.dart';
 import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import 'pro_invoice_sheet.dart';
 import 'skeleton_loaders.dart';
 
 /// Opens the Go Unlimited / Pro Membership experience modeled on Slide Notes'
@@ -744,23 +745,55 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                       ],
                     ),
                     const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.impGreen,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
+                    Row(
+                      children: [
+                        if (widget.authSync?.proEntitlement != null) ...[
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              key: const Key('pro_view_invoice_btn'),
+                              style: OutlinedButton.styleFrom(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 12),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                              ),
+                              onPressed: () => showProInvoiceSheet(
+                                context: context,
+                                entitlement: widget.authSync!.proEntitlement!,
+                                userName: _effectiveUser?.displayName,
+                              ),
+                              icon: const Icon(
+                                Icons.receipt_long_rounded,
+                                size: 17,
+                              ),
+                              label: const Text(
+                                'View Invoice',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                        ],
+                        Expanded(
+                          child: FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor: AppColors.impGreen,
+                              foregroundColor: Colors.white,
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            onPressed: () => Navigator.pop(context),
+                            child: const Text(
+                              'Done',
+                              style: TextStyle(fontWeight: FontWeight.w700),
+                            ),
                           ),
                         ),
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text(
-                          'Done',
-                          style: TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ),
+                      ],
                     ),
                   ],
                 ),

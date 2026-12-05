@@ -63,6 +63,7 @@ async function grantProEntitlement({
       baseDate.getTime() + durationDays * 24 * 60 * 60 * 1000
     );
     finalExpiryIso = expiresAt.toISOString();
+    const nowIso = now.toISOString();
 
     tx.set(
       docRef,
@@ -75,9 +76,28 @@ async function grantProEntitlement({
         lastOrderId: orderId || null,
         productTitle: productTitle || `Slide Notes Pro (${plan})`,
         source,
-        grantedAt: now.toISOString(),
+        grantedAt: nowIso,
         expiresAt: finalExpiryIso,
-        updatedAt: now.toISOString(),
+        updatedAt: nowIso,
+      },
+      { merge: true }
+    );
+
+    const txDocId = String(orderId || `tx_${now.getTime()}`).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const txRef = db.collection('payment_transactions').doc(txDocId);
+    tx.set(
+      txRef,
+      {
+        orderId: orderId || txDocId,
+        email: emailLower,
+        plan,
+        productTitle: productTitle || `Slide Notes Pro (${plan})`,
+        amountInr,
+        durationDays,
+        source,
+        status: 'PAID',
+        paidAt: nowIso,
+        expiresAt: finalExpiryIso,
       },
       { merge: true }
     );
@@ -91,8 +111,88 @@ async function grantProEntitlement({
   };
 }
 
+async function revokeProEntitlement({
+  email,
+  orderId,
+  refundId,
+  refundAmount,
+}) {
+  const db = getDb();
+  const nowIso = new Date().toISOString();
+  let emailLower = String(email || '').trim().toLowerCase();
+
+  // Look up email from transaction or entitlement doc if webhook omitted customer email
+  if (!emailLower && orderId) {
+    const cleanTxId = String(orderId).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const txSnap = await db.collection('payment_transactions').doc(cleanTxId).get();
+    if (txSnap.exists && txSnap.data()?.email) {
+      emailLower = String(txSnap.data().email).trim().toLowerCase();
+    } else {
+      const entMatches = await db
+        .collection('pro_entitlements')
+        .where('lastOrderId', '==', orderId)
+        .limit(1)
+        .get();
+      if (!entMatches.empty) {
+        emailLower = entMatches.docs[0].id;
+      }
+    }
+  }
+
+  if (orderId) {
+    const cleanTxId = String(orderId).replace(/[^a-zA-Z0-9_-]/g, '_');
+    await db
+      .collection('payment_transactions')
+      .doc(cleanTxId)
+      .set(
+        {
+          orderId,
+          ...(emailLower ? { email: emailLower } : {}),
+          status: 'REFUNDED',
+          refundId: refundId || null,
+          ...(refundAmount != null ? { refundAmount } : {}),
+          refundedAt: nowIso,
+          expiresAt: nowIso,
+        },
+        { merge: true }
+      );
+  }
+
+  if (!emailLower) {
+    return { revoked: false, orderId: orderId || null };
+  }
+
+  await db.runTransaction(async (tx) => {
+    const docRef = db.collection('pro_entitlements').doc(emailLower);
+    const snap = await tx.get(docRef);
+    const prev = snap.exists ? snap.data() || {} : {};
+    // Revoke if orderId matches or no orderId filter was supplied
+    if (!orderId || !prev.lastOrderId || prev.lastOrderId === orderId) {
+      tx.set(
+        docRef,
+        {
+          email: emailLower,
+          status: 'refunded',
+          refundId: refundId || null,
+          refundedAt: nowIso,
+          expiresAt: nowIso,
+          updatedAt: nowIso,
+        },
+        { merge: true }
+      );
+    }
+  });
+
+  return {
+    revoked: true,
+    email: emailLower,
+    orderId: orderId || null,
+  };
+}
+
 module.exports = {
   getDb,
   resolvePlanMeta,
   grantProEntitlement,
+  revokeProEntitlement,
 };

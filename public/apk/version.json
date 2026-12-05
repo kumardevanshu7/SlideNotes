@@ -1,10 +1,20 @@
 {
-    "versionCode":  10,
-    "versionName":  "1.2.7",
+    "versionCode":  11,
+    "versionName":  "1.2.8",
     "apkUrl":  "https://raw.githubusercontent.com/kumardevanshu7/SlideNotes/main/public/apk/SlideNotes.apk",
-    "notes":  "Slide Notes v1.2.7 (build 10)",
-    "updatedAt":  "2026-12-05T17:10:29Z",
+    "notes":  "Slide Notes v1.2.8 (build 11)",
+    "updatedAt":  "2026-12-05T18:21:35Z",
     "releases":  [
+                     {
+                         "versionCode":  11,
+                         "versionName":  "1.2.8",
+                         "updatedAt":  "2026-12-05T18:21:35Z",
+                         "points":  [
+                                        "Pro Membership Invoice \u0026 Expiry Date viewer in Account and Go Unlimited",
+                                        "Admin-only Console showing signed-in users, Pro plans \u0026 net revenue",
+                                        "Automatic Pro removal when a payment is refunded"
+                                    ]
+                     },
                      {
                          "versionCode":  10,
                          "versionName":  "1.2.7",
@@ -38,7 +48,7 @@
                          "versionName":  "1.2.4",
                          "updatedAt":  "2026-12-05T12:03:31Z",
                          "points":  [
-                                        "Connected live SuperProfile ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¹9 (30 Days) UPI / GPay / PhonePe checkout inside Go Unlimited",
+                                        "Connected live SuperProfile ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¹9 (30 Days) UPI / GPay / PhonePe checkout inside Go Unlimited",
                                         "Automatic Pro verification when returning to Slide Notes + 1-tap Activate Pro refresh",
                                         "Offline Pro entitlement caching so paid members keep Crowned Pro features across devices",
                                         "Includes all v1.2.3 fixes: Lock Screen checklists, Lock icon badge \u0026 Admin Pro/Unpro toggle"
@@ -51,7 +61,7 @@
                          "points":  [
                                         "Fixed Lock Screen checklists visibility on Android (visible below clock + 1-tap OS Settings shortcut)",
                                         "Added clean Lock icon badge (without text) on any note pinned to Lock Screen",
-                                        "Updated Go Unlimited pricing cards: 30 Days (ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹9), Quarterly (ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹199), and Annual (ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¹269)",
+                                        "Updated Go Unlimited pricing cards: 30 Days (ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¹9), Quarterly (ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¹199), and Annual (ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¹269)",
                                         "Developer Admin can now switch freely between Pro and Unpro preview mode anytime"
                                     ]
                      },

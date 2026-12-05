@@ -9,11 +9,11 @@
 **Tactile sticky notes that move with you.**  
 *Swipe to sort what matters, level up your best ideas, and keep private secrets locked away.*
 
-[![Latest Version](https://img.shields.io/badge/Latest_Version-v1.2.7-22C55E?style=for-the-badge&logo=android&logoColor=white)](public/apk/SlideNotes.apk)
+[![Latest Version](https://img.shields.io/badge/Latest_Version-v1.2.8-22C55E?style=for-the-badge&logo=android&logoColor=white)](public/apk/SlideNotes.apk)
 [![Theme](https://img.shields.io/badge/Theme-Light_%26_Obsidian_Dark-14151C?style=for-the-badge)](#)
 [![Updates](https://img.shields.io/badge/Updates-Automatic_In--App-10B981?style=for-the-badge)](#)
 
-[Download Latest APK (v1.2.7)](public/apk/SlideNotes.apk) &nbsp;•&nbsp; [See All Releases](#release-history--whats-new)
+[Download Latest APK (v1.2.8)](public/apk/SlideNotes.apk) &nbsp;•&nbsp; [See All Releases](#release-history--whats-new)
 
 </div>
 
@@ -55,12 +55,16 @@ Most note apps become messy graveyards of forgotten thoughts. **Slide Notes** fe
 
 Every version added something new — written simply so you can see how Slide Notes grew step by step.
 
-### `v1.2.7` — Simpler Everyday Language & Polished Cloud Backup Experience *(Latest)*
-- **Zero Technical Jargon:** Replaced technical words (`AES-256-GCM`, `ciphertext`, etc.) across Vault, Cloud Backup, and the website with clear everyday language focused on privacy and ease of use.
-- **Instant In-App Cashfree UPI Links:** Checkout routes directly through Cashfree UPI Payment Links inside Slide Notes so GPay, PhonePe, Paytm, and QR work seamlessly.
+### `v1.2.8` — Pro Invoice & Expiry Receipt + Admin Users & Payments Console *(Latest)*
+- **Pro Pass Receipt & Expiry:** Paid Pro users can now see their exact expiry date, remaining days, amount paid, and copyable **Receipt / Order ID** inside **Account** and **Go Unlimited → View Invoice**.
+- **Admin Console (`kumardevanshu3001@gmail.com` only):** Added a private Admin-only category in Account to view all signed-in users, Pro purchases, plans, expiry dates, and total ₹ revenue.
 
 <details>
-<summary><b>See Older Releases (v1.2.6 → v1.0.0)</b></summary>
+<summary><b>See Older Releases (v1.2.7 → v1.0.0)</b></summary>
+
+#### `v1.2.7` — Simpler Everyday Language & Polished Cloud Backup Experience
+- **Zero Technical Jargon:** Replaced technical words (`AES-256-GCM`, `ciphertext`, etc.) across Vault, Cloud Backup, and the website with clear everyday language focused on privacy and ease of use.
+- **Instant In-App Cashfree UPI Links:** Checkout routes directly through Cashfree UPI Payment Links inside Slide Notes so GPay, PhonePe, Paytm, and QR work seamlessly.
 
 #### `v1.2.6` — In-App Cashfree UPI Checkout, Notification Mascot Logo & Visual Polish
 - **Working In-App UPI Checkout:** Tapping **30 Days (₹9)**, **Quarterly (₹199)**, or **Annual (₹269)** opens Cashfree's native **Slide Notes UPI Checkout** right inside the app, launching **Google Pay**, **PhonePe**, **Paytm**, or UPI QR smoothly and auto-activating Pro when you finish.
@@ -116,7 +120,7 @@ Every version added something new — written simply so you can see how Slide No
 
 ### Install Once, Stay Updated Forever
 
-Grab **[SlideNotes.apk](public/apk/SlideNotes.apk)** (`v1.2.7`) to get started — every future upgrade arrives directly inside the app.
+Grab **[SlideNotes.apk](public/apk/SlideNotes.apk)** (`v1.2.8`) to get started — every future upgrade arrives directly inside the app.
 
 Made with care by **[Kumar Devanshu](https://github.com/kumardevanshu7)**
 

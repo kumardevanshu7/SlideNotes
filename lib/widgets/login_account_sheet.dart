@@ -3,6 +3,8 @@ import '../services/auth_sync_service.dart';
 import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import 'admin_console_sheet.dart';
+import 'pro_invoice_sheet.dart';
 import 'pro_plan_sheet.dart';
 import 'profile_onboarding_sheet.dart';
 import 'sign_in_sheet.dart';
@@ -471,6 +473,74 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                           ),
                         ],
                       ),
+                      if (widget.authSync.proEntitlement != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          key: const Key('account_pro_invoice_card'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
+                          ),
+                          decoration: BoxDecoration(
+                            color: softBg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: AppColors.impGreen.withOpacity(0.45),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.receipt_long_rounded,
+                                size: 20,
+                                color: AppColors.impGreen,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      widget
+                                          .authSync.proEntitlement!.planTitle,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: inkPrimary,
+                                      ),
+                                    ),
+                                    Text(
+                                      widget.authSync.proEntitlement!
+                                                  .expiresAt !=
+                                              null
+                                          ? 'Expires ${formatShortDate(widget.authSync.proEntitlement!.expiresAt)}'
+                                          : 'Active Pro Membership',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        color: inkSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              TextButton(
+                                key: const Key('account_view_invoice_btn'),
+                                onPressed: () => showProInvoiceSheet(
+                                  context: context,
+                                  entitlement: widget.authSync.proEntitlement!,
+                                  userName: user.displayName,
+                                ),
+                                child: const Text(
+                                  'View Invoice',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       if (isAdmin) ...[
                         const SizedBox(height: 12),
                         Container(
@@ -514,6 +584,66 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                                     widget.store.setAdminForceFree(!v),
                               ),
                             ],
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        InkWell(
+                          key: const Key('admin_console_entry_card'),
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () => showAdminConsoleSheet(
+                            context: context,
+                            authSync: widget.authSync,
+                          ),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 12,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.vaultIndigo.withOpacity(0.10),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: AppColors.vaultIndigo.withOpacity(0.35),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.insights_rounded,
+                                  size: 20,
+                                  color: AppColors.vaultIndigo,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Admin Console • Users & Payments',
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w800,
+                                          color: inkPrimary,
+                                        ),
+                                      ),
+                                      Text(
+                                        'See signed-in users, plans & ₹ revenue',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: inkSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: AppColors.vaultIndigo,
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ],

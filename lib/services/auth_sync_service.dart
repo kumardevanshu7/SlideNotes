@@ -89,13 +89,21 @@ class ProEntitlement {
   final String status;
   final DateTime? expiresAt;
   final String source;
+  final int? amountInr;
+  final String? lastOrderId;
+  final DateTime? grantedAt;
+  final String? productTitle;
 
   const ProEntitlement({
     required this.email,
     required this.plan,
     required this.status,
     this.expiresAt,
-    this.source = 'superprofile',
+    this.source = 'cashfree',
+    this.amountInr,
+    this.lastOrderId,
+    this.grantedAt,
+    this.productTitle,
   });
 
   bool get isActive {
@@ -104,7 +112,29 @@ class ProEntitlement {
     return expiresAt!.isAfter(DateTime.now());
   }
 
+  int get resolvedAmountInr {
+    if (amountInr != null && amountInr! > 0) return amountInr!;
+    switch (plan) {
+      case 'annual':
+        return 269;
+      case 'quarterly':
+        return 199;
+      default:
+        return 9;
+    }
+  }
+
+  int? get daysRemaining {
+    if (expiresAt == null) return null;
+    final diff = expiresAt!.difference(DateTime.now());
+    if (diff.isNegative) return 0;
+    return diff.inDays + (diff.inHours % 24 > 0 ? 1 : 0);
+  }
+
   String get planTitle {
+    if (productTitle != null && productTitle!.trim().isNotEmpty) {
+      return productTitle!.trim();
+    }
     switch (plan) {
       case 'annual':
         return 'Annual Pro (1 Year)';
@@ -122,11 +152,15 @@ class ProEntitlement {
       'status': status,
       'expiresAt': expiresAt?.toIso8601String(),
       'source': source,
+      if (amountInr != null) 'amountInr': amountInr,
+      if (lastOrderId != null) 'lastOrderId': lastOrderId,
+      if (grantedAt != null) 'grantedAt': grantedAt!.toIso8601String(),
+      if (productTitle != null) 'productTitle': productTitle,
     };
   }
 
   factory ProEntitlement.fromMap(Map<String, dynamic> raw, {String? email}) {
-    DateTime? parseExpiry(dynamic val) {
+    DateTime? parseDate(dynamic val) {
       if (val == null) return null;
       if (val is Timestamp) return val.toDate();
       if (val is DateTime) return val;
@@ -139,10 +173,70 @@ class ProEntitlement {
           : (email ?? '').toLowerCase(),
       plan: raw['plan']?.toString().trim() ?? 'monthly_30d',
       status: raw['status']?.toString().trim() ?? 'inactive',
-      expiresAt: parseExpiry(raw['expiresAt']),
-      source: raw['source']?.toString().trim() ?? 'superprofile',
+      expiresAt: parseDate(raw['expiresAt']),
+      source: raw['source']?.toString().trim() ?? 'cashfree',
+      amountInr: (raw['amountInr'] as num?)?.toInt(),
+      lastOrderId: raw['lastOrderId']?.toString().trim(),
+      grantedAt: parseDate(raw['grantedAt'] ?? raw['updatedAt']),
+      productTitle: raw['productTitle']?.toString().trim(),
     );
   }
+}
+
+class AdminUserRecord {
+  final String uid;
+  final String email;
+  final String displayName;
+  final String username;
+  final String profession;
+  final DateTime? updatedAt;
+
+  const AdminUserRecord({
+    required this.uid,
+    required this.email,
+    required this.displayName,
+    this.username = '',
+    this.profession = '',
+    this.updatedAt,
+  });
+}
+
+class AdminPaymentRecord {
+  final String orderId;
+  final String email;
+  final String plan;
+  final String productTitle;
+  final int amountInr;
+  final String source;
+  final String status;
+  final DateTime? paidAt;
+  final DateTime? expiresAt;
+
+  const AdminPaymentRecord({
+    required this.orderId,
+    required this.email,
+    required this.plan,
+    required this.productTitle,
+    required this.amountInr,
+    required this.source,
+    required this.status,
+    this.paidAt,
+    this.expiresAt,
+  });
+}
+
+class AdminDashboardSnapshot {
+  final List<AdminUserRecord> users;
+  final List<AdminPaymentRecord> payments;
+
+  const AdminDashboardSnapshot({
+    required this.users,
+    required this.payments,
+  });
+
+  int get totalRevenueInr => payments
+      .where((p) => p.status.toUpperCase() != 'REFUNDED')
+      .fold<int>(0, (acc, p) => acc + p.amountInr);
 }
 
 abstract class AuthSyncBackend {
@@ -169,6 +263,7 @@ abstract class AuthSyncBackend {
     required String passphrase,
     required bool replaceExisting,
   });
+  Future<AdminDashboardSnapshot> fetchAdminDashboard();
 }
 
 class AuthFriendlyException implements Exception {
@@ -589,6 +684,90 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
       replaceExisting: replaceExisting,
     );
   }
+
+  @override
+  Future<AdminDashboardSnapshot> fetchAdminDashboard() async {
+    await _ensureInitialized();
+    final db = FirebaseFirestore.instance;
+
+    DateTime? parseDt(dynamic v) {
+      if (v == null) return null;
+      if (v is Timestamp) return v.toDate();
+      if (v is DateTime) return v;
+      return DateTime.tryParse(v.toString());
+    }
+
+    final usersSnap = await db.collection('users').get();
+    final users = usersSnap.docs.map((d) {
+      final data = d.data();
+      return AdminUserRecord(
+        uid: d.id,
+        email: data['email']?.toString() ?? '',
+        displayName: data['displayName']?.toString() ?? 'Slide Notes User',
+        username: data['username']?.toString() ?? '',
+        profession: data['profession']?.toString() ?? '',
+        updatedAt: parseDt(data['lastSyncAt'] ?? data['updatedAt']),
+      );
+    }).toList()
+      ..sort((a, b) {
+        final da = a.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final dbDate = b.updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return dbDate.compareTo(da);
+      });
+
+    final txSnap = await db.collection('payment_transactions').get();
+    final seenOrderIds = <String>{};
+    final payments = <AdminPaymentRecord>[];
+
+    for (final d in txSnap.docs) {
+      final data = d.data();
+      final oid = data['orderId']?.toString() ?? d.id;
+      seenOrderIds.add(oid);
+      payments.add(
+        AdminPaymentRecord(
+          orderId: oid,
+          email: data['email']?.toString() ?? '',
+          plan: data['plan']?.toString() ?? 'monthly_30d',
+          productTitle: data['productTitle']?.toString() ?? 'Pro Pass',
+          amountInr: (data['amountInr'] as num?)?.toInt() ?? 9,
+          source: data['source']?.toString() ?? 'cashfree',
+          status: data['status']?.toString() ?? 'PAID',
+          paidAt: parseDt(data['paidAt']),
+          expiresAt: parseDt(data['expiresAt']),
+        ),
+      );
+    }
+
+    // Merge earlier entitlement records that predated payment_transactions
+    final entSnap = await db.collection('pro_entitlements').get();
+    for (final d in entSnap.docs) {
+      final data = d.data();
+      final oid = data['lastOrderId']?.toString() ?? d.id;
+      if (seenOrderIds.contains(oid)) continue;
+      final ent = ProEntitlement.fromMap(data, email: d.id);
+      payments.add(
+        AdminPaymentRecord(
+          orderId: oid,
+          email: ent.email,
+          plan: ent.plan,
+          productTitle: ent.planTitle,
+          amountInr: ent.resolvedAmountInr,
+          source: ent.source,
+          status: ent.isActive ? 'PAID' : 'EXPIRED',
+          paidAt: ent.grantedAt,
+          expiresAt: ent.expiresAt,
+        ),
+      );
+    }
+
+    payments.sort((a, b) {
+      final da = a.paidAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final dbDate = b.paidAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      return dbDate.compareTo(da);
+    });
+
+    return AdminDashboardSnapshot(users: users, payments: payments);
+  }
 }
 
 class AuthSyncService extends ChangeNotifier {
@@ -782,6 +961,10 @@ class AuthSyncService extends ChangeNotifier {
       _isBusy = false;
       notifyListeners();
     }
+  }
+
+  Future<AdminDashboardSnapshot> fetchAdminDashboard() async {
+    return _backend.fetchAdminDashboard();
   }
 
   void clearError({bool notify = true}) {
