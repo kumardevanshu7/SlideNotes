@@ -28,8 +28,9 @@ class _AdminConsoleSheet extends StatefulWidget {
 }
 
 class _AdminConsoleSheetState extends State<_AdminConsoleSheet> {
-  int _tabIndex = 0; // 0 = Payments, 1 = Users
+  int _tabIndex = 0; // 0 = Payments, 1 = Refunds, 2 = Users
   bool _loading = true;
+  String? _busyRefundOrderId;
   String? _error;
   AdminDashboardSnapshot? _snapshot;
 
@@ -60,6 +61,60 @@ class _AdminConsoleSheetState extends State<_AdminConsoleSheet> {
     }
   }
 
+  Future<void> _acceptRefund(RefundRequestRecord req) async {
+    setState(() => _busyRefundOrderId = req.orderId);
+    try {
+      await widget.authSync.adminAcceptRefundRequest(
+        orderId: req.orderId,
+        adminMessage:
+            'Request accepted — please allow up to 24 hours while we process your refund.',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Sent 24h acceptance update to user!'),
+          ),
+        );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Failed: $e')));
+    } finally {
+      if (mounted) setState(() => _busyRefundOrderId = null);
+    }
+  }
+
+  Future<void> _completeRefund(RefundRequestRecord req) async {
+    setState(() => _busyRefundOrderId = req.orderId);
+    try {
+      await widget.authSync.adminCompleteRefundRequest(
+        req: req,
+        adminMessage:
+            'Refund completed! ₹${req.amountInr} has been sent back to your UPI account and your Pro pass is closed.',
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Pro revoked & refund success sent to user!'),
+          ),
+        );
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text('Failed: $e')));
+    } finally {
+      if (mounted) setState(() => _busyRefundOrderId = null);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final canvasBg = AppColors.canvasOf(context);
@@ -71,6 +126,7 @@ class _AdminConsoleSheetState extends State<_AdminConsoleSheet> {
     final snap = _snapshot;
     final usersCount = snap?.users.length ?? 0;
     final paymentsCount = snap?.payments.length ?? 0;
+    final refundsCount = snap?.refundRequests.length ?? 0;
     final totalRevenue = snap?.totalRevenueInr ?? 0;
 
     return Container(
@@ -190,10 +246,18 @@ class _AdminConsoleSheetState extends State<_AdminConsoleSheet> {
                 ),
                 Expanded(
                   child: _TabPill(
-                    key: const Key('admin_tab_users'),
-                    label: 'Users ($usersCount)',
+                    key: const Key('admin_tab_refunds'),
+                    label: 'Refunds ($refundsCount)',
                     selected: _tabIndex == 1,
                     onTap: () => setState(() => _tabIndex = 1),
+                  ),
+                ),
+                Expanded(
+                  child: _TabPill(
+                    key: const Key('admin_tab_users'),
+                    label: 'Users ($usersCount)',
+                    selected: _tabIndex == 2,
+                    onTap: () => setState(() => _tabIndex = 2),
                   ),
                 ),
               ],
@@ -219,16 +283,161 @@ class _AdminConsoleSheetState extends State<_AdminConsoleSheet> {
                             inkPrimary,
                             inkSecondary,
                           )
-                        : _buildUsersList(
-                            snap?.users ?? const [],
-                            softBg,
-                            borderSubtle,
-                            inkPrimary,
-                            inkSecondary,
-                          ),
+                        : _tabIndex == 1
+                            ? _buildRefundsList(
+                                snap?.refundRequests ?? const [],
+                                softBg,
+                                borderSubtle,
+                                inkPrimary,
+                                inkSecondary,
+                              )
+                            : _buildUsersList(
+                                snap?.users ?? const [],
+                                softBg,
+                                borderSubtle,
+                                inkPrimary,
+                                inkSecondary,
+                              ),
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildRefundsList(
+    List<RefundRequestRecord> requests,
+    Color softBg,
+    Color borderSubtle,
+    Color inkPrimary,
+    Color inkSecondary,
+  ) {
+    if (requests.isEmpty) {
+      return Center(
+        child: Text(
+          'No refund requests yet.',
+          style: TextStyle(color: inkSecondary),
+        ),
+      );
+    }
+    return ListView.separated(
+      itemCount: requests.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (context, idx) {
+        final r = requests[idx];
+        final isBusy = _busyRefundOrderId == r.orderId;
+        final isRequested = r.status == 'requested';
+        final isAccepted = r.status == 'accepted';
+        final isDone = r.status == 'refunded';
+        final badgeColor = isDone
+            ? AppColors.unimpCoral
+            : isAccepted
+                ? const Color(0xFFD97706)
+                : AppColors.vaultIndigo;
+
+        return Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: softBg,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: borderSubtle),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      r.email,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        color: inkPrimary,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: badgeColor.withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      r.status.toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        color: badgeColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${r.productTitle} • ₹${r.amountInr} • ${formatShortDate(r.requestedAt)}',
+                style: TextStyle(fontSize: 12, color: inkSecondary),
+              ),
+              if (r.reason.isNotEmpty) ...[
+                const SizedBox(height: 2),
+                Text(
+                  'Reason: ${r.reason}',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: inkPrimary,
+                  ),
+                ),
+              ],
+              if (!isDone) ...[
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    if (isRequested) ...[
+                      Expanded(
+                        child: OutlinedButton(
+                          key: const Key('admin_accept_refund_btn'),
+                          onPressed: isBusy ? null : () => _acceptRefund(r),
+                          child: const Text(
+                            'Accept (Wait 24h)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: FilledButton(
+                        key: const Key('admin_complete_refund_btn'),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.unimpCoral,
+                          foregroundColor: Colors.white,
+                        ),
+                        onPressed: isBusy ? null : () => _completeRefund(r),
+                        child: Text(
+                          isBusy ? 'Updating...' : 'Mark Refunded',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        );
+      },
     );
   }
 

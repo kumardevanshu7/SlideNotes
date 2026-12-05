@@ -191,6 +191,7 @@ async function revokeProEntitlement({
 }
 
 module.exports = {
+  admin,
   getDb,
   resolvePlanMeta,
   grantProEntitlement,

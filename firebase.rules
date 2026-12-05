@@ -216,6 +216,35 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
+    // 7-Day In-App Refund Requests: /refund_requests/{orderId}
+    // Signed-in users can create their own refund request; Admin reviews & updates.
+    // -------------------------------------------------------------------------
+    match /refund_requests/{orderId} {
+      allow read: if isAdmin() || (
+        isSignedIn()
+        && request.auth.token.email != null
+        && resource.data.email == request.auth.token.email.lower()
+      );
+      allow create: if isSignedIn()
+        && request.auth.token.email != null
+        && request.resource.data.email == request.auth.token.email.lower()
+        && request.resource.data.status == 'requested'
+        && request.resource.data.keys().hasOnly([
+          'orderId',
+          'email',
+          'plan',
+          'productTitle',
+          'amountInr',
+          'reason',
+          'status',
+          'adminMessage',
+          'requestedAt'
+        ]);
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
     // Default Fallback: Deny everything else
     // -------------------------------------------------------------------------
     match /{document=**} {

@@ -1,9 +1,13 @@
 const crypto = require('crypto');
 const {
+  admin,
+  getDb,
   grantProEntitlement,
   revokeProEntitlement,
   resolvePlanMeta,
 } = require('./_firebase_admin');
+
+const ADMIN_EMAIL = 'kumardevanshu3001@gmail.com';
 
 const CF_API_VERSION = '2023-08-01';
 const ACTIVE_REFUND_STATES = new Set([
@@ -122,6 +126,63 @@ module.exports = async function handler(req, res) {
   const orderId = String(body.orderId || body.order_id || body.link_id || webhookOrderId || '').trim();
   if (!orderId) {
     return res.status(400).json({ ok: false, error: 'Missing orderId' });
+  }
+
+  // Case B: Authenticated Admin marking a refund completed inside Slide Notes
+  if (body.adminAction === 'mark_refunded') {
+    try {
+      const authHeader = String(req.headers.authorization || '');
+      const idToken = authHeader.startsWith('Bearer ')
+        ? authHeader.slice(7).trim()
+        : '';
+      if (!idToken) {
+        return res.status(401).json({ ok: false, error: 'Missing admin token' });
+      }
+      // Ensure Firebase Admin app is initialized before verifying token
+      getDb();
+      const decoded = await admin.auth().verifyIdToken(idToken);
+      const callerEmail = String(decoded.email || '').trim().toLowerCase();
+      if (callerEmail !== ADMIN_EMAIL) {
+        return res.status(403).json({ ok: false, error: 'Admin access required' });
+      }
+
+      const revoked = await revokeProEntitlement({
+        email: body.email,
+        orderId,
+        refundId: body.refundId || `admin_ref_${Date.now()}`,
+        refundAmount: body.amountInr,
+      });
+
+      const msg =
+        String(body.adminMessage || '').trim() ||
+        'Refund completed! Amount has been sent back to your UPI account and your Pro pass is now closed.';
+      const nowIso = new Date().toISOString();
+      await getDb()
+        .collection('refund_requests')
+        .doc(orderId.replace(/[^a-zA-Z0-9_-]/g, '_'))
+        .set(
+          {
+            orderId,
+            status: 'refunded',
+            adminMessage: msg,
+            refundedAt: nowIso,
+          },
+          { merge: true }
+        );
+
+      return res.status(200).json({
+        ok: true,
+        paid: false,
+        refunded: true,
+        orderStatus: 'REFUNDED',
+        ...revoked,
+      });
+    } catch (err) {
+      return res.status(500).json({
+        ok: false,
+        error: err.message || 'Admin refund completion failed',
+      });
+    }
   }
 
   try {

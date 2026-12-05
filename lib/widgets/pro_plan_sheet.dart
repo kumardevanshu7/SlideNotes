@@ -762,6 +762,7 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                                 context: context,
                                 entitlement: widget.authSync!.proEntitlement!,
                                 userName: _effectiveUser?.displayName,
+                                authSync: widget.authSync,
                               ),
                               icon: const Icon(
                                 Icons.receipt_long_rounded,

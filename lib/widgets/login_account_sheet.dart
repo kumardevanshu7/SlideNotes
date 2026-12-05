@@ -473,7 +473,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                           ),
                         ],
                       ),
-                      if (widget.authSync.proEntitlement != null) ...[
+                      if (widget.authSync.latestEntitlement != null) ...[
                         const SizedBox(height: 12),
                         Container(
                           key: const Key('account_pro_invoice_card'),
@@ -485,15 +485,25 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                             color: softBg,
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(
-                              color: AppColors.impGreen.withOpacity(0.45),
+                              color: (widget.authSync.latestEntitlement!
+                                              .status
+                                              .toLowerCase() ==
+                                          'refunded'
+                                      ? AppColors.unimpCoral
+                                      : AppColors.impGreen)
+                                  .withOpacity(0.45),
                             ),
                           ),
                           child: Row(
                             children: [
-                              const Icon(
+                              Icon(
                                 Icons.receipt_long_rounded,
                                 size: 20,
-                                color: AppColors.impGreen,
+                                color: widget.authSync.latestEntitlement!.status
+                                            .toLowerCase() ==
+                                        'refunded'
+                                    ? AppColors.unimpCoral
+                                    : AppColors.impGreen,
                               ),
                               const SizedBox(width: 10),
                               Expanded(
@@ -501,8 +511,8 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      widget
-                                          .authSync.proEntitlement!.planTitle,
+                                      widget.authSync.latestEntitlement!
+                                          .planTitle,
                                       style: TextStyle(
                                         fontSize: 13,
                                         fontWeight: FontWeight.w700,
@@ -510,11 +520,15 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                                       ),
                                     ),
                                     Text(
-                                      widget.authSync.proEntitlement!
-                                                  .expiresAt !=
-                                              null
-                                          ? 'Expires ${formatShortDate(widget.authSync.proEntitlement!.expiresAt)}'
-                                          : 'Active Pro Membership',
+                                      widget.authSync.latestEntitlement!.status
+                                                  .toLowerCase() ==
+                                              'refunded'
+                                          ? 'Refunded • Pro Revoked'
+                                          : widget.authSync.latestEntitlement!
+                                                      .expiresAt !=
+                                                  null
+                                              ? 'Expires ${formatShortDate(widget.authSync.latestEntitlement!.expiresAt)}'
+                                              : 'Active Pro Membership',
                                       style: TextStyle(
                                         fontSize: 11.5,
                                         color: inkSecondary,
@@ -527,8 +541,10 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                                 key: const Key('account_view_invoice_btn'),
                                 onPressed: () => showProInvoiceSheet(
                                   context: context,
-                                  entitlement: widget.authSync.proEntitlement!,
+                                  entitlement:
+                                      widget.authSync.latestEntitlement!,
                                   userName: user.displayName,
+                                  authSync: widget.authSync,
                                 ),
                                 child: const Text(
                                   'View Invoice',

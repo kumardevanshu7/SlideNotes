@@ -1609,12 +1609,19 @@ void main() {
       );
       expect(find.text('30-Day Pro Pass'), findsOneWidget);
 
-      // Verify View Invoice button & official receipt with expiry date
+      // Verify View Invoice button, official receipt & 7-day Refund Request flow
       await tester.tap(find.byKey(const Key('pro_view_invoice_btn')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('pro_invoice_sheet')), findsOneWidget);
       expect(find.text('₹9'), findsOneWidget);
       expect(find.text('PAID • ACTIVE'), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('request_refund_btn')));
+      await tester.tap(find.byKey(const Key('request_refund_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirm_refund_request_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('invoice_refund_log_card')), findsOneWidget);
+      expect(find.text('REFUND REQUESTED'), findsOneWidget);
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
 
@@ -1775,6 +1782,83 @@ class _FakeAuthSyncBackend implements AuthSyncBackend {
     required bool replaceExisting,
   }) async =>
       0;
+
+  final Map<String, RefundRequestRecord> _refundRequests = {};
+
+  @override
+  Future<ProEntitlement?> fetchLatestEntitlement(AuthUserProfile user) async {
+    return remoteEntitlement;
+  }
+
+  @override
+  Future<RefundRequestRecord?> fetchMyRefundRequest(String orderId) async {
+    return _refundRequests[orderId];
+  }
+
+  @override
+  Future<RefundRequestRecord> submitRefundRequest({
+    required AuthUserProfile user,
+    required ProEntitlement entitlement,
+    required String reason,
+  }) async {
+    final oid = (entitlement.lastOrderId?.isNotEmpty ?? false)
+        ? entitlement.lastOrderId!
+        : 'SN-PRO-${entitlement.email.hashCode.abs()}';
+    final rec = RefundRequestRecord(
+      orderId: oid,
+      email: user.email.toLowerCase(),
+      plan: entitlement.plan,
+      productTitle: entitlement.planTitle,
+      amountInr: entitlement.resolvedAmountInr,
+      reason: reason,
+      status: 'requested',
+      requestedAt: DateTime.now(),
+    );
+    _refundRequests[oid] = rec;
+    return rec;
+  }
+
+  @override
+  Future<void> adminAcceptRefundRequest({
+    required String orderId,
+    required String adminMessage,
+  }) async {
+    final old = _refundRequests[orderId];
+    if (old != null) {
+      _refundRequests[orderId] = RefundRequestRecord(
+        orderId: old.orderId,
+        email: old.email,
+        plan: old.plan,
+        productTitle: old.productTitle,
+        amountInr: old.amountInr,
+        reason: old.reason,
+        status: 'accepted',
+        adminMessage: adminMessage,
+        requestedAt: old.requestedAt,
+        acceptedAt: DateTime.now(),
+      );
+    }
+  }
+
+  @override
+  Future<void> adminCompleteRefundRequest({
+    required RefundRequestRecord req,
+    required String adminMessage,
+  }) async {
+    _refundRequests[req.orderId] = RefundRequestRecord(
+      orderId: req.orderId,
+      email: req.email,
+      plan: req.plan,
+      productTitle: req.productTitle,
+      amountInr: req.amountInr,
+      reason: req.reason,
+      status: 'refunded',
+      adminMessage: adminMessage,
+      requestedAt: req.requestedAt,
+      acceptedAt: req.acceptedAt,
+      refundedAt: DateTime.now(),
+    );
+  }
 
   @override
   Future<AdminDashboardSnapshot> fetchAdminDashboard() async {

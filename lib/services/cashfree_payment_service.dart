@@ -210,4 +210,40 @@ class CashfreePaymentService {
     final res = await verifyOrderAndSync(orderId: id, authSync: authSync);
     return res.paid;
   }
+
+  static Future<bool> adminCompleteRefund({
+    required String orderId,
+    required String email,
+    required int amountInr,
+    required String idToken,
+    String? adminMessage,
+  }) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final uri =
+          Uri.parse('${VercelCashfreeBackend.baseApiUrl}/cashfree-verify');
+      final req = await client.postUrl(uri);
+      req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      req.add(
+        utf8.encode(
+          jsonEncode({
+            'adminAction': 'mark_refunded',
+            'orderId': orderId,
+            'email': email,
+            'amountInr': amountInr,
+            if (adminMessage != null && adminMessage.trim().isNotEmpty)
+              'adminMessage': adminMessage.trim(),
+          }),
+        ),
+      );
+      final res = await req.close().timeout(const Duration(seconds: 20));
+      final raw = await utf8.decodeStream(res);
+      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      return res.statusCode < 400 && decoded['refunded'] == true;
+    } finally {
+      client.close(force: true);
+    }
+  }
 }

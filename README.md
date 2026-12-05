@@ -9,11 +9,11 @@
 **Tactile sticky notes that move with you.**  
 *Swipe to sort what matters, level up your best ideas, and keep private secrets locked away.*
 
-[![Latest Version](https://img.shields.io/badge/Latest_Version-v1.2.9-22C55E?style=for-the-badge&logo=android&logoColor=white)](public/apk/SlideNotes.apk)
+[![Latest Version](https://img.shields.io/badge/Latest_Version-v1.3.0-22C55E?style=for-the-badge&logo=android&logoColor=white)](public/apk/SlideNotes.apk)
 [![Theme](https://img.shields.io/badge/Theme-Light_%26_Obsidian_Dark-14151C?style=for-the-badge)](#)
 [![Updates](https://img.shields.io/badge/Updates-Automatic_In--App-10B981?style=for-the-badge)](#)
 
-[Download Latest APK (v1.2.9)](public/apk/SlideNotes.apk) &nbsp;•&nbsp; [See All Releases](#release-history--whats-new)
+[Download Latest APK (v1.3.0)](public/apk/SlideNotes.apk) &nbsp;•&nbsp; [See All Releases](#release-history--whats-new)
 
 </div>
 
@@ -55,12 +55,17 @@ Most note apps become messy graveyards of forgotten thoughts. **Slide Notes** fe
 
 Every version added something new — written simply so you can see how Slide Notes grew step by step.
 
-### `v1.2.9` — Automatic Pro Revoke on Refunds & Live Refund Sync *(Latest)*
-- **Instant Refund Revocation:** When any Cashfree payment is refunded (including initiated/pending refunds), Pro status is automatically removed so refunded accounts return to Starter right away.
-- **Auto-Sync Everywhere:** Checks refund status automatically when the user opens or resumes Slide Notes, as well as when Admin opens **Admin Console**.
+### `v1.3.0` — 7-Day In-App Refund Request, Invoice Status Log & Admin Refunds Tab *(Latest)*
+- **Simple 7-Day Refund Request:** Paid users can tap **Request Refund** inside their Pro Invoice within 7 days of purchase and track live status updates (**Requested → Accepted (Wait 24h) → Refunded & Pro Revoked**).
+- **Invoice History Stays Visible:** Even after a refund/revocation, the user's receipt remains visible in Account with the clear **REFUNDED • REVOKED** badge and Status Log.
+- **Admin Refunds Tab (`kumardevanshu3001@gmail.com` only):** Review refund requests in **Admin Console → Refunds**, send the 24-hour acceptance notice in 1 tap, and mark refunds completed after processing on Cashfree.
 
 <details>
-<summary><b>See Older Releases (v1.2.8 → v1.0.0)</b></summary>
+<summary><b>See Older Releases (v1.2.9 → v1.0.0)</b></summary>
+
+#### `v1.2.9` — Automatic Pro Revoke on Refunds & Live Refund Sync
+- **Instant Refund Revocation:** When any Cashfree payment is refunded (including initiated/pending refunds), Pro status is automatically removed so refunded accounts return to Starter right away.
+- **Auto-Sync Everywhere:** Checks refund status automatically when the user opens or resumes Slide Notes, as well as when Admin opens **Admin Console**.
 
 #### `v1.2.8` — Pro Invoice & Expiry Receipt + Admin Users & Payments Console
 - **Pro Pass Receipt & Expiry:** Paid Pro users can now see their exact expiry date, remaining days, amount paid, and copyable **Receipt / Order ID** inside **Account** and **Go Unlimited → View Invoice**.
@@ -124,7 +129,7 @@ Every version added something new — written simply so you can see how Slide No
 
 ### Install Once, Stay Updated Forever
 
-Grab **[SlideNotes.apk](public/apk/SlideNotes.apk)** (`v1.2.9`) to get started — every future upgrade arrives directly inside the app.
+Grab **[SlideNotes.apk](public/apk/SlideNotes.apk)** (`v1.3.0`) to get started — every future upgrade arrives directly inside the app.
 
 Made with care by **[Kumar Devanshu](https://github.com/kumardevanshu7)**
 

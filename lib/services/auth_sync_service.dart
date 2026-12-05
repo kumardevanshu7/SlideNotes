@@ -226,13 +226,66 @@ class AdminPaymentRecord {
   });
 }
 
+class RefundRequestRecord {
+  final String orderId;
+  final String email;
+  final String plan;
+  final String productTitle;
+  final int amountInr;
+  final String reason;
+  final String status; // 'requested' | 'accepted' | 'refunded'
+  final String adminMessage;
+  final DateTime? requestedAt;
+  final DateTime? acceptedAt;
+  final DateTime? refundedAt;
+
+  const RefundRequestRecord({
+    required this.orderId,
+    required this.email,
+    required this.plan,
+    required this.productTitle,
+    required this.amountInr,
+    this.reason = '',
+    this.status = 'requested',
+    this.adminMessage = '',
+    this.requestedAt,
+    this.acceptedAt,
+    this.refundedAt,
+  });
+
+  factory RefundRequestRecord.fromMap(Map<String, dynamic> raw, {String? id}) {
+    DateTime? parseDt(dynamic v) {
+      if (v == null) return null;
+      if (v is Timestamp) return v.toDate();
+      if (v is DateTime) return v;
+      return DateTime.tryParse(v.toString());
+    }
+
+    return RefundRequestRecord(
+      orderId: raw['orderId']?.toString() ?? id ?? '',
+      email: raw['email']?.toString().trim().toLowerCase() ?? '',
+      plan: raw['plan']?.toString() ?? 'monthly_30d',
+      productTitle: raw['productTitle']?.toString() ?? 'Pro Pass',
+      amountInr: (raw['amountInr'] as num?)?.toInt() ?? 9,
+      reason: raw['reason']?.toString() ?? '',
+      status: raw['status']?.toString() ?? 'requested',
+      adminMessage: raw['adminMessage']?.toString() ?? '',
+      requestedAt: parseDt(raw['requestedAt']),
+      acceptedAt: parseDt(raw['acceptedAt']),
+      refundedAt: parseDt(raw['refundedAt']),
+    );
+  }
+}
+
 class AdminDashboardSnapshot {
   final List<AdminUserRecord> users;
   final List<AdminPaymentRecord> payments;
+  final List<RefundRequestRecord> refundRequests;
 
   const AdminDashboardSnapshot({
     required this.users,
     required this.payments,
+    this.refundRequests = const [],
   });
 
   int get totalRevenueInr => payments
@@ -249,6 +302,21 @@ abstract class AuthSyncBackend {
   Future<AuthUserProfile> saveProfileDetails(AuthUserProfile profile);
   Future<AuthUserProfile?> fetchProfileDetails(AuthUserProfile baseUser);
   Future<ProEntitlement?> fetchProEntitlement(AuthUserProfile user);
+  Future<ProEntitlement?> fetchLatestEntitlement(AuthUserProfile user);
+  Future<RefundRequestRecord?> fetchMyRefundRequest(String orderId);
+  Future<RefundRequestRecord> submitRefundRequest({
+    required AuthUserProfile user,
+    required ProEntitlement entitlement,
+    required String reason,
+  });
+  Future<void> adminAcceptRefundRequest({
+    required String orderId,
+    required String adminMessage,
+  });
+  Future<void> adminCompleteRefundRequest({
+    required RefundRequestRecord req,
+    required String adminMessage,
+  });
   Future<int> syncNotesAndCollections({
     required AuthUserProfile user,
     required NotesStore store,
@@ -457,6 +525,119 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
     } catch (_) {
       // Offline/transient network failure -> keep valid unexpired cached Pro
       return cached;
+    }
+  }
+
+  @override
+  Future<ProEntitlement?> fetchLatestEntitlement(AuthUserProfile user) async {
+    final emailLower = user.email.trim().toLowerCase();
+    if (emailLower.isEmpty) return null;
+    try {
+      await _ensureInitialized();
+      final snap = await FirebaseFirestore.instance
+          .collection('pro_entitlements')
+          .doc(emailLower)
+          .get();
+      if (snap.exists && snap.data() != null) {
+        return ProEntitlement.fromMap(snap.data()!, email: emailLower);
+      }
+    } catch (_) {}
+    return _hydrateLocalPro(emailLower);
+  }
+
+  @override
+  Future<RefundRequestRecord?> fetchMyRefundRequest(String orderId) async {
+    if (orderId.trim().isEmpty) return null;
+    try {
+      await _ensureInitialized();
+      final cleanId = orderId.trim().replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+      final snap = await FirebaseFirestore.instance
+          .collection('refund_requests')
+          .doc(cleanId)
+          .get();
+      if (snap.exists && snap.data() != null) {
+        return RefundRequestRecord.fromMap(snap.data()!, id: snap.id);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  @override
+  Future<RefundRequestRecord> submitRefundRequest({
+    required AuthUserProfile user,
+    required ProEntitlement entitlement,
+    required String reason,
+  }) async {
+    await _ensureInitialized();
+    final orderId = (entitlement.lastOrderId?.isNotEmpty ?? false)
+        ? entitlement.lastOrderId!
+        : 'SN-PRO-${entitlement.email.hashCode.abs()}';
+    final cleanId = orderId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final now = DateTime.now();
+    final payload = {
+      'orderId': orderId,
+      'email': user.email.trim().toLowerCase(),
+      'plan': entitlement.plan,
+      'productTitle': entitlement.planTitle,
+      'amountInr': entitlement.resolvedAmountInr,
+      'reason': reason.trim().isEmpty ? 'Requested within 7 days' : reason.trim(),
+      'status': 'requested',
+      'adminMessage': '',
+      'requestedAt': now.toIso8601String(),
+    };
+    await FirebaseFirestore.instance
+        .collection('refund_requests')
+        .doc(cleanId)
+        .set(payload);
+    return RefundRequestRecord.fromMap(payload, id: cleanId);
+  }
+
+  @override
+  Future<void> adminAcceptRefundRequest({
+    required String orderId,
+    required String adminMessage,
+  }) async {
+    await _ensureInitialized();
+    final cleanId = orderId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final nowIso = DateTime.now().toIso8601String();
+    await FirebaseFirestore.instance
+        .collection('refund_requests')
+        .doc(cleanId)
+        .set(
+      {
+        'orderId': orderId,
+        'status': 'accepted',
+        'adminMessage': adminMessage.trim().isEmpty
+            ? 'Request accepted. Please wait up to 24 hours while we process your refund.'
+            : adminMessage.trim(),
+        'acceptedAt': nowIso,
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  @override
+  Future<void> adminCompleteRefundRequest({
+    required RefundRequestRecord req,
+    required String adminMessage,
+  }) async {
+    await _ensureInitialized();
+    final fbUser = FirebaseAuth.instance.currentUser;
+    final token = await fbUser?.getIdToken();
+    if (token == null || token.isEmpty) {
+      throw const AuthFriendlyException('Admin sign-in session expired.');
+    }
+    final ok = await CashfreePaymentService.adminCompleteRefund(
+      orderId: req.orderId,
+      email: req.email,
+      amountInr: req.amountInr,
+      idToken: token,
+      adminMessage: adminMessage,
+    );
+    if (!ok) {
+      throw const AuthFriendlyException(
+        'Could not complete refund revocation right now.',
+      );
     }
   }
 
@@ -811,7 +992,21 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
       return dbDate.compareTo(da);
     });
 
-    return AdminDashboardSnapshot(users: users, payments: updatedPayments);
+    final refundSnap = await db.collection('refund_requests').get();
+    final refundRequests = refundSnap.docs
+        .map((d) => RefundRequestRecord.fromMap(d.data(), id: d.id))
+        .toList()
+      ..sort((a, b) {
+        final da = a.requestedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        final dbDate = b.requestedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+        return dbDate.compareTo(da);
+      });
+
+    return AdminDashboardSnapshot(
+      users: users,
+      payments: updatedPayments,
+      refundRequests: refundRequests,
+    );
   }
 }
 
@@ -827,6 +1022,7 @@ class AuthSyncService extends ChangeNotifier {
   bool _isSyncing = false;
   AuthUserProfile? _user;
   ProEntitlement? _proEntitlement;
+  ProEntitlement? _latestEntitlement;
   DateTime? _lastSyncAt;
   String? _lastError;
 
@@ -846,6 +1042,7 @@ class AuthSyncService extends ChangeNotifier {
   bool get needsOnboarding => _user != null && !_user!.isProfileComplete;
   AuthUserProfile? get user => _user;
   ProEntitlement? get proEntitlement => _proEntitlement;
+  ProEntitlement? get latestEntitlement => _latestEntitlement ?? _proEntitlement;
   bool get hasPaidPlan => _proEntitlement?.isActive ?? false;
   DateTime? get lastSyncAt => _lastSyncAt;
   String? get lastError => _lastError;
@@ -859,17 +1056,22 @@ class AuthSyncService extends ChangeNotifier {
       if (base != null) {
         _user = (await _backend.fetchProfileDetails(base)) ?? base;
         _proEntitlement = await _backend.fetchProEntitlement(_user!);
+        _latestEntitlement =
+            await _backend.fetchLatestEntitlement(_user!) ?? _proEntitlement;
       }
       _authSub = _backend.authStateChanges.listen((u) async {
         if (u == null) {
           _user = null;
           _proEntitlement = null;
+          _latestEntitlement = null;
           notifyListeners();
           return;
         }
         final becameSignedIn = _user?.uid != u.uid;
         _user = (await _backend.fetchProfileDetails(u)) ?? u;
         _proEntitlement = await _backend.fetchProEntitlement(_user!);
+        _latestEntitlement =
+            await _backend.fetchLatestEntitlement(_user!) ?? _proEntitlement;
         notifyListeners();
         if (becameSignedIn) {
           unawaited(syncNow(silent: true));
@@ -886,15 +1088,19 @@ class AuthSyncService extends ChangeNotifier {
     final current = _user;
     if (current == null) {
       _proEntitlement = null;
+      _latestEntitlement = null;
       notifyListeners();
       return false;
     }
     try {
       final ent = await _backend.fetchProEntitlement(current);
+      final latest = await _backend.fetchLatestEntitlement(current) ?? ent;
       final changed = ent?.isActive != _proEntitlement?.isActive ||
           ent?.plan != _proEntitlement?.plan ||
-          ent?.expiresAt != _proEntitlement?.expiresAt;
+          ent?.expiresAt != _proEntitlement?.expiresAt ||
+          latest?.status != _latestEntitlement?.status;
       _proEntitlement = ent;
+      _latestEntitlement = latest;
       if (changed || !silent) {
         notifyListeners();
       }
@@ -917,6 +1123,8 @@ class AuthSyncService extends ChangeNotifier {
       _user = await _backend.signInWithGoogle();
       if (_user != null) {
         _proEntitlement = await _backend.fetchProEntitlement(_user!);
+        _latestEntitlement =
+            await _backend.fetchLatestEntitlement(_user!) ?? _proEntitlement;
       }
       await syncNow(silent: true);
     });
@@ -1010,6 +1218,43 @@ class AuthSyncService extends ChangeNotifier {
 
   Future<AdminDashboardSnapshot> fetchAdminDashboard() async {
     return _backend.fetchAdminDashboard();
+  }
+
+  Future<RefundRequestRecord?> fetchMyRefundRequest(String orderId) async {
+    return _backend.fetchMyRefundRequest(orderId);
+  }
+
+  Future<RefundRequestRecord?> submitRefundRequest({
+    required ProEntitlement entitlement,
+    required String reason,
+  }) async {
+    final current = _user;
+    if (current == null) return null;
+    return _backend.submitRefundRequest(
+      user: current,
+      entitlement: entitlement,
+      reason: reason,
+    );
+  }
+
+  Future<void> adminAcceptRefundRequest({
+    required String orderId,
+    required String adminMessage,
+  }) async {
+    await _backend.adminAcceptRefundRequest(
+      orderId: orderId,
+      adminMessage: adminMessage,
+    );
+  }
+
+  Future<void> adminCompleteRefundRequest({
+    required RefundRequestRecord req,
+    required String adminMessage,
+  }) async {
+    await _backend.adminCompleteRefundRequest(
+      req: req,
+      adminMessage: adminMessage,
+    );
   }
 
   void clearError({bool notify = true}) {
