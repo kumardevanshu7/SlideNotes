@@ -1488,6 +1488,113 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets(
+        'Non-admin Google buyer pays ₹9 via SuperProfile checkout and unlocks Pro via entitlement refresh',
+        (WidgetTester tester) async {
+      _usePhoneViewport(tester);
+      final store = await _createInMemoryStore();
+      final backend = _FakeAuthSyncBackend(
+        initialUser: const AuthUserProfile(
+          uid: 'buyer_uid_1',
+          email: 'buyer@gmail.com',
+          displayName: 'Paid Buyer',
+          username: 'paidbuyer',
+          gender: 'Male',
+          profession: 'Student',
+        ),
+      );
+      final authSync = AuthSyncService(store: store, backend: backend);
+      final otaBridge = _FakeOtaPlatformBridge()
+        ..nextCheckResult = const OtaVersionInfo(
+          currentVersionCode: 1,
+          currentVersionName: '1.0.0',
+          versionCode: 1,
+          versionName: '1.0.0',
+          apkUrl: '',
+          notes: '',
+          updatedAt: '',
+          mirrorSource: 'GitHub',
+          hasUpdate: false,
+          releases: [],
+        );
+      final otaController = OtaUpdateController(bridge: otaBridge);
+      addTearDown(() async {
+        authSync.dispose();
+        await backend.dispose();
+        otaController.dispose();
+        await otaBridge.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          home: HomeScreen(
+            store: store,
+            otaController: otaController,
+            authSync: authSync,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Initially regular user has no Pro
+      expect(
+        tester
+            .widget<SlideNotesLogoMark>(find.byKey(const Key('header_logo_mark')))
+            .isPro,
+        isFalse,
+      );
+
+      // Open Go Unlimited -> Pricing Modal -> ₹9 checkout
+      await tester.tap(find.byKey(const Key('header_pro_plan_btn')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+          find.byKey(const Key('pro_plan_upgrade_card')));
+      await tester.tap(find.byKey(const Key('pro_plan_upgrade_card')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('pricing_monthly_card')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('pro_checkout_continue_btn')));
+      await tester.pumpAndSettle();
+
+      // Awaiting payment card displays buyer's Google email & Activate button
+      expect(find.byKey(const Key('pro_awaiting_payment_card')), findsOneWidget);
+      expect(find.text('buyer@gmail.com'), findsOneWidget);
+
+      // Simulate SuperProfile webhook crediting Firestore pro_entitlements
+      backend.remoteEntitlement = ProEntitlement(
+        email: 'buyer@gmail.com',
+        plan: 'monthly_30d',
+        status: 'active',
+        expiresAt: DateTime.now().add(const Duration(days: 30)),
+      );
+
+      await tester.tap(find.byKey(const Key('pro_refresh_status_btn')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('pro_plan_paid_subscribed_card')),
+        findsOneWidget,
+      );
+      expect(find.text('30-Day Pro Pass'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('pro_plan_close_btn')));
+      await tester.pumpAndSettle();
+
+      // Home header now shows Pro Crowned logo & Rainbow Crown badge!
+      expect(
+        tester
+            .widget<SlideNotesLogoMark>(find.byKey(const Key('header_logo_mark')))
+            .isPro,
+        isTrue,
+      );
+      expect(find.byKey(const Key('pro_rainbow_ring')), findsOneWidget);
+    });
   });
 }
 
@@ -1500,6 +1607,7 @@ class _FakeAuthSyncBackend implements AuthSyncBackend {
   final Map<String, AuthUserProfile> _savedProfiles = {};
   List<StickyNote> remoteNotes = [];
   List<NoteCollection> remoteCollections = [];
+  ProEntitlement? remoteEntitlement;
 
   _FakeAuthSyncBackend({
     AuthUserProfile? initialUser,
@@ -1548,6 +1656,11 @@ class _FakeAuthSyncBackend implements AuthSyncBackend {
   @override
   Future<AuthUserProfile?> fetchProfileDetails(AuthUserProfile baseUser) async {
     return _savedProfiles[baseUser.uid] ?? baseUser;
+  }
+
+  @override
+  Future<ProEntitlement?> fetchProEntitlement(AuthUserProfile user) async {
+    return remoteEntitlement;
   }
 
   @override

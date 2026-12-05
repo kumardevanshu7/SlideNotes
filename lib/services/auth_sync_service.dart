@@ -83,6 +83,68 @@ class AuthUserProfile {
   }
 }
 
+class ProEntitlement {
+  final String email;
+  final String plan;
+  final String status;
+  final DateTime? expiresAt;
+  final String source;
+
+  const ProEntitlement({
+    required this.email,
+    required this.plan,
+    required this.status,
+    this.expiresAt,
+    this.source = 'superprofile',
+  });
+
+  bool get isActive {
+    if (status.toLowerCase() != 'active') return false;
+    if (expiresAt == null) return true;
+    return expiresAt!.isAfter(DateTime.now());
+  }
+
+  String get planTitle {
+    switch (plan) {
+      case 'annual':
+        return 'Annual Pro (1 Year)';
+      case 'quarterly':
+        return 'Quarterly Pro (3 Months)';
+      default:
+        return '30-Day Pro Pass';
+    }
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'email': email,
+      'plan': plan,
+      'status': status,
+      'expiresAt': expiresAt?.toIso8601String(),
+      'source': source,
+    };
+  }
+
+  factory ProEntitlement.fromMap(Map<String, dynamic> raw, {String? email}) {
+    DateTime? parseExpiry(dynamic val) {
+      if (val == null) return null;
+      if (val is Timestamp) return val.toDate();
+      if (val is DateTime) return val;
+      return DateTime.tryParse(val.toString());
+    }
+
+    return ProEntitlement(
+      email: (raw['email']?.toString().trim().isNotEmpty ?? false)
+          ? raw['email'].toString().trim().toLowerCase()
+          : (email ?? '').toLowerCase(),
+      plan: raw['plan']?.toString().trim() ?? 'monthly_30d',
+      status: raw['status']?.toString().trim() ?? 'inactive',
+      expiresAt: parseExpiry(raw['expiresAt']),
+      source: raw['source']?.toString().trim() ?? 'superprofile',
+    );
+  }
+}
+
 abstract class AuthSyncBackend {
   Future<bool> initialize();
   Stream<AuthUserProfile?> get authStateChanges;
@@ -91,6 +153,7 @@ abstract class AuthSyncBackend {
   Future<void> signOut();
   Future<AuthUserProfile> saveProfileDetails(AuthUserProfile profile);
   Future<AuthUserProfile?> fetchProfileDetails(AuthUserProfile baseUser);
+  Future<ProEntitlement?> fetchProEntitlement(AuthUserProfile user);
   Future<int> syncNotesAndCollections({
     required AuthUserProfile user,
     required NotesStore store,
@@ -118,6 +181,7 @@ class AuthFriendlyException implements Exception {
 
 class FirebaseAuthSyncBackend implements AuthSyncBackend {
   static const String _profileCachePrefix = 'slide_notes_user_profile_';
+  static const String _proCachePrefix = 'slide_notes_pro_entitlement_';
   bool _initialized = false;
 
   @override
@@ -232,6 +296,62 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
       }
     } catch (_) {}
     return local;
+  }
+
+  Future<ProEntitlement?> _hydrateLocalPro(String emailLower) async {
+    if (emailLower.isEmpty) return null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('$_proCachePrefix$emailLower');
+      if (raw == null || raw.isEmpty) return null;
+      final m = jsonDecode(raw) as Map<String, dynamic>;
+      final ent = ProEntitlement.fromMap(m, email: emailLower);
+      return ent.isActive ? ent : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _persistLocalPro(
+      String emailLower, ProEntitlement? entitlement) async {
+    if (emailLower.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final key = '$_proCachePrefix$emailLower';
+      if (entitlement == null || !entitlement.isActive) {
+        await prefs.remove(key);
+      } else {
+        await prefs.setString(key, jsonEncode(entitlement.toJson()));
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Future<ProEntitlement?> fetchProEntitlement(AuthUserProfile user) async {
+    final emailLower = user.email.trim().toLowerCase();
+    if (emailLower.isEmpty) return null;
+    final cached = await _hydrateLocalPro(emailLower);
+    try {
+      await _ensureInitialized();
+      final snap = await FirebaseFirestore.instance
+          .collection('pro_entitlements')
+          .doc(emailLower)
+          .get();
+      if (snap.exists && snap.data() != null) {
+        final ent = ProEntitlement.fromMap(snap.data()!, email: emailLower);
+        if (ent.isActive) {
+          await _persistLocalPro(emailLower, ent);
+          return ent;
+        }
+        await _persistLocalPro(emailLower, null);
+        return null;
+      }
+      await _persistLocalPro(emailLower, null);
+      return null;
+    } catch (_) {
+      // Offline/transient network failure -> keep valid unexpired cached Pro
+      return cached;
+    }
   }
 
   @override
@@ -482,6 +602,7 @@ class AuthSyncService extends ChangeNotifier {
   bool _isBusy = false;
   bool _isSyncing = false;
   AuthUserProfile? _user;
+  ProEntitlement? _proEntitlement;
   DateTime? _lastSyncAt;
   String? _lastError;
 
@@ -500,6 +621,8 @@ class AuthSyncService extends ChangeNotifier {
   bool get isSignedIn => _user != null;
   bool get needsOnboarding => _user != null && !_user!.isProfileComplete;
   AuthUserProfile? get user => _user;
+  ProEntitlement? get proEntitlement => _proEntitlement;
+  bool get hasPaidPlan => _proEntitlement?.isActive ?? false;
   DateTime? get lastSyncAt => _lastSyncAt;
   String? get lastError => _lastError;
 
@@ -511,15 +634,18 @@ class AuthSyncService extends ChangeNotifier {
       final base = _backend.currentUser;
       if (base != null) {
         _user = (await _backend.fetchProfileDetails(base)) ?? base;
+        _proEntitlement = await _backend.fetchProEntitlement(_user!);
       }
       _authSub = _backend.authStateChanges.listen((u) async {
         if (u == null) {
           _user = null;
+          _proEntitlement = null;
           notifyListeners();
           return;
         }
         final becameSignedIn = _user?.uid != u.uid;
         _user = (await _backend.fetchProfileDetails(u)) ?? u;
+        _proEntitlement = await _backend.fetchProEntitlement(_user!);
         notifyListeners();
         if (becameSignedIn) {
           unawaited(syncNow(silent: true));
@@ -530,6 +656,28 @@ class AuthSyncService extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  Future<bool> refreshProEntitlement({bool silent = false}) async {
+    final current = _user;
+    if (current == null) {
+      _proEntitlement = null;
+      notifyListeners();
+      return false;
+    }
+    try {
+      final ent = await _backend.fetchProEntitlement(current);
+      final changed = ent?.isActive != _proEntitlement?.isActive ||
+          ent?.plan != _proEntitlement?.plan ||
+          ent?.expiresAt != _proEntitlement?.expiresAt;
+      _proEntitlement = ent;
+      if (changed || !silent) {
+        notifyListeners();
+      }
+      return _proEntitlement?.isActive ?? false;
+    } catch (_) {
+      return _proEntitlement?.isActive ?? false;
+    }
   }
 
   void _handleLocalPublicChange() {
@@ -543,6 +691,9 @@ class AuthSyncService extends ChangeNotifier {
   Future<bool> signInWithGoogle() async {
     return _runAuthAction(() async {
       _user = await _backend.signInWithGoogle();
+      if (_user != null) {
+        _proEntitlement = await _backend.fetchProEntitlement(_user!);
+      }
       await syncNow(silent: true);
     });
   }
@@ -570,6 +721,7 @@ class AuthSyncService extends ChangeNotifier {
     _syncDebounce?.cancel();
     await _backend.signOut();
     _user = null;
+    _proEntitlement = null;
     _lastError = null;
     notifyListeners();
   }

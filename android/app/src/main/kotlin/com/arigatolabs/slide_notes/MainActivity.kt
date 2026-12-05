@@ -225,9 +225,33 @@ class MainActivity : FlutterActivity() {
                             PackageManager.COMPONENT_ENABLED_STATE_ENABLED
                         result.success(enabled)
                     }
+                    "openExternalUrl" -> {
+                        val rawUrl = call.argument<String>("url")?.trim().orEmpty()
+                        result.success(openExternalUrl(rawUrl))
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    private fun openExternalUrl(rawUrl: String): Boolean {
+        if (rawUrl.isEmpty()) return false
+        val uri = try {
+            Uri.parse(rawUrl)
+        } catch (_: Exception) {
+            return false
+        }
+        val scheme = uri.scheme?.lowercase() ?: return false
+        if (scheme != "https" && scheme != "http") return false
+        return try {
+            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun applyLauncherIconPro(isPro: Boolean): Boolean {

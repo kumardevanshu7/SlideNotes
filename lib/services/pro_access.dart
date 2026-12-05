@@ -57,19 +57,19 @@ class ProAccess {
 
   static const String adminEmail = 'kumardevanshu3001@gmail.com';
 
-  /// Unlocks all Pro features automatically when signed in as Admin, unless
-  /// Admin explicitly switched into Free/Unpro preview mode.
+  /// Unlocks all Pro features automatically when signed in as Admin (unless
+  /// Admin toggled into Unpro preview mode) OR when the user holds an active
+  /// paid Pro entitlement.
   static bool hasPro(
     AuthUserProfile? user, {
     bool hasPaidPlan = false,
     bool adminForceFree = false,
   }) {
-    if (hasPaidPlan) return true;
     if (user == null) return false;
     if (user.email.trim().toLowerCase() == adminEmail) {
       return !adminForceFree;
     }
-    return false;
+    return hasPaidPlan;
   }
 
   static bool isAdmin(AuthUserProfile? user) {

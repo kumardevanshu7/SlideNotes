@@ -1,0 +1,9 @@
+{
+  "name": "slidenotes-webhook",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Serverless webhook for Slide Notes SuperProfile Pro entitlements",
+  "dependencies": {
+    "firebase-admin": "^12.5.0"
+  }
+}

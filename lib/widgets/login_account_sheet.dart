@@ -72,6 +72,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
   Future<void> _uploadCloudBackup() async {
     if (!ProAccess.hasPro(
       widget.authSync.user,
+      hasPaidPlan: widget.authSync.hasPaidPlan,
       adminForceFree: widget.store.adminForceFree,
     )) {
       await showProFeatureDialog(
@@ -83,9 +84,11 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
           user: widget.authSync.user,
           hasPro: ProAccess.hasPro(
             widget.authSync.user,
+            hasPaidPlan: widget.authSync.hasPaidPlan,
             adminForceFree: widget.store.adminForceFree,
           ),
           store: widget.store,
+          authSync: widget.authSync,
         ),
       );
       return;
@@ -106,6 +109,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
   Future<void> _restoreCloudBackup() async {
     if (!ProAccess.hasPro(
       widget.authSync.user,
+      hasPaidPlan: widget.authSync.hasPaidPlan,
       adminForceFree: widget.store.adminForceFree,
     )) {
       await showProFeatureDialog(
@@ -117,9 +121,11 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
           user: widget.authSync.user,
           hasPro: ProAccess.hasPro(
             widget.authSync.user,
+            hasPaidPlan: widget.authSync.hasPaidPlan,
             adminForceFree: widget.store.adminForceFree,
           ),
           store: widget.store,
+          authSync: widget.authSync,
         ),
       );
       return;
@@ -155,6 +161,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
         final isAdmin = ProAccess.isAdmin(user);
         final hasPro = ProAccess.hasPro(
           user,
+          hasPaidPlan: widget.authSync.hasPaidPlan,
           adminForceFree: widget.store.adminForceFree,
         );
 
@@ -334,6 +341,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                             user: user,
                             hasPro: hasPro,
                             store: widget.store,
+                            authSync: widget.authSync,
                           );
                         },
                         icon: const SlideNotesLogoMark(size: 20, isPro: true),
@@ -444,6 +452,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                                 user: user,
                                 hasPro: hasPro,
                                 store: widget.store,
+                                authSync: widget.authSync,
                               );
                             },
                             icon: SlideNotesLogoMark(

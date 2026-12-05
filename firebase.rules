@@ -183,6 +183,18 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
+    // Paid Pro Entitlements: /pro_entitlements/{emailLowercase}
+    // Written ONLY by our Vercel Webhook (Firebase Admin SDK).
+    // Signed-in users can ONLY read their own verified Gmail entitlement.
+    // -------------------------------------------------------------------------
+    match /pro_entitlements/{emailKey} {
+      allow read: if isSignedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email.lower() == emailKey;
+      allow write: if false;
+    }
+
+    // -------------------------------------------------------------------------
     // Default Fallback: Deny everything else
     // -------------------------------------------------------------------------
     match /{document=**} {

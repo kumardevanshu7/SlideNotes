@@ -85,6 +85,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   bool get _hasPro => ProAccess.hasPro(
         _authSync.user,
+        hasPaidPlan: _authSync.hasPaidPlan,
         adminForceFree: widget.store.adminForceFree,
       );
 
@@ -181,6 +182,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       user: _authSync.user,
       hasPro: _hasPro,
       store: widget.store,
+      authSync: _authSync,
       onOpenLogin: _openAccountSheet,
     );
   }
@@ -283,6 +285,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _lastActiveTick = DateTime.now();
       _syncLockScreenPreview();
+      unawaited(_authSync.refreshProEntitlement(silent: true));
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {

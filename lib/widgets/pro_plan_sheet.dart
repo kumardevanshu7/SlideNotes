@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/auth_sync_service.dart';
+import '../services/billing_config.dart';
+import '../services/external_link_service.dart';
 import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
@@ -13,6 +16,7 @@ Future<void> showProPlanSheet({
   AuthUserProfile? user,
   bool hasPro = false,
   NotesStore? store,
+  AuthSyncService? authSync,
   VoidCallback? onOpenLogin,
 }) {
   return showModalBottomSheet<void>(
@@ -24,6 +28,7 @@ Future<void> showProPlanSheet({
       user: user,
       hasPro: hasPro,
       store: store,
+      authSync: authSync,
       onOpenLogin: onOpenLogin,
     ),
   );
@@ -39,12 +44,14 @@ class _ProPlanSheet extends StatefulWidget {
   final AuthUserProfile? user;
   final bool hasPro;
   final NotesStore? store;
+  final AuthSyncService? authSync;
   final VoidCallback? onOpenLogin;
 
   const _ProPlanSheet({
     this.user,
     required this.hasPro,
     this.store,
+    this.authSync,
     this.onOpenLogin,
   });
 
@@ -56,13 +63,17 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
   bool _showConvertedProLogo = false;
   Timer? _morphTimer;
 
-  bool get _isAdmin => ProAccess.isAdmin(widget.user);
+  AuthUserProfile? get _effectiveUser => widget.authSync?.user ?? widget.user;
+
+  bool get _isAdmin => ProAccess.isAdmin(_effectiveUser);
 
   bool get _hasActivePro {
-    if (widget.store != null && widget.user != null) {
+    final u = _effectiveUser;
+    if (widget.store != null || widget.authSync != null) {
       return ProAccess.hasPro(
-        widget.user,
-        adminForceFree: widget.store!.adminForceFree,
+        u,
+        hasPaidPlan: widget.authSync?.hasPaidPlan ?? false,
+        adminForceFree: widget.store?.adminForceFree ?? false,
       );
     }
     return widget.hasPro || _isAdmin;
@@ -104,7 +115,8 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
       builder: (modalCtx) => _ProPricingBottomModal(
         isAdmin: _isAdmin,
         hasActivePro: _hasActivePro,
-        user: widget.user,
+        user: _effectiveUser,
+        authSync: widget.authSync,
         onOpenLogin: widget.onOpenLogin == null
             ? null
             : () {
@@ -118,12 +130,15 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final list = widget.store;
-    if (list == null) {
+    final listenables = <Listenable>[
+      if (widget.store != null) widget.store!,
+      if (widget.authSync != null) widget.authSync!,
+    ];
+    if (listenables.isEmpty) {
       return _buildContent(context);
     }
     return AnimatedBuilder(
-      animation: list,
+      animation: Listenable.merge(listenables),
       builder: (ctx, _) => _buildContent(ctx),
     );
   }
@@ -260,10 +275,10 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                             size: 38,
                             isPro: logoIsPro,
                           ),
-                          if (activePro && widget.user != null) ...[
+                          if (activePro && _effectiveUser != null) ...[
                             const SizedBox(width: 10),
                             ProAvatarBadge(
-                              initials: widget.user!.initials,
+                              initials: _effectiveUser!.initials,
                               hasPro: true,
                               radius: 15,
                             ),
@@ -544,7 +559,7 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                               const SizedBox(height: 2),
                               Text(
                                 activePro
-                                    ? '${widget.user?.email ?? ProAccess.adminEmail} • Unlimited plan & Crowned Pro Logo active.'
+                                    ? '${_effectiveUser?.email ?? ProAccess.adminEmail} • Unlimited plan & Crowned Pro Logo active.'
                                     : 'Temporarily acting as a Free user so you can test Pro locks & plans.',
                                 style: TextStyle(
                                   fontSize: 11.5,
@@ -661,6 +676,92 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                           ),
                         ),
                       ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+
+            // Paid Non-Admin Subscriber Card
+            if (!_isAdmin && activePro) ...[
+              Container(
+                key: const Key('pro_plan_paid_subscribed_card'),
+                width: double.infinity,
+                margin: const EdgeInsets.fromLTRB(16, 6, 16, 18),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: isDark
+                        ? const [Color(0xFF23173C), Color(0xFF132922)]
+                        : const [Color(0xFFF3EBFF), Color(0xFFE6FAEE)],
+                  ),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: AppColors.vaultIndigo.withOpacity(0.45),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: canvasBg,
+                            borderRadius: BorderRadius.circular(18),
+                          ),
+                          child: const SlideNotesLogoMark(size: 44, isPro: true),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const ProBadgePill(compact: true),
+                              const SizedBox(height: 4),
+                              Text(
+                                widget.authSync?.proEntitlement?.planTitle ??
+                                    'Slide Notes Unlimited Active',
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  color: inkPrimary,
+                                ),
+                              ),
+                              if (widget.authSync?.proEntitlement?.expiresAt !=
+                                  null)
+                                Text(
+                                  'Active until ${widget.authSync!.proEntitlement!.expiresAt!.toLocal().toIso8601String().split('T').first}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: inkSecondary,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.impGreen,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text(
+                          'Done',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
                     ),
                   ],
                 ),
@@ -923,12 +1024,14 @@ class _ProPricingBottomModal extends StatefulWidget {
   final bool isAdmin;
   final bool hasActivePro;
   final AuthUserProfile? user;
+  final AuthSyncService? authSync;
   final VoidCallback? onOpenLogin;
 
   const _ProPricingBottomModal({
     required this.isAdmin,
     required this.hasActivePro,
     this.user,
+    this.authSync,
     this.onOpenLogin,
   });
 
@@ -937,7 +1040,21 @@ class _ProPricingBottomModal extends StatefulWidget {
 }
 
 class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
-  _BillingTier _tier = _BillingTier.annual;
+  _BillingTier _tier = _BillingTier.monthly30d;
+  bool _awaitingPayment = false;
+  bool _checkingPro = false;
+  String? _statusFeedback;
+
+  String get _tierId {
+    switch (_tier) {
+      case _BillingTier.monthly30d:
+        return 'monthly_30d';
+      case _BillingTier.quarterly:
+        return 'quarterly';
+      case _BillingTier.annual:
+        return 'annual';
+    }
+  }
 
   String get _selectedPlanLabel {
     switch (_tier) {
@@ -947,6 +1064,73 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
         return '₹199 / quarter';
       case _BillingTier.annual:
         return '₹269 / year';
+    }
+  }
+
+  Future<void> _startCheckout() async {
+    if (widget.hasActivePro) {
+      Navigator.pop(context);
+      return;
+    }
+
+    final currentUser = widget.authSync?.user ?? widget.user;
+    if (currentUser == null) {
+      setState(() {
+        _statusFeedback =
+            'Sign in with Google first so your Pro unlocks automatically on that Gmail.';
+      });
+      if (widget.onOpenLogin != null) {
+        widget.onOpenLogin!();
+      }
+      return;
+    }
+
+    final checkoutUrl = BillingConfig.checkoutUrlForTier(
+      tierId: _tierId,
+      userEmail: currentUser.email,
+    );
+    if (checkoutUrl == null) {
+      setState(() {
+        _statusFeedback =
+            'Quarterly & Annual checkout links coming soon — select 30 Days (₹9) to unlock right now!';
+      });
+      return;
+    }
+
+    setState(() {
+      _awaitingPayment = true;
+      _statusFeedback = null;
+    });
+    await ExternalLinkService.openUrl(checkoutUrl);
+  }
+
+  Future<void> _verifyPurchaseNow() async {
+    final auth = widget.authSync;
+    if (auth == null) return;
+    setState(() {
+      _checkingPro = true;
+      _statusFeedback = null;
+    });
+    final unlocked = await auth.refreshProEntitlement(silent: false);
+    if (!mounted) return;
+    setState(() => _checkingPro = false);
+
+    if (unlocked) {
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.pop(context);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Payment verified! Slide Notes Unlimited Pro is now active 🎉'),
+          ),
+        );
+    } else {
+      final email = auth.user?.email ?? widget.user?.email ?? 'your Google email';
+      setState(() {
+        _statusFeedback =
+            'Not received yet. Complete UPI payment using $email & tap Activate Pro again in a few seconds.';
+      });
     }
   }
 
@@ -1062,45 +1246,162 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                 ),
               ],
             ),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: widget.hasActivePro
-                      ? AppColors.vaultIndigo
-                      : const Color(0xFF16A34A),
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
+            const SizedBox(height: 16),
+            if (_awaitingPayment) ...[
+              Container(
+                key: const Key('pro_awaiting_payment_card'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? const Color(0xFF1A2220)
+                      : Colors.white.withOpacity(0.95),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: AppColors.impGreen.withOpacity(0.45),
                   ),
                 ),
-                onPressed: () {
-                  Navigator.pop(context);
-                  ScaffoldMessenger.of(this.context)
-                    ..hideCurrentSnackBar()
-                    ..showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          widget.hasActivePro
-                              ? 'Developer Admin already has Unlimited Pro active!'
-                              : 'Payment integration coming soon! Selected plan: $_selectedPlanLabel.',
+                child: Column(
+                  children: [
+                    Text(
+                      'Complete Payment on SuperProfile',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w800,
+                        color: inkPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Enter this exact Gmail ID during UPI / Card checkout:',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: inkSecondary),
+                    ),
+                    const SizedBox(height: 8),
+                    InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () {
+                        final em = (widget.authSync?.user ?? widget.user)?.email ?? '';
+                        if (em.isNotEmpty) {
+                          Clipboard.setData(ClipboardData(text: em));
+                        }
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.impGreen.withOpacity(0.14),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(
+                              child: Text(
+                                (widget.authSync?.user ?? widget.user)?.email ?? '',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.impGreen,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            const Icon(
+                              Icons.copy_rounded,
+                              size: 14,
+                              color: AppColors.impGreen,
+                            ),
+                          ],
                         ),
                       ),
-                    );
-                },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (_statusFeedback != null) ...[
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(11),
+                margin: const EdgeInsets.only(bottom: 12),
+                decoration: BoxDecoration(
+                  color: AppColors.vaultIndigo.withOpacity(0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 child: Text(
-                  widget.hasActivePro
-                      ? 'Already Subscribed (Admin)'
-                      : 'Continue ($_selectedPlanLabel)',
-                  style: const TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w700,
+                  _statusFeedback!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: inkPrimary,
                   ),
                 ),
               ),
-            ),
+            ],
+            if (_awaitingPayment) ...[
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const Key('pro_refresh_status_btn'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF16A34A),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: _checkingPro ? null : _verifyPurchaseNow,
+                  child: Text(
+                    _checkingPro
+                        ? 'Checking Pro Status...'
+                        : "I've Paid • Activate Pro",
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              TextButton(
+                onPressed: _checkingPro ? null : _startCheckout,
+                child: const Text('Re-open SuperProfile Checkout'),
+              ),
+            ] else
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const Key('pro_checkout_continue_btn'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: widget.hasActivePro
+                        ? AppColors.vaultIndigo
+                        : const Color(0xFF16A34A),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: _startCheckout,
+                  child: Text(
+                    widget.hasActivePro
+                        ? 'Already Subscribed (Admin)'
+                        : 'Continue ($_selectedPlanLabel)',
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
             if (widget.user == null && widget.onOpenLogin != null) ...[
               const SizedBox(height: 8),
               TextButton(

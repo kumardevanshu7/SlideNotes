@@ -1,10 +1,21 @@
 {
-    "versionCode":  6,
-    "versionName":  "1.2.3",
+    "versionCode":  7,
+    "versionName":  "1.2.4",
     "apkUrl":  "https://raw.githubusercontent.com/kumardevanshu7/SlideNotes/main/public/apk/SlideNotes.apk",
-    "notes":  "Lock Screen Checklist Visibility Fix, Lock Icon Badge, INR Plans \u0026 Admin Pro Switch",
-    "updatedAt":  "2026-12-05T10:26:57Z",
+    "notes":  "Live SuperProfile ₹9 UPI Checkout \u0026 Instant Auto Pro Unlock",
+    "updatedAt":  "2026-12-05T12:03:31Z",
     "releases":  [
+                     {
+                         "versionCode":  7,
+                         "versionName":  "1.2.4",
+                         "updatedAt":  "2026-12-05T12:03:31Z",
+                         "points":  [
+                                        "Connected live SuperProfile ₹9 (30 Days) UPI / GPay / PhonePe checkout inside Go Unlimited",
+                                        "Automatic Pro verification when returning to Slide Notes + 1-tap Activate Pro refresh",
+                                        "Offline Pro entitlement caching so paid members keep Crowned Pro features across devices",
+                                        "Includes all v1.2.3 fixes: Lock Screen checklists, Lock icon badge \u0026 Admin Pro/Unpro toggle"
+                                    ]
+                     },
                      {
                          "versionCode":  6,
                          "versionName":  "1.2.3",
@@ -12,7 +23,7 @@
                          "points":  [
                                         "Fixed Lock Screen checklists visibility on Android (visible below clock + 1-tap OS Settings shortcut)",
                                         "Added clean Lock icon badge (without text) on any note pinned to Lock Screen",
-                                        "Updated Go Unlimited pricing cards: 30 Days (₹9), Quarterly (₹199), and Annual (₹269)",
+                                        "Updated Go Unlimited pricing cards: 30 Days (â‚¹9), Quarterly (â‚¹199), and Annual (â‚¹269)",
                                         "Developer Admin can now switch freely between Pro and Unpro preview mode anytime"
                                     ]
                      },

@@ -68,3 +68,5 @@ ios/Runner/GoogleService-Info.plist
 .env
 .env.*
 !.env.example
+node_modules/
+.vercel/
