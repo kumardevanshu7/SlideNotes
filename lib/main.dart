@@ -3,11 +3,56 @@ import 'package:flutter/services.dart';
 import 'screens/home_screen.dart';
 import 'state/notes_store.dart';
 import 'theme/app_theme.dart';
+import 'widgets/skeleton_loaders.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  final store = await NotesStore.create();
-  runApp(SlideNotesApp(store: store));
+  runApp(const SlideNotesBootstrapApp());
+}
+
+class SlideNotesBootstrapApp extends StatefulWidget {
+  const SlideNotesBootstrapApp({super.key});
+
+  @override
+  State<SlideNotesBootstrapApp> createState() => _SlideNotesBootstrapAppState();
+}
+
+class _SlideNotesBootstrapAppState extends State<SlideNotesBootstrapApp> {
+  NotesStore? _store;
+
+  @override
+  void initState() {
+    super.initState();
+    _initStore();
+  }
+
+  Future<void> _initStore() async {
+    final results = await Future.wait<dynamic>([
+      NotesStore.create(),
+      Future<void>.delayed(const Duration(milliseconds: 520)),
+    ]);
+    if (!mounted) return;
+    setState(() {
+      _store = results.first as NotesStore;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = _store;
+    if (store != null) {
+      return SlideNotesApp(store: store);
+    }
+
+    return MaterialApp(
+      title: 'Slide Notes',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.lightTheme,
+      darkTheme: AppTheme.darkTheme,
+      themeMode: ThemeMode.system,
+      home: const AppStartupSkeletonScreen(),
+    );
+  }
 }
 
 class SlideNotesApp extends StatelessWidget {

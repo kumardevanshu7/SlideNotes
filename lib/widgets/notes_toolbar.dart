@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/note_models.dart';
+import '../services/pro_access.dart';
 import '../theme/app_theme.dart';
 
 enum AllNotesStatusFilter {
@@ -53,6 +54,9 @@ extension NotesViewModeUi on NotesViewMode {
         return Icons.view_module_rounded;
     }
   }
+
+  bool get isProOnly =>
+      this == NotesViewMode.horizontal || this == NotesViewMode.grid3;
 }
 
 extension NoteContentFilterUi on NoteContentFilter {
@@ -99,6 +103,12 @@ class NotesFilterAndViewBar extends StatelessWidget {
   final NotesViewMode viewMode;
   final ValueChanged<NotesViewMode> onViewModeChanged;
 
+  final bool hasPro;
+  final ValueChanged<ProFeature>? onProFeatureRequested;
+
+  final bool isReorderMode;
+  final ValueChanged<bool>? onToggleReorder;
+
   const NotesFilterAndViewBar({
     super.key,
     this.statusFilter,
@@ -113,6 +123,10 @@ class NotesFilterAndViewBar extends StatelessWidget {
     required this.plainCount,
     required this.viewMode,
     required this.onViewModeChanged,
+    this.hasPro = true,
+    this.onProFeatureRequested,
+    this.isReorderMode = false,
+    this.onToggleReorder,
   });
 
   String _statusLabel(AllNotesStatusFilter f) {
@@ -259,18 +273,32 @@ class NotesFilterAndViewBar extends StatelessWidget {
               ),
             ],
           ),
-          PopupMenuButton<NotesViewMode>(
+          PopupMenuButton<String>(
             key: const Key('view_mode_dropdown'),
             color: canvasBg,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
             ),
-            onSelected: onViewModeChanged,
+            onSelected: (value) {
+              if (value == 'toggle_reorder') {
+                onToggleReorder?.call(!isReorderMode);
+                return;
+              }
+              final mode = NotesViewMode.values.firstWhere(
+                (m) => m.name == value,
+                orElse: () => NotesViewMode.grid2,
+              );
+              if (mode.isProOnly && !hasPro) {
+                onProFeatureRequested?.call(ProFeature.extraViewLayouts);
+                return;
+              }
+              onViewModeChanged(mode);
+            },
             itemBuilder: (_) => [
               for (final mode in NotesViewMode.values)
-                PopupMenuItem<NotesViewMode>(
+                PopupMenuItem<String>(
                   key: Key('view_mode_opt_${mode.name}'),
-                  value: mode,
+                  value: mode.name,
                   child: Row(
                     children: [
                       Icon(
@@ -291,7 +319,10 @@ class NotesFilterAndViewBar extends StatelessWidget {
                           ),
                         ),
                       ),
-                      if (mode == viewMode)
+                      if (mode.isProOnly && !hasPro) ...[
+                        const SizedBox(width: 6),
+                        const ProBadgePill(compact: true),
+                      ] else if (mode == viewMode)
                         const Icon(
                           Icons.check_rounded,
                           size: 17,
@@ -300,11 +331,46 @@ class NotesFilterAndViewBar extends StatelessWidget {
                     ],
                   ),
                 ),
+              if (onToggleReorder != null) ...[
+                const PopupMenuDivider(),
+                PopupMenuItem<String>(
+                  key: const Key('view_mode_opt_reorder'),
+                  value: 'toggle_reorder',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.drag_indicator_rounded,
+                        size: 18,
+                        color:
+                            isReorderMode ? AppColors.vaultIndigo : inkSecondary,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          isReorderMode ? 'Exit Reorder Mode' : 'Reorder Notes',
+                          style: TextStyle(
+                            fontWeight: isReorderMode
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: inkPrimary,
+                          ),
+                        ),
+                      ),
+                      if (isReorderMode)
+                        const Icon(
+                          Icons.check_rounded,
+                          size: 17,
+                          color: AppColors.vaultIndigo,
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ],
             child: _DropdownPill(
-              icon: viewMode.icon,
-              label: viewMode.shortLabel,
-              active: viewMode != NotesViewMode.grid2,
+              icon: isReorderMode ? Icons.drag_indicator_rounded : viewMode.icon,
+              label: isReorderMode ? 'Reorder' : viewMode.shortLabel,
+              active: isReorderMode || viewMode != NotesViewMode.grid2,
               softBg: softBg,
               inkPrimary: inkPrimary,
               inkSecondary: inkSecondary,

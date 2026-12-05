@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../models/note_models.dart';
 import '../screens/full_page_note_screen.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import 'checklist_items_editor.dart';
 import 'sticky_note_card.dart';
+import 'vault_pin_dialog.dart';
 
 Future<NoteEditorResult?> showNoteEditorSheet({
   required BuildContext context,
@@ -214,23 +214,12 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
   }
 
   Future<void> _handleVaultToggle(bool value) async {
-    if (value && !widget.store.hasVaultPin) {
-      final createdPin = await showDialog<String>(
+    if (value) {
+      final unlocked = await ensureVaultUnlockedWithPrompt(
         context: context,
-        builder: (_) => const _QuickPinSetupDialog(),
+        store: widget.store,
       );
-      if (!mounted || createdPin == null) return;
-      await widget.store.setVaultPin(createdPin);
-      if (!mounted) return;
-    } else if (value &&
-        widget.store.hasVaultPin &&
-        !widget.store.isVaultUnlocked) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Unlock your Vault first to move notes inside.'),
-        ),
-      );
-      return;
+      if (!mounted || !unlocked) return;
     }
     setState(() => _inVault = value);
   }
@@ -579,7 +568,18 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                       return Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: ChoiceChip(
-                          label: Text('${col.emoji} ${col.name}'),
+                          label: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                col.iconData,
+                                size: 15,
+                                color: selected ? canvasBg : inkPrimary,
+                              ),
+                              const SizedBox(width: 5),
+                              Text(col.name),
+                            ],
+                          ),
                           selected: selected,
                           selectedColor: inkPrimary,
                           backgroundColor: softBg,
@@ -600,42 +600,47 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                   ),
                 ),
                 const SizedBox(height: 18),
-                Row(
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    Expanded(
-                      child: SegmentedButton<NoteImportance>(
-                        showSelectedIcon: false,
-                        style: ButtonStyle(
-                          visualDensity: VisualDensity.compact,
-                          textStyle: MaterialStateProperty.all(
-                            const TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                            ),
+                    SegmentedButton<NoteImportance>(
+                      showSelectedIcon: false,
+                      style: ButtonStyle(
+                        visualDensity: VisualDensity.compact,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        padding: MaterialStateProperty.all(
+                          const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        textStyle: MaterialStateProperty.all(
+                          const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
-                        segments: const [
-                          ButtonSegment(
-                            value: NoteImportance.unreviewed,
-                            label: Text('Inbox'),
-                          ),
-                          ButtonSegment(
-                            value: NoteImportance.important,
-                            label: Text('IMP ★'),
-                          ),
-                          ButtonSegment(
-                            value: NoteImportance.unimportant,
-                            label: Text('Later'),
-                          ),
-                        ],
-                        selected: {_importance},
-                        onSelectionChanged: (set) {
-                          setState(() => _importance = set.first);
-                        },
                       ),
+                      segments: const [
+                        ButtonSegment(
+                          value: NoteImportance.unreviewed,
+                          label: Text('Inbox'),
+                        ),
+                        ButtonSegment(
+                          value: NoteImportance.important,
+                          label: Text('IMP ★'),
+                        ),
+                        ButtonSegment(
+                          value: NoteImportance.unimportant,
+                          label: Text('Later'),
+                        ),
+                      ],
+                      selected: {_importance},
+                      onSelectionChanged: (set) {
+                        setState(() => _importance = set.first);
+                      },
                     ),
-                    const SizedBox(width: 10),
                     FilterChip(
+                      key: const Key('editor_vault_chip'),
                       selected: _inVault,
                       avatar: Icon(
                         _inVault
@@ -714,98 +719,6 @@ class _QuickPointPill extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-/// P0-7 + P2-7: Owns & disposes TextEditingController, strictly allows 4-6 digits only.
-class _QuickPinSetupDialog extends StatefulWidget {
-  const _QuickPinSetupDialog();
-
-  @override
-  State<_QuickPinSetupDialog> createState() => _QuickPinSetupDialogState();
-}
-
-class _QuickPinSetupDialogState extends State<_QuickPinSetupDialog> {
-  final TextEditingController _controller = TextEditingController();
-  String? _error;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final canvasBg = AppColors.canvasOf(context);
-    final softBg = AppColors.surfaceSoftOf(context);
-    final inkPrimary = AppColors.inkPrimaryOf(context);
-    final inkSecondary = AppColors.inkSecondaryOf(context);
-
-    return AlertDialog(
-      backgroundColor: canvasBg,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(20),
-      ),
-      title: Text(
-        'Set Vault PIN',
-        style: TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.w700,
-          color: inkPrimary,
-        ),
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Create a 4-digit numeric PIN to encrypt private notes and passwords.',
-            style: TextStyle(fontSize: 13, color: inkSecondary),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _controller,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            maxLength: 4,
-            obscureText: true,
-            autofocus: true,
-            decoration: InputDecoration(
-              hintText: '••••',
-              errorText: _error,
-              filled: true,
-              fillColor: softBg,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(12),
-                borderSide: BorderSide.none,
-              ),
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: inkPrimary,
-            foregroundColor: canvasBg,
-          ),
-          onPressed: () {
-            final pin = _controller.text.trim();
-            if (!RegExp(r'^\d{4}$').hasMatch(pin)) {
-              setState(() => _error = 'Enter exactly 4 digits (0-9)');
-              return;
-            }
-            Navigator.pop(context, pin);
-          },
-          child: const Text('Set PIN'),
-        ),
-      ],
     );
   }
 }

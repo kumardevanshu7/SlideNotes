@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../models/note_models.dart';
+import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bunch_edit_sheet.dart';
 import '../widgets/draggable_notes_grid.dart';
 import '../widgets/note_editor_sheet.dart';
 import '../widgets/notes_toolbar.dart';
@@ -12,12 +14,20 @@ class CollectionDetailScreen extends StatefulWidget {
   final NotesStore store;
   final NoteCollection collection;
   final VoidCallback? onJumpToImp;
+  final bool hasPro;
+  final VoidCallback? onOpenLogin;
+  final bool isSignedIn;
+  final ValueChanged<NoteCollection>? onEditCollection;
 
   const CollectionDetailScreen({
     super.key,
     required this.store,
     required this.collection,
     this.onJumpToImp,
+    this.hasPro = false,
+    this.onOpenLogin,
+    this.isSignedIn = false,
+    this.onEditCollection,
   });
 
   @override
@@ -26,13 +36,200 @@ class CollectionDetailScreen extends StatefulWidget {
 
 class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
   NoteContentFilter _contentFilter = NoteContentFilter.all;
+  bool _isReorderMode = false;
+  final Set<String> _selectedNoteIds = {};
 
-  void _openSlideDeck(BuildContext context) {
+  void _triggerPro(ProFeature feature) {
+    showProFeatureDialog(
+      context: context,
+      feature: feature,
+      onOpenLogin: widget.onOpenLogin,
+      isSignedIn: widget.isSignedIn,
+    );
+  }
+
+  void _handleLongPressNote(StickyNote note) {
+    if (!widget.hasPro) {
+      _triggerPro(ProFeature.bunchSelect);
+      return;
+    }
+    setState(() {
+      _isReorderMode = false;
+      if (!_selectedNoteIds.add(note.id)) {
+        _selectedNoteIds.remove(note.id);
+      }
+    });
+  }
+
+  void _handleTapNote(StickyNote note) {
+    if (_selectedNoteIds.isNotEmpty) {
+      setState(() {
+        if (!_selectedNoteIds.add(note.id)) {
+          _selectedNoteIds.remove(note.id);
+        }
+      });
+      return;
+    }
+    showNoteEditorSheet(
+      context: context,
+      store: widget.store,
+      existingNote: note,
+    );
+  }
+
+  Future<void> _openBunchEdit() async {
+    if (_selectedNoteIds.isEmpty) return;
+    final changed = await showBunchEditSheet(
+      context: context,
+      store: widget.store,
+      selectedNoteIds: Set<String>.from(_selectedNoteIds),
+    );
+    if (changed == true && mounted) {
+      setState(() => _selectedNoteIds.clear());
+    }
+  }
+
+  void _deleteSelectedBunch() {
+    if (_selectedNoteIds.isEmpty) return;
+    final ids = _selectedNoteIds.toList(growable: false);
+    final count = widget.store.batchDeleteNotes(ids);
+    setState(() => _selectedNoteIds.clear());
+    if (count > 0 && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 5),
+            content: Text('Moved $count notes to Trash'),
+            action: SnackBarAction(
+              label: 'UNDO',
+              onPressed: () {
+                for (final id in ids) {
+                  widget.store.restoreFromTrash(id);
+                }
+              },
+            ),
+          ),
+        );
+    }
+  }
+
+  void _showCollectionMenu(NoteCollection activeCol) {
+    final canvasBg = AppColors.canvasOf(context);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final borderSubtle = AppColors.borderSubtleOf(context);
+    final canDelete = widget.store.collections.length > 1;
+    final palette = AppColors.paletteOf(context, activeCol.colorId);
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: canvasBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: borderSubtle,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(activeCol.iconData, size: 20, color: palette.foldColor),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        activeCol.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: inkPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                ListTile(
+                  leading: const Icon(Icons.style_rounded),
+                  title: const Text('Slide Notes in this collection'),
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _openSlideDeck(context, activeCol.id);
+                  },
+                ),
+                if (widget.onEditCollection != null)
+                  ListTile(
+                    leading: const Icon(Icons.edit_outlined),
+                    title: const Text('Rename / Edit icon & color'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      widget.onEditCollection!(activeCol);
+                    },
+                  ),
+                ListTile(
+                  key: const Key('collection_detail_delete_action'),
+                  enabled: canDelete,
+                  leading: Icon(
+                    Icons.delete_outline_rounded,
+                    color: canDelete ? AppColors.unimpCoral : borderSubtle,
+                  ),
+                  title: Text(
+                    'Delete Collection',
+                    style: TextStyle(
+                      color: canDelete ? AppColors.unimpCoral : borderSubtle,
+                    ),
+                  ),
+                  subtitle: Text(
+                    canDelete
+                        ? 'Notes will safely move to your first remaining collection'
+                        : 'Keep at least 1 collection in your workspace',
+                  ),
+                  onTap: !canDelete
+                      ? null
+                      : () {
+                          Navigator.pop(ctx);
+                          final deleted =
+                              widget.store.deleteCollection(activeCol.id);
+                          if (deleted && mounted) {
+                            Navigator.of(context).pop();
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  'Deleted collection "${activeCol.name}"',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  void _openSlideDeck(BuildContext context, String collectionId) {
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => SlideNotesScreen(
           store: widget.store,
-          initialCollectionId: widget.collection.id,
+          initialCollectionId: collectionId,
           onViewImpNotes: () {
             Navigator.of(context).pop();
             widget.onJumpToImp?.call();
@@ -45,6 +242,7 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final canvasBg = AppColors.canvasOf(context);
+    final softBg = AppColors.surfaceSoftOf(context);
     final inkPrimary = AppColors.inkPrimaryOf(context);
     final inkSecondary = AppColors.inkSecondaryOf(context);
     final inkMuted = AppColors.inkMutedOf(context);
@@ -52,7 +250,11 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
     return AnimatedBuilder(
       animation: widget.store,
       builder: (context, _) {
-        final allNotes = widget.store.notesForCollection(widget.collection.id);
+        final activeCol =
+            widget.store.collectionById(widget.collection.id) ??
+                widget.collection;
+        final palette = AppColors.paletteOf(context, activeCol.colorId);
+        final allNotes = widget.store.notesForCollection(activeCol.id);
         final pointsCount = allNotes.where((n) => n.hasBullets).length;
         final checklistCount = allNotes.where((n) => n.hasChecklist).length;
         final plainCount = allNotes
@@ -62,28 +264,47 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
             .where((n) => NotePointParser.matchesContentFilter(n, _contentFilter))
             .toList();
 
+        final visibleIds = notes.map((n) => n.id).toSet();
+        final activeSelectedCount = _selectedNoteIds.intersection(visibleIds).length;
+
         final unreviewedInCol = allNotes
             .where((n) => n.importance == NoteImportance.unreviewed)
             .length;
 
         return Scaffold(
           backgroundColor: canvasBg,
-          floatingActionButton: StickyFabButton(
-            tooltip: 'Add note to ${widget.collection.name}',
-            onPressed: () {
-              showNoteEditorSheet(
-                context: context,
-                store: widget.store,
-                initialCollectionId: widget.collection.id,
-              );
-            },
+          floatingActionButton: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              StickyFabButton(
+                key: const Key('collection_add_note_fab'),
+                tooltip: 'Add note to ${activeCol.name}',
+                onPressed: () {
+                  if (!widget.hasPro) {
+                    _triggerPro(ProFeature.collectionAddNote);
+                    return;
+                  }
+                  showNoteEditorSheet(
+                    context: context,
+                    store: widget.store,
+                    initialCollectionId: activeCol.id,
+                  );
+                },
+              ),
+              if (!widget.hasPro)
+                const Positioned(
+                  top: -6,
+                  right: -4,
+                  child: ProBadgePill(compact: true),
+                ),
+            ],
           ),
           body: SafeArea(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 12, 20, 8),
+                  padding: const EdgeInsets.fromLTRB(10, 12, 14, 8),
                   child: Row(
                     children: [
                       IconButton(
@@ -94,21 +315,34 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                           color: inkPrimary,
                         ),
                       ),
-                      Text(
-                        widget.collection.emoji,
-                        style: const TextStyle(fontSize: 22),
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: palette.background,
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(
+                            color: palette.foldColor.withOpacity(0.4),
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          activeCol.iconData,
+                          size: 20,
+                          color: palette.foldColor,
+                        ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 10),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              widget.collection.name,
+                              activeCol.name,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 21,
+                                fontSize: 20,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: -0.4,
                                 color: inkPrimary,
@@ -130,28 +364,35 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                           backgroundColor: inkPrimary,
                           foregroundColor: canvasBg,
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
+                            horizontal: 12,
                             vertical: 10,
                           ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),
                         ),
-                        onPressed: () => _openSlideDeck(context),
-                        icon: const Icon(Icons.style_rounded, size: 17),
+                        onPressed: () => _openSlideDeck(context, activeCol.id),
+                        icon: const Icon(Icons.style_rounded, size: 16),
                         label: const Text(
-                          'Slide Notes',
+                          'Slide',
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
+                      const SizedBox(width: 4),
+                      IconButton(
+                        key: const Key('collection_detail_menu_btn'),
+                        tooltip: 'Collection options',
+                        onPressed: () => _showCollectionMenu(activeCol),
+                        icon: Icon(Icons.more_vert_rounded, color: inkPrimary),
+                      ),
                     ],
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                   child: NotesFilterAndViewBar(
                     contentFilter: _contentFilter,
                     onContentChanged: (f) => setState(() => _contentFilter = f),
@@ -160,8 +401,98 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                     plainCount: plainCount,
                     viewMode: widget.store.viewMode,
                     onViewModeChanged: (m) => widget.store.setViewMode(m),
+                    hasPro: widget.hasPro,
+                    onProFeatureRequested: _triggerPro,
+                    isReorderMode: _isReorderMode,
+                    onToggleReorder: (v) => setState(() {
+                      _isReorderMode = v;
+                      if (v) _selectedNoteIds.clear();
+                    }),
                   ),
                 ),
+                if (_selectedNoteIds.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    child: Container(
+                      key: const Key('collection_bunch_bar'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: softBg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: AppColors.impGreen.withOpacity(0.45),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 32,
+                              minHeight: 32,
+                            ),
+                            onPressed: () =>
+                                setState(() => _selectedNoteIds.clear()),
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: inkPrimary,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Text(
+                              '$activeSelectedCount selected',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                color: inkPrimary,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () {
+                              setState(() {
+                                if (activeSelectedCount == notes.length) {
+                                  _selectedNoteIds.clear();
+                                } else {
+                                  _selectedNoteIds.addAll(visibleIds);
+                                }
+                              });
+                            },
+                            child: Text(
+                              activeSelectedCount == notes.length
+                                  ? 'Clear'
+                                  : 'Select All',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Bunch Edit',
+                            onPressed: _openBunchEdit,
+                            icon: const Icon(
+                              Icons.edit_note_rounded,
+                              size: 20,
+                              color: AppColors.vaultIndigo,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Bunch Delete',
+                            onPressed: _deleteSelectedBunch,
+                            icon: const Icon(
+                              Icons.delete_outline_rounded,
+                              size: 20,
+                              color: AppColors.unimpCoral,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 Expanded(
                   child: notes.isEmpty
                       ? Center(
@@ -170,15 +501,28 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
-                                  widget.collection.emoji,
-                                  style: const TextStyle(fontSize: 40),
+                                Container(
+                                  width: 68,
+                                  height: 68,
+                                  decoration: BoxDecoration(
+                                    color: palette.background,
+                                    borderRadius: BorderRadius.circular(20),
+                                    border: Border.all(
+                                      color: palette.foldColor.withOpacity(0.4),
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Icon(
+                                    activeCol.iconData,
+                                    size: 34,
+                                    color: palette.foldColor,
+                                  ),
                                 ),
-                                const SizedBox(height: 12),
+                                const SizedBox(height: 14),
                                 Text(
                                   _contentFilter != NoteContentFilter.all
-                                      ? 'No matching notes in ${widget.collection.name}'
-                                      : 'No notes in ${widget.collection.name} yet',
+                                      ? 'No matching notes in ${activeCol.name}'
+                                      : 'No notes in ${activeCol.name} yet',
                                   style: TextStyle(
                                     fontSize: 16.5,
                                     fontWeight: FontWeight.w700,
@@ -189,7 +533,9 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                                 Text(
                                   _contentFilter != NoteContentFilter.all
                                       ? 'Switch Type filter back to All Types.'
-                                      : 'Tap the + button below to create a sticky note in this collection.',
+                                      : widget.hasPro
+                                          ? 'Tap the + button below to create a sticky note in this collection.'
+                                          : 'Pro members can create notes directly inside a collection.',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 13,
@@ -207,11 +553,11 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                             notes: notes,
                             viewMode: widget.store.viewMode,
                             showStackBackOnFirst: true,
-                            onTapNote: (note) => showNoteEditorSheet(
-                              context: context,
-                              store: widget.store,
-                              existingNote: note,
-                            ),
+                            isReorderMode: _isReorderMode,
+                            isSelectionMode: _selectedNoteIds.isNotEmpty,
+                            selectedNoteIds: _selectedNoteIds,
+                            onTapNote: _handleTapNote,
+                            onLongPressNote: _handleLongPressNote,
                             onMenuNote: (note) => showNoteEditorSheet(
                               context: context,
                               store: widget.store,

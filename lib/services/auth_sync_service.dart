@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -7,6 +8,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/note_models.dart';
 import '../state/notes_store.dart';
@@ -16,18 +18,64 @@ class AuthUserProfile {
   final String email;
   final String displayName;
   final String provider;
+  final String username;
+  final String gender;
+  final String profession;
 
   const AuthUserProfile({
     required this.uid,
     required this.email,
     required this.displayName,
-    this.provider = 'password',
+    this.provider = 'google',
+    this.username = '',
+    this.gender = '',
+    this.profession = '',
   });
 
+  bool get isProfileComplete =>
+      displayName.trim().isNotEmpty &&
+      username.trim().isNotEmpty &&
+      gender.trim().isNotEmpty &&
+      profession.trim().isNotEmpty;
+
+  AuthUserProfile copyWith({
+    String? uid,
+    String? email,
+    String? displayName,
+    String? provider,
+    String? username,
+    String? gender,
+    String? profession,
+  }) {
+    return AuthUserProfile(
+      uid: uid ?? this.uid,
+      email: email ?? this.email,
+      displayName: displayName ?? this.displayName,
+      provider: provider ?? this.provider,
+      username: username ?? this.username,
+      gender: gender ?? this.gender,
+      profession: profession ?? this.profession,
+    );
+  }
+
+  Map<String, dynamic> toJson() {
+    return {
+      'uid': uid,
+      'email': email,
+      'displayName': displayName,
+      'provider': provider,
+      'username': username,
+      'gender': gender,
+      'profession': profession,
+    };
+  }
+
   String get initials {
-    final source = displayName.trim().isNotEmpty ? displayName.trim() : email.trim();
+    final source =
+        displayName.trim().isNotEmpty ? displayName.trim() : email.trim();
     if (source.isEmpty) return 'U';
-    final parts = source.split(RegExp(r'[\s@._-]+')).where((s) => s.isNotEmpty).toList();
+    final parts =
+        source.split(RegExp(r'[\s@._-]+')).where((s) => s.isNotEmpty).toList();
     if (parts.length >= 2) {
       return '${parts[0][0]}${parts[1][0]}'.toUpperCase();
     }
@@ -39,15 +87,10 @@ abstract class AuthSyncBackend {
   Future<bool> initialize();
   Stream<AuthUserProfile?> get authStateChanges;
   AuthUserProfile? get currentUser;
-  Future<AuthUserProfile> signInWithEmail(String email, String password);
-  Future<AuthUserProfile> registerWithEmail(
-    String email,
-    String password,
-    String displayName,
-  );
-  Future<void> sendPasswordReset(String email);
   Future<AuthUserProfile> signInWithGoogle();
   Future<void> signOut();
+  Future<AuthUserProfile> saveProfileDetails(AuthUserProfile profile);
+  Future<AuthUserProfile?> fetchProfileDetails(AuthUserProfile baseUser);
   Future<int> syncNotesAndCollections({
     required AuthUserProfile user,
     required NotesStore store,
@@ -74,6 +117,7 @@ class AuthFriendlyException implements Exception {
 }
 
 class FirebaseAuthSyncBackend implements AuthSyncBackend {
+  static const String _profileCachePrefix = 'slide_notes_user_profile_';
   bool _initialized = false;
 
   @override
@@ -95,7 +139,7 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
     if (user == null || user.isAnonymous) return null;
     final provider = user.providerData.any((p) => p.providerId == 'google.com')
         ? 'google'
-        : 'password';
+        : 'google';
     final email = (user.email ?? '').trim();
     final name = (user.displayName ?? '').trim();
     return AuthUserProfile(
@@ -124,89 +168,106 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
     final ok = await initialize();
     if (!ok) {
       throw const AuthFriendlyException(
-        'Cloud login is unavailable on this build (missing Firebase config). Local notes and encrypted backup remain active.',
+        'Google login is unavailable on this build (missing Firebase config).',
       );
     }
   }
 
-  String _mapAuthError(FirebaseAuthException e) {
-    switch (e.code) {
-      case 'user-not-found':
-        return 'No account found for this email. Tap Create Account first.';
-      case 'wrong-password':
-      case 'invalid-credential':
-        return 'Incorrect email or password.';
-      case 'email-already-in-use':
-        return 'An account already exists for this email. Try Signing In.';
-      case 'weak-password':
-        return 'Choose a stronger password (at least 6 characters).';
-      case 'invalid-email':
-        return 'Please enter a valid email address.';
-      case 'too-many-requests':
-        return 'Too many login attempts. Wait a moment before trying again.';
-      case 'network-request-failed':
-        return 'No internet connection. Check your network and try again.';
-      case 'operation-not-allowed':
-        return 'This sign-in method is not enabled in Firebase Authentication.';
-      default:
-        return e.message ?? 'Authentication failed (${e.code}).';
-    }
+  Future<AuthUserProfile> _hydrateLocalProfile(AuthUserProfile base) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('$_profileCachePrefix${base.uid}');
+      if (raw != null && raw.isNotEmpty) {
+        final m = jsonDecode(raw) as Map<String, dynamic>;
+        return base.copyWith(
+          displayName: (m['displayName']?.toString().trim().isNotEmpty ?? false)
+              ? m['displayName'].toString().trim()
+              : base.displayName,
+          username: m['username']?.toString().trim() ?? '',
+          gender: m['gender']?.toString().trim() ?? '',
+          profession: m['profession']?.toString().trim() ?? '',
+        );
+      }
+    } catch (_) {}
+    return base;
   }
 
-  @override
-  Future<AuthUserProfile> signInWithEmail(String email, String password) async {
-    await _ensureInitialized();
+  Future<void> _persistLocalProfile(AuthUserProfile profile) async {
     try {
-      final cred = await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: email.trim(),
-        password: password,
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        '$_profileCachePrefix${profile.uid}',
+        jsonEncode(profile.toJson()),
       );
-      final profile = _fromFirebaseUser(cred.user);
-      if (profile == null) {
-        throw const AuthFriendlyException('Could not load user session.');
-      }
-      return profile;
-    } on FirebaseAuthException catch (e) {
-      throw AuthFriendlyException(_mapAuthError(e));
-    }
+    } catch (_) {}
   }
 
   @override
-  Future<AuthUserProfile> registerWithEmail(
-    String email,
-    String password,
-    String displayName,
-  ) async {
-    await _ensureInitialized();
+  Future<AuthUserProfile?> fetchProfileDetails(AuthUserProfile baseUser) async {
+    final local = await _hydrateLocalProfile(baseUser);
     try {
-      final cred = await FirebaseAuth.instance.createUserWithEmailAndPassword(
-        email: email.trim(),
-        password: password,
-      );
-      final cleanName = displayName.trim();
-      if (cleanName.isNotEmpty && cred.user != null) {
-        await cred.user!.updateDisplayName(cleanName);
-        await cred.user!.reload();
+      await _ensureInitialized();
+      final snap = await FirebaseFirestore.instance
+          .collection('users')
+          .doc(baseUser.uid)
+          .get();
+      if (snap.exists && snap.data() != null) {
+        final d = snap.data()!;
+        final merged = local.copyWith(
+          displayName: (d['displayName']?.toString().trim().isNotEmpty ?? false)
+              ? d['displayName'].toString().trim()
+              : local.displayName,
+          username: (d['username']?.toString().trim().isNotEmpty ?? false)
+              ? d['username'].toString().trim()
+              : local.username,
+          gender: (d['gender']?.toString().trim().isNotEmpty ?? false)
+              ? d['gender'].toString().trim()
+              : local.gender,
+          profession: (d['profession']?.toString().trim().isNotEmpty ?? false)
+              ? d['profession'].toString().trim()
+              : local.profession,
+        );
+        await _persistLocalProfile(merged);
+        return merged;
       }
-      final current = FirebaseAuth.instance.currentUser ?? cred.user;
-      final profile = _fromFirebaseUser(current);
-      if (profile == null) {
-        throw const AuthFriendlyException('Account created, but session failed to start.');
-      }
-      return profile;
-    } on FirebaseAuthException catch (e) {
-      throw AuthFriendlyException(_mapAuthError(e));
-    }
+    } catch (_) {}
+    return local;
   }
 
   @override
-  Future<void> sendPasswordReset(String email) async {
-    await _ensureInitialized();
+  Future<AuthUserProfile> saveProfileDetails(AuthUserProfile profile) async {
+    await _persistLocalProfile(profile);
     try {
-      await FirebaseAuth.instance.sendPasswordResetEmail(email: email.trim());
-    } on FirebaseAuthException catch (e) {
-      throw AuthFriendlyException(_mapAuthError(e));
-    }
+      await _ensureInitialized();
+      final nowIso = DateTime.now().toIso8601String();
+      final userDoc =
+          FirebaseFirestore.instance.collection('users').doc(profile.uid);
+      try {
+        await userDoc.set({
+          'email': _cap(profile.email, 254),
+          'displayName': _cap(profile.displayName, 120),
+          'username': _cap(profile.username, 60),
+          'gender': _cap(profile.gender, 32),
+          'profession': _cap(profile.profession, 64),
+          'updatedAt': nowIso,
+          'lastSyncAt': nowIso,
+        }, SetOptions(merge: true));
+      } catch (_) {
+        // Fallback if Firestore rules haven't added onboarding fields yet
+        await userDoc.set({
+          'email': _cap(profile.email, 254),
+          'displayName': _cap(profile.displayName, 120),
+          'updatedAt': nowIso,
+          'lastSyncAt': nowIso,
+        }, SetOptions(merge: true));
+      }
+      if (FirebaseAuth.instance.currentUser != null &&
+          profile.displayName.trim().isNotEmpty) {
+        await FirebaseAuth.instance.currentUser!
+            .updateDisplayName(profile.displayName.trim());
+      }
+    } catch (_) {}
+    return profile;
   }
 
   @override
@@ -224,25 +285,28 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
       );
       final userCred =
           await FirebaseAuth.instance.signInWithCredential(credential);
-      final profile = _fromFirebaseUser(userCred.user);
-      if (profile == null) {
-        throw const AuthFriendlyException('Google Sign-In returned an empty user.');
+      final base = _fromFirebaseUser(userCred.user);
+      if (base == null) {
+        throw const AuthFriendlyException(
+            'Google Sign-In returned an empty user.');
       }
-      return profile;
+      return (await fetchProfileDetails(base)) ?? base;
     } on PlatformException catch (e) {
       final details = '${e.code} ${e.message ?? ''}'.toLowerCase();
       if (details.contains('10') ||
           details.contains('developer') ||
           details.contains('sign_in_failed')) {
         throw const AuthFriendlyException(
-          'Google Sign-In needs your SHA-1 fingerprint + freshly downloaded google-services.json in Firebase Console. You can sign in right away using Email & Password!',
+          'Google Sign-In failed verification. Ensure your app SHA-1 & updated google-services.json match Firebase Console.',
         );
       }
       throw AuthFriendlyException(
         e.message ?? 'Google Sign-In failed on this device.',
       );
     } on FirebaseAuthException catch (e) {
-      throw AuthFriendlyException(_mapAuthError(e));
+      throw AuthFriendlyException(
+        e.message ?? 'Google authentication failed (${e.code}).',
+      );
     }
   }
 
@@ -256,9 +320,8 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
   }
 
   static String _cap(String value, int maxLen) {
-    final trimmed = value;
-    if (trimmed.length <= maxLen) return trimmed;
-    return trimmed.substring(0, maxLen);
+    if (value.length <= maxLen) return value;
+    return value.substring(0, maxLen);
   }
 
   @override
@@ -271,7 +334,6 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
     final userDoc = db.collection('users').doc(user.uid);
     final nowIso = DateTime.now().toIso8601String();
 
-    // 1. Update user profile doc strictly matching firestore.rules
     await userDoc.set({
       'email': _cap(user.email, 254),
       'displayName': _cap(user.displayName, 120),
@@ -279,7 +341,6 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
       'lastSyncAt': nowIso,
     }, SetOptions(merge: true));
 
-    // 2. Pull remote collections & public notes
     final remoteColsSnap = await userDoc.collection('collections').get();
     final remoteCols = <NoteCollection>[];
     for (final doc in remoteColsSnap.docs) {
@@ -304,7 +365,6 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
       remoteNotes: remoteNotes,
     );
 
-    // 3. Push all local collections & public (non-Vault) notes strictly within rule limits
     final batch = db.batch();
     for (final c in store.collections) {
       final safeName = c.name.trim().isEmpty ? 'Notes' : c.name.trim();
@@ -319,7 +379,7 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
 
     var pushedNotes = 0;
     for (final n in store.allPublicNotesIncludingDeleted) {
-      if (n.inVault) continue; // Vault items never sent to /notes/ in plaintext
+      if (n.inVault) continue;
       batch.set(userDoc.collection('notes').doc(n.id), {
         'id': _cap(n.id, 128),
         'title': _cap(n.title, 300),
@@ -331,8 +391,11 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
         'sortOrder': n.sortOrder,
         'createdAt': _cap(n.createdAt.toIso8601String(), 64),
         'updatedAt': _cap(n.updatedAt.toIso8601String(), 64),
-        'swipedAt': n.swipedAt != null ? _cap(n.swipedAt!.toIso8601String(), 64) : null,
-        'deletedAt': n.deletedAt != null ? _cap(n.deletedAt!.toIso8601String(), 64) : null,
+        'swipedAt':
+            n.swipedAt != null ? _cap(n.swipedAt!.toIso8601String(), 64) : null,
+        'deletedAt': n.deletedAt != null
+            ? _cap(n.deletedAt!.toIso8601String(), 64)
+            : null,
       });
       pushedNotes++;
     }
@@ -420,6 +483,7 @@ class AuthSyncService extends ChangeNotifier {
   bool get isBusy => _isBusy;
   bool get isSyncing => _isSyncing;
   bool get isSignedIn => _user != null;
+  bool get needsOnboarding => _user != null && !_user!.isProfileComplete;
   AuthUserProfile? get user => _user;
   DateTime? get lastSyncAt => _lastSyncAt;
   String? get lastError => _lastError;
@@ -429,10 +493,18 @@ class AuthSyncService extends ChangeNotifier {
     _initialized = true;
     _firebaseReady = await _backend.initialize();
     if (_firebaseReady) {
-      _user = _backend.currentUser;
-      _authSub = _backend.authStateChanges.listen((u) {
-        final becameSignedIn = u != null && _user?.uid != u.uid;
-        _user = u;
+      final base = _backend.currentUser;
+      if (base != null) {
+        _user = (await _backend.fetchProfileDetails(base)) ?? base;
+      }
+      _authSub = _backend.authStateChanges.listen((u) async {
+        if (u == null) {
+          _user = null;
+          notifyListeners();
+          return;
+        }
+        final becameSignedIn = _user?.uid != u.uid;
+        _user = (await _backend.fetchProfileDetails(u)) ?? u;
         notifyListeners();
         if (becameSignedIn) {
           unawaited(syncNow(silent: true));
@@ -453,32 +525,29 @@ class AuthSyncService extends ChangeNotifier {
     });
   }
 
-  Future<bool> signInWithEmail(String email, String password) async {
-    return _runAuthAction(() async {
-      _user = await _backend.signInWithEmail(email, password);
-      await syncNow(silent: true);
-    });
-  }
-
-  Future<bool> registerWithEmail(
-    String email,
-    String password,
-    String displayName,
-  ) async {
-    return _runAuthAction(() async {
-      _user = await _backend.registerWithEmail(email, password, displayName);
-      await syncNow(silent: true);
-    });
-  }
-
-  Future<bool> sendPasswordReset(String email) async {
-    return _runAuthAction(() => _backend.sendPasswordReset(email));
-  }
-
   Future<bool> signInWithGoogle() async {
     return _runAuthAction(() async {
       _user = await _backend.signInWithGoogle();
       await syncNow(silent: true);
+    });
+  }
+
+  Future<bool> saveProfileOnboarding({
+    required String displayName,
+    required String username,
+    required String gender,
+    required String profession,
+  }) async {
+    final current = _user;
+    if (current == null) return false;
+    return _runAuthAction(() async {
+      final updated = current.copyWith(
+        displayName: displayName.trim(),
+        username: username.trim().replaceFirst('@', ''),
+        gender: gender.trim(),
+        profession: profession.trim(),
+      );
+      _user = await _backend.saveProfileDetails(updated);
     });
   }
 

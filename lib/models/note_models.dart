@@ -1,3 +1,6 @@
+import 'package:flutter/material.dart';
+import 'collection_icons.dart';
+
 enum NoteImportance {
   unreviewed,
   important,
@@ -60,6 +63,8 @@ class NoteCollection {
     required this.createdAt,
   });
 
+  IconData get iconData => CollectionIcons.resolve(emoji);
+
   NoteCollection copyWith({
     String? id,
     String? name,
@@ -113,6 +118,7 @@ class StickyNote {
   final String collectionId;
   final String colorId;
   final NoteImportance importance;
+  final int impLevel;
   final bool inVault;
   final double sortOrder;
   final DateTime createdAt;
@@ -127,6 +133,7 @@ class StickyNote {
     required this.collectionId,
     required this.colorId,
     this.importance = NoteImportance.unreviewed,
+    this.impLevel = 0,
     this.inVault = false,
     this.sortOrder = 0.0,
     required this.createdAt,
@@ -134,6 +141,10 @@ class StickyNote {
     this.swipedAt,
     this.deletedAt,
   });
+
+  int get effectiveImpLevel => importance == NoteImportance.important
+      ? (impLevel > 0 ? impLevel : 1)
+      : 0;
 
   bool get isDeleted => deletedAt != null;
 
@@ -152,6 +163,7 @@ class StickyNote {
     String? collectionId,
     String? colorId,
     NoteImportance? importance,
+    int? impLevel,
     bool? inVault,
     double? sortOrder,
     DateTime? createdAt,
@@ -168,6 +180,7 @@ class StickyNote {
       collectionId: collectionId ?? this.collectionId,
       colorId: colorId ?? this.colorId,
       importance: importance ?? this.importance,
+      impLevel: impLevel ?? this.impLevel,
       inVault: inVault ?? this.inVault,
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
@@ -185,6 +198,7 @@ class StickyNote {
       'collectionId': collectionId,
       'colorId': colorId,
       'importance': importance.name,
+      'impLevel': effectiveImpLevel,
       'inVault': inVault,
       'sortOrder': sortOrder,
       'createdAt': createdAt.toIso8601String(),
@@ -207,6 +221,10 @@ class StickyNote {
       (e) => e.name == impStr,
       orElse: () => NoteImportance.unreviewed,
     );
+    final rawLevel = json['impLevel'];
+    final parsedLevel = rawLevel is num
+        ? rawLevel.toInt()
+        : (importance == NoteImportance.important ? 1 : 0);
     final rawSort = json['sortOrder'];
     final sortOrder =
         rawSort is num ? rawSort.toDouble() : fallbackSortOrder;
@@ -217,6 +235,9 @@ class StickyNote {
       collectionId: json['collectionId']?.toString() ?? '',
       colorId: json['colorId']?.toString() ?? 'cloud',
       importance: importance,
+      impLevel: importance == NoteImportance.important
+          ? (parsedLevel > 0 ? parsedLevel : 1)
+          : 0,
       inVault: json['inVault'] == true,
       sortOrder: sortOrder,
       createdAt:
@@ -480,13 +501,17 @@ class VaultPasswordEntry {
 class SwipeRecord {
   final String noteId;
   final NoteImportance previousImportance;
+  final int previousImpLevel;
   final DateTime? previousSwipedAt;
   final NoteImportance newImportance;
+  final int newImpLevel;
 
   const SwipeRecord({
     required this.noteId,
     required this.previousImportance,
+    this.previousImpLevel = 0,
     required this.previousSwipedAt,
     required this.newImportance,
+    this.newImpLevel = 0,
   });
 }

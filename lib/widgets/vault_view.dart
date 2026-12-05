@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../models/note_models.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import 'skeleton_loaders.dart';
 import 'sticky_note_card.dart';
 import 'vault_password_sheet.dart';
 
@@ -249,6 +250,13 @@ class _VaultViewState extends State<VaultView>
 
   @override
   Widget build(BuildContext context) {
+    if (_isBusy && !widget.store.isVaultUnlocked) {
+      return const Padding(
+        padding: EdgeInsets.only(top: 14),
+        child: NotesGridSkeleton(viewMode: NotesViewMode.grid2, count: 4),
+      );
+    }
+
     if (!widget.store.hasVaultPin ||
         _pinFlowMode == _PinFlowMode.createNew ||
         _pinFlowMode == _PinFlowMode.confirmNew) {

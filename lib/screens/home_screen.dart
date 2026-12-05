@@ -2,21 +2,28 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import '../models/collection_icons.dart';
 import '../models/note_models.dart';
 import '../services/auth_sync_service.dart';
 import '../services/ota_update_service.dart';
+import '../services/pro_access.dart';
 import '../services/security_bridge.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import '../widgets/bunch_edit_sheet.dart';
 import '../widgets/category_pill_bar.dart';
 import '../widgets/draggable_notes_grid.dart';
+import '../widgets/insights_analytics_widgets.dart';
 import '../widgets/login_account_sheet.dart';
 import '../widgets/note_editor_sheet.dart';
 import '../widgets/notes_toolbar.dart';
 import '../widgets/ota_update_dialog.dart';
+import '../widgets/profile_onboarding_sheet.dart';
 import '../widgets/sign_in_sheet.dart';
+import '../widgets/skeleton_loaders.dart';
 import '../widgets/sticky_note_card.dart';
 import '../widgets/vault_password_sheet.dart';
+import '../widgets/vault_pin_dialog.dart';
 import '../widgets/vault_view.dart';
 import 'collection_detail_screen.dart';
 import 'slide_notes_screen.dart';
@@ -62,6 +69,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   NoteImportance _triageBucket = NoteImportance.unimportant;
   bool _checkedStartupDialogs = false;
   bool _isScreenSecure = false;
+  bool _isReorderMode = false;
+  final Set<String> _selectedNoteIds = {};
+  Timer? _usageTimer;
+  DateTime? _lastActiveTick;
+  bool _accountSheetOpen = false;
+  bool _onboardingModalOpen = false;
+  String? _promptedOnboardingUid;
+
+  bool get _hasPro => ProAccess.hasPro(_authSync.user);
 
   @override
   void initState() {
@@ -73,6 +89,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _ownsAuthSync = widget.authSync == null;
     _authSync = widget.authSync ?? AuthSyncService(store: widget.store);
     _authSync.addListener(_onAuthStateChanged);
+
+    _lastActiveTick = DateTime.now();
+    _usageTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => _flushActiveUsage(),
+    );
 
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -95,6 +117,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _usageTimer?.cancel();
     _otaController.removeListener(_onOtaStateChanged);
     if (_ownsOtaController) {
       _otaController.dispose();
@@ -111,8 +134,42 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  void _flushActiveUsage() {
+    if (!mounted) return;
+    final now = DateTime.now();
+    final last = _lastActiveTick;
+    _lastActiveTick = now;
+    if (last == null) return;
+    final secs = now.difference(last).inSeconds.clamp(0, 300);
+    if (secs > 0) {
+      widget.store.recordActiveSeconds(secs, at: now);
+    }
+  }
+
   void _onAuthStateChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    final user = _authSync.user;
+    if (user != null &&
+        _authSync.needsOnboarding &&
+        !_accountSheetOpen &&
+        !_onboardingModalOpen &&
+        _promptedOnboardingUid != user.uid) {
+      _promptedOnboardingUid = user.uid;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted || _accountSheetOpen || _onboardingModalOpen) return;
+        if (!_authSync.needsOnboarding) return;
+        _onboardingModalOpen = true;
+        try {
+          await showProfileOnboardingSheet(
+            context: context,
+            authSync: _authSync,
+          );
+        } finally {
+          _onboardingModalOpen = false;
+        }
+      });
+    }
   }
 
   void _onOtaStateChanged() {
@@ -164,9 +221,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused ||
+    if (state == AppLifecycleState.resumed) {
+      _lastActiveTick = DateTime.now();
+    } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
+      _flushActiveUsage();
       widget.store.flushPersist();
       if (widget.store.isVaultUnlocked) {
         widget.store.lockVault();
@@ -437,31 +497,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                   onTap: () async {
                     Navigator.pop(ctx);
-                    if (!note.inVault &&
-                        widget.store.hasVaultPin &&
-                        !widget.store.isVaultUnlocked) {
-                      setState(() {
-                        _bottomView = _BottomView.notesHome;
-                        _selectedTopTab = HomeCategoryTab.vault;
-                      });
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Unlock Vault first to move notes inside.'),
-                        ),
+                    if (!note.inVault) {
+                      final unlocked = await ensureVaultUnlockedWithPrompt(
+                        context: context,
+                        store: widget.store,
                       );
-                      return;
-                    }
-                    if (!note.inVault && !widget.store.hasVaultPin) {
-                      setState(() {
-                        _bottomView = _BottomView.notesHome;
-                        _selectedTopTab = HomeCategoryTab.vault;
-                      });
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Create a Vault PIN first.'),
-                        ),
-                      );
-                      return;
+                      if (!unlocked || !mounted) return;
                     }
                     await widget.store.toggleVault(note.id, !note.inVault);
                   },
@@ -503,6 +544,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final inkPrimary = AppColors.inkPrimaryOf(context);
     final borderSubtle = AppColors.borderSubtleOf(context);
     final canDelete = widget.store.collections.length > 1;
+    final palette = AppColors.paletteOf(context, col.colorId);
 
     showModalBottomSheet<void>(
       context: context,
@@ -526,13 +568,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Text(
-                  '${col.emoji} ${col.name}',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: inkPrimary,
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(col.iconData, size: 20, color: palette.foldColor),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        col.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: inkPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 ListTile(
@@ -545,30 +598,45 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
                 ListTile(
                   leading: const Icon(Icons.edit_outlined),
-                  title: const Text('Rename / Edit color'),
+                  title: const Text('Rename / Edit icon & color'),
                   onTap: () {
                     Navigator.pop(ctx);
                     _showCollectionDialog(existing: col);
                   },
                 ),
-                if (canDelete)
-                  ListTile(
-                    leading: const Icon(
-                      Icons.delete_outline_rounded,
-                      color: AppColors.unimpCoral,
-                    ),
-                    title: const Text(
-                      'Delete Collection',
-                      style: TextStyle(color: AppColors.unimpCoral),
-                    ),
-                    subtitle: const Text(
-                      'Notes will be moved to your first remaining collection',
-                    ),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      widget.store.deleteCollection(col.id);
-                    },
+                ListTile(
+                  key: Key('col_delete_${col.id}'),
+                  enabled: canDelete,
+                  leading: Icon(
+                    Icons.delete_outline_rounded,
+                    color: canDelete ? AppColors.unimpCoral : borderSubtle,
                   ),
+                  title: Text(
+                    'Delete Collection',
+                    style: TextStyle(
+                      color: canDelete ? AppColors.unimpCoral : borderSubtle,
+                    ),
+                  ),
+                  subtitle: Text(
+                    canDelete
+                        ? 'Notes will be moved to your first remaining collection'
+                        : 'Keep at least 1 collection in your workspace',
+                  ),
+                  onTap: !canDelete
+                      ? null
+                      : () {
+                          Navigator.pop(ctx);
+                          final deleted = widget.store.deleteCollection(col.id);
+                          if (deleted && mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content:
+                                    Text('Deleted collection "${col.name}"'),
+                              ),
+                            );
+                          }
+                        },
+                ),
               ],
             ),
           ),
@@ -740,10 +808,172 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _openAccountSheet() {
+    _accountSheetOpen = true;
     showLoginAccountSheet(
       context: context,
       authSync: _authSync,
       store: widget.store,
+    ).whenComplete(() {
+      _accountSheetOpen = false;
+    });
+  }
+
+  void _showProDialog(ProFeature feature) {
+    showProFeatureDialog(
+      context: context,
+      feature: feature,
+      isSignedIn: _authSync.isSignedIn,
+      onOpenLogin: _openAccountSheet,
+    );
+  }
+
+  void _handleLongPressNote(StickyNote note) {
+    if (!_hasPro) {
+      _showProDialog(ProFeature.bunchSelect);
+      return;
+    }
+    setState(() {
+      _isReorderMode = false;
+      if (!_selectedNoteIds.add(note.id)) {
+        _selectedNoteIds.remove(note.id);
+      }
+    });
+  }
+
+  void _handleTapNote(StickyNote note) {
+    if (_selectedNoteIds.isNotEmpty) {
+      setState(() {
+        if (!_selectedNoteIds.add(note.id)) {
+          _selectedNoteIds.remove(note.id);
+        }
+      });
+      return;
+    }
+    showNoteEditorSheet(
+      context: context,
+      store: widget.store,
+      existingNote: note,
+    );
+  }
+
+  Future<void> _openBunchEdit() async {
+    if (_selectedNoteIds.isEmpty) return;
+    final changed = await showBunchEditSheet(
+      context: context,
+      store: widget.store,
+      selectedNoteIds: Set<String>.from(_selectedNoteIds),
+    );
+    if (changed == true && mounted) {
+      setState(() => _selectedNoteIds.clear());
+    }
+  }
+
+  void _deleteSelectedBunch() {
+    if (_selectedNoteIds.isEmpty) return;
+    final ids = _selectedNoteIds.toList(growable: false);
+    final count = widget.store.batchDeleteNotes(ids);
+    setState(() => _selectedNoteIds.clear());
+    if (count > 0 && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 5),
+            content: Text('Moved $count notes to Trash'),
+            action: SnackBarAction(
+              label: 'UNDO',
+              onPressed: () {
+                for (final id in ids) {
+                  widget.store.restoreFromTrash(id);
+                }
+              },
+            ),
+          ),
+        );
+    }
+  }
+
+  Widget _buildBunchSelectionBar(List<StickyNote> visibleNotes) {
+    final softBg = AppColors.surfaceSoftOf(context);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final visibleIds = visibleNotes.map((n) => n.id).toSet();
+    final activeCount = _selectedNoteIds.intersection(visibleIds).length;
+    final allSelected =
+        visibleNotes.isNotEmpty && activeCount == visibleNotes.length;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
+        key: const Key('bunch_action_bar'),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: softBg,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: AppColors.impGreen.withOpacity(0.5),
+          ),
+        ),
+        child: Row(
+          children: [
+            IconButton(
+              key: const Key('bunch_clear_btn'),
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              tooltip: 'Cancel selection',
+              onPressed: () => setState(() => _selectedNoteIds.clear()),
+              icon: Icon(Icons.close_rounded, size: 18, color: inkPrimary),
+            ),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                '${_selectedNoteIds.length} selected',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: inkPrimary,
+                ),
+              ),
+            ),
+            TextButton(
+              key: const Key('bunch_select_all_btn'),
+              onPressed: () {
+                setState(() {
+                  if (allSelected) {
+                    _selectedNoteIds.clear();
+                  } else {
+                    _selectedNoteIds.addAll(visibleIds);
+                  }
+                });
+              },
+              child: Text(
+                allSelected ? 'Clear' : 'Select All',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ),
+            IconButton(
+              key: const Key('bunch_edit_btn'),
+              tooltip: 'Bunch Edit',
+              onPressed: _openBunchEdit,
+              icon: const Icon(
+                Icons.edit_note_rounded,
+                size: 21,
+                color: AppColors.vaultIndigo,
+              ),
+            ),
+            IconButton(
+              key: const Key('bunch_delete_btn'),
+              tooltip: 'Bunch Delete',
+              onPressed: _deleteSelectedBunch,
+              icon: const Icon(
+                Icons.delete_outline_rounded,
+                size: 20,
+                color: AppColors.unimpCoral,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -805,16 +1035,24 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         Row(
           children: [
             Expanded(
-              child: Text(
-                'Slide Notes',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 25,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.7,
-                  color: inkPrimary,
-                ),
+              child: Row(
+                children: [
+                  const SlideNotesLogoMark(size: 28),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      'Slide Notes',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 21.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.7,
+                        color: inkPrimary,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             IconButton(
@@ -995,7 +1233,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
         CategoryPillBar(
           selectedTab: _selectedTopTab,
-          onSelect: (tab) => setState(() => _selectedTopTab = tab),
+          onSelect: (tab) => setState(() {
+            _selectedNoteIds.clear();
+            _selectedTopTab = tab;
+          }),
           allCount: widget.store.totalPublicCount,
           impCount: widget.store.impCount,
           collectionsCount: widget.store.collections.length,
@@ -1072,11 +1313,47 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           plainCount: plainCount,
           viewMode: widget.store.viewMode,
           onViewModeChanged: (m) => widget.store.setViewMode(m),
+          hasPro: _hasPro,
+          onProFeatureRequested: _showProDialog,
+          isReorderMode: _isReorderMode,
+          onToggleReorder: (v) => setState(() {
+            _isReorderMode = v;
+            if (v) _selectedNoteIds.clear();
+          }),
         ),
         const SizedBox(height: 14),
+        if (_authSync.isSyncing && notes.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: ShimmerScope(
+              child: Container(
+                key: const Key('cloud_sync_skeleton_bar'),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.surfaceSoftOf(context),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(
+                  children: [
+                    ShimmerBox(width: 14, height: 14, borderRadius: 7),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: ShimmerBox(height: 10, borderRadius: 5),
+                    ),
+                    SizedBox(width: 24),
+                    ShimmerBox(width: 54, height: 10, borderRadius: 5),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        if (_selectedNoteIds.isNotEmpty) _buildBunchSelectionBar(notes),
         Expanded(
-          child: notes.isEmpty
-              ? _buildEmptyNotesState(
+          child: (_authSync.isSyncing && notes.isEmpty)
+              ? NotesGridSkeleton(viewMode: widget.store.viewMode)
+              : notes.isEmpty
+                  ? _buildEmptyNotesState(
                   title: _searchQuery.isNotEmpty ||
                           _contentFilter != NoteContentFilter.all
                       ? 'No matching notes'
@@ -1086,16 +1363,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ? 'Try a different filter or search keyword.'
                       : 'Tap + to jot down a sticky note, or switch filter.',
                 )
-              : DraggableNotesGrid(
+                  : DraggableNotesGrid(
                   store: widget.store,
                   notes: notes,
                   viewMode: widget.store.viewMode,
                   showStackBackOnFirst: true,
-                  onTapNote: (note) => showNoteEditorSheet(
-                    context: context,
-                    store: widget.store,
-                    existingNote: note,
-                  ),
+                  isReorderMode: _isReorderMode,
+                  isSelectionMode: _selectedNoteIds.isNotEmpty,
+                  selectedNoteIds: _selectedNoteIds,
+                  onTapNote: _handleTapNote,
+                  onLongPressNote: _handleLongPressNote,
                   onMenuNote: _showNoteQuickActions,
                 ),
         ),
@@ -1128,11 +1405,21 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           plainCount: plainCount,
           viewMode: widget.store.viewMode,
           onViewModeChanged: (m) => widget.store.setViewMode(m),
+          hasPro: _hasPro,
+          onProFeatureRequested: _showProDialog,
+          isReorderMode: _isReorderMode,
+          onToggleReorder: (v) => setState(() {
+            _isReorderMode = v;
+            if (v) _selectedNoteIds.clear();
+          }),
         ),
         const SizedBox(height: 14),
+        if (_selectedNoteIds.isNotEmpty) _buildBunchSelectionBar(notes),
         Expanded(
-          child: notes.isEmpty
-              ? Center(
+          child: (_authSync.isSyncing && notes.isEmpty)
+              ? NotesGridSkeleton(viewMode: widget.store.viewMode)
+              : notes.isEmpty
+                  ? Center(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Column(
@@ -1194,11 +1481,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   store: widget.store,
                   notes: notes,
                   viewMode: widget.store.viewMode,
-                  onTapNote: (note) => showNoteEditorSheet(
-                    context: context,
-                    store: widget.store,
-                    existingNote: note,
-                  ),
+                  isReorderMode: _isReorderMode,
+                  isSelectionMode: _selectedNoteIds.isNotEmpty,
+                  selectedNoteIds: _selectedNoteIds,
+                  onTapNote: _handleTapNote,
+                  onLongPressNote: _handleLongPressNote,
                   onMenuNote: _showNoteQuickActions,
                 ),
         ),
@@ -1226,35 +1513,54 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       itemBuilder: (context, index) {
         if (index == cols.length) {
           return GestureDetector(
-            onTap: () => _showCollectionDialog(),
-            child: Container(
-              decoration: BoxDecoration(
-                color: cardBg,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(
-                  color: borderSubtle,
-                  width: 1.5,
-                ),
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    Icons.create_new_folder_outlined,
-                    size: 30,
-                    color: inkSecondary,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'New Collection',
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w600,
-                      color: inkPrimary,
+            key: const Key('new_collection_tile'),
+            onTap: () {
+              if (!_hasPro) {
+                _showProDialog(ProFeature.collectionCreate);
+                return;
+              }
+              _showCollectionDialog();
+            },
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: cardBg,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: borderSubtle,
+                        width: 1.5,
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.create_new_folder_outlined,
+                          size: 30,
+                          color: inkSecondary,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          'New Collection',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: inkPrimary,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
+                ),
+                if (!_hasPro)
+                  const Positioned(
+                    top: 10,
+                    right: 10,
+                    child: ProBadgePill(compact: true),
+                  ),
+              ],
             ),
           );
         }
@@ -1267,6 +1573,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         final palette = AppColors.paletteOf(context, col.colorId);
 
         return GestureDetector(
+          key: Key('col_card_${col.id}'),
           onLongPress: () => _showCollectionOptions(col),
           onTap: () {
             Navigator.of(context).push(
@@ -1274,6 +1581,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 builder: (_) => CollectionDetailScreen(
                   store: widget.store,
                   collection: col,
+                  hasPro: _hasPro,
+                  isSignedIn: _authSync.isSignedIn,
+                  onOpenLogin: _openAccountSheet,
+                  onEditCollection: (c) => _showCollectionDialog(existing: c),
                   onJumpToImp: () {
                     setState(() {
                       _bottomView = _BottomView.notesHome;
@@ -1293,19 +1604,33 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               drawShadow: true,
             ),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 14, 16),
+              padding: const EdgeInsets.fromLTRB(14, 14, 10, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      Text(col.emoji, style: const TextStyle(fontSize: 24)),
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: palette.foldColor.withOpacity(0.14),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          col.iconData,
+                          size: 20,
+                          color: palette.foldColor,
+                        ),
+                      ),
                       const Spacer(),
                       GestureDetector(
+                        key: Key('col_slide_${col.id}'),
                         onTap: () => _openSlideNotes(collectionId: col.id),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
+                            horizontal: 7,
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
@@ -1330,6 +1655,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 ),
                               ),
                             ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      GestureDetector(
+                        key: Key('col_menu_${col.id}'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => _showCollectionOptions(col),
+                        child: Padding(
+                          padding: const EdgeInsets.all(4),
+                          child: Icon(
+                            Icons.more_vert_rounded,
+                            size: 18,
+                            color: palette.mutedColor,
                           ),
                         ),
                       ),
@@ -1434,6 +1773,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           },
         ),
         const SizedBox(height: 14),
+        if (_selectedNoteIds.isNotEmpty) _buildBunchSelectionBar(notes),
         Expanded(
           child: notes.isEmpty
               ? _buildEmptyNotesState(
@@ -1445,11 +1785,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               : DraggableNotesGrid(
                   store: widget.store,
                   notes: notes,
-                  onTapNote: (note) => showNoteEditorSheet(
-                    context: context,
-                    store: widget.store,
-                    existingNote: note,
-                  ),
+                  isReorderMode: _isReorderMode,
+                  isSelectionMode: _selectedNoteIds.isNotEmpty,
+                  selectedNoteIds: _selectedNoteIds,
+                  onTapNote: _handleTapNote,
+                  onLongPressNote: _handleLongPressNote,
                   onMenuNote: _showNoteQuickActions,
                 ),
         ),
@@ -1521,23 +1861,35 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        _authSync.isSignedIn
-                            ? _authSync.user!.displayName
-                            : 'Cloud Account & Login',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: inkPrimary,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              _authSync.isSignedIn
+                                  ? _authSync.user!.displayName
+                                  : 'Google Account & Sync',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: inkPrimary,
+                              ),
+                            ),
+                          ),
+                          if (ProAccess.isAdmin(_authSync.user)) ...[
+                            const SizedBox(width: 6),
+                            const ProBadgePill(compact: true),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(
                         _authSync.isSignedIn
-                            ? '${_authSync.user!.email} • Tap to sync'
-                            : 'Sign in with Email or Google to sync notes',
+                            ? (_authSync.user!.isProfileComplete
+                                ? '@${_authSync.user!.username} • ${_authSync.user!.profession}'
+                                : '${_authSync.user!.email} • Tap to complete profile')
+                            : 'Sign in with Google to sync & unlock profile',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 12, color: inkSecondary),
@@ -1664,6 +2016,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 18),
+          InsightsAnalyticsPanel(
+            store: widget.store,
+            hasPro: _hasPro,
+            onRequestHeatmapPro: () =>
+                _showProDialog(ProFeature.analyticsHeatmap),
           ),
           const SizedBox(height: 18),
           Container(
@@ -1917,7 +2276,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 activeIcon: Icons.bar_chart_rounded,
                 selected: _bottomView == _BottomView.stats,
                 tooltip: 'Insights',
-                onTap: () => setState(() => _bottomView = _BottomView.stats),
+                onTap: () {
+                  _flushActiveUsage();
+                  setState(() => _bottomView = _BottomView.stats);
+                },
               ),
             ],
           ),
@@ -1941,26 +2303,17 @@ class _CollectionEditorDialog extends StatefulWidget {
 }
 
 class _CollectionEditorDialogState extends State<_CollectionEditorDialog> {
-  static const List<String> _emojis = [
-    '📌',
-    '💡',
-    '🎬',
-    '⚡',
-    '🌿',
-    '🚀',
-    '📚',
-    '💼',
-  ];
-
   late final TextEditingController _nameController;
-  late String _selectedEmoji;
+  late String _selectedIconId;
   late String _selectedColor;
 
   @override
   void initState() {
     super.initState();
     _nameController = TextEditingController(text: widget.existing?.name ?? '');
-    _selectedEmoji = widget.existing?.emoji ?? '📌';
+    _selectedIconId = CollectionIcons.normalizeId(
+      widget.existing?.emoji ?? CollectionIcons.all.first.id,
+    );
     _selectedColor = widget.existing?.colorId ?? 'pink';
   }
 
@@ -1976,6 +2329,7 @@ class _CollectionEditorDialogState extends State<_CollectionEditorDialog> {
     final softBg = AppColors.surfaceSoftOf(context);
     final inkPrimary = AppColors.inkPrimaryOf(context);
     final inkSecondary = AppColors.inkSecondaryOf(context);
+    final borderSubtle = AppColors.borderSubtleOf(context);
     final isEdit = widget.existing != null;
 
     return AlertDialog(
@@ -1997,6 +2351,7 @@ class _CollectionEditorDialogState extends State<_CollectionEditorDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             TextField(
+              key: const Key('col_name_field'),
               controller: _nameController,
               autofocus: true,
               textCapitalization: TextCapitalization.words,
@@ -2013,7 +2368,7 @@ class _CollectionEditorDialogState extends State<_CollectionEditorDialog> {
             ),
             const SizedBox(height: 14),
             Text(
-              'Icon',
+              'Icon (20 vector icons)',
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
@@ -2024,26 +2379,38 @@ class _CollectionEditorDialogState extends State<_CollectionEditorDialog> {
             Wrap(
               spacing: 8,
               runSpacing: 8,
-              children: _emojis.map((e) {
-                final active = e == _selectedEmoji;
-                return GestureDetector(
-                  onTap: () => setState(() => _selectedEmoji = e),
-                  child: Container(
-                    width: 38,
-                    height: 38,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: active ? inkPrimary : softBg,
-                      borderRadius: BorderRadius.circular(10),
+              children: CollectionIcons.all.map((preset) {
+                final active = preset.id == _selectedIconId;
+                return Tooltip(
+                  message: preset.label,
+                  child: GestureDetector(
+                    key: Key('col_icon_${preset.id}'),
+                    onTap: () => setState(() => _selectedIconId = preset.id),
+                    child: Container(
+                      width: 38,
+                      height: 38,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: active ? inkPrimary : softBg,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(
+                          color: active ? inkPrimary : borderSubtle,
+                          width: 1,
+                        ),
+                      ),
+                      child: Icon(
+                        preset.icon,
+                        size: 20,
+                        color: active ? canvasBg : inkPrimary,
+                      ),
                     ),
-                    child: Text(e, style: const TextStyle(fontSize: 18)),
                   ),
                 );
               }).toList(),
             ),
             const SizedBox(height: 14),
             Text(
-              'Theme Color',
+              'Theme Color (10 shades)',
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w600,
@@ -2053,9 +2420,11 @@ class _CollectionEditorDialogState extends State<_CollectionEditorDialog> {
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
+              runSpacing: 8,
               children: AppColors.palettesFor(context).map((p) {
                 final active = p.id == _selectedColor;
                 return GestureDetector(
+                  key: Key('col_color_${p.id}'),
                   onTap: () => setState(() => _selectedColor = p.id),
                   child: Container(
                     width: 30,
@@ -2065,9 +2434,16 @@ class _CollectionEditorDialogState extends State<_CollectionEditorDialog> {
                       shape: BoxShape.circle,
                       border: Border.all(
                         color: active ? inkPrimary : p.foldColor,
-                        width: active ? 2.2 : 1.2,
+                        width: active ? 2.4 : 1.2,
                       ),
                     ),
+                    child: active
+                        ? Icon(
+                            Icons.check_rounded,
+                            size: 14,
+                            color: p.textColor,
+                          )
+                        : null,
                   ),
                 );
               }).toList(),
@@ -2081,6 +2457,7 @@ class _CollectionEditorDialogState extends State<_CollectionEditorDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
+          key: const Key('col_save_btn'),
           style: FilledButton.styleFrom(
             backgroundColor: inkPrimary,
             foregroundColor: canvasBg,
@@ -2092,14 +2469,14 @@ class _CollectionEditorDialogState extends State<_CollectionEditorDialog> {
               widget.store.updateCollection(
                 widget.existing!.copyWith(
                   name: name,
-                  emoji: _selectedEmoji,
+                  emoji: _selectedIconId,
                   colorId: _selectedColor,
                 ),
               );
             } else {
               widget.store.addCollection(
                 name: name,
-                emoji: _selectedEmoji,
+                emoji: _selectedIconId,
                 colorId: _selectedColor,
               );
             }

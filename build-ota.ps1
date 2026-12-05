@@ -85,7 +85,7 @@ foreach ($jdk in $jdk11Candidates) {
         $env:JAVA_HOME = $jdk
         $env:Path = "$jdk\bin;$env:Path"
         $jdkForward = $jdk.Replace('\', '/')
-        $env:GRADLE_OPTS = "-Dorg.gradle.java.home=$jdkForward"
+        $env:GRADLE_OPTS = "-Dorg.gradle.java.home=$jdkForward -Dorg.gradle.daemon=false"
         Write-Host "Using JDK 11 for Gradle build: $jdk" -ForegroundColor DarkGray
         break
     }

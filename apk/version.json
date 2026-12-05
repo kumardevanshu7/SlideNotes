@@ -1,10 +1,35 @@
 {
-    "versionCode":  2,
-    "versionName":  "1.1.0",
+    "versionCode":  4,
+    "versionName":  "1.2.1",
     "apkUrl":  "https://raw.githubusercontent.com/kumardevanshu7/SlideNotes/main/apk/SlideNotes.apk",
-    "notes":  "Interactive checkbox editor, Login \u0026 Cloud Sync, dropdown Points/Checkbox filters, and 5 view modes",
-    "updatedAt":  "2026-12-04T21:36:44Z",
+    "notes":  "New Slide Notes mascot app icon, launch splash \u0026 silky shimmer skeleton loading",
+    "updatedAt":  "2026-12-05T08:40:53Z",
     "releases":  [
+                     {
+                         "versionCode":  4,
+                         "versionName":  "1.2.1",
+                         "updatedAt":  "2026-12-05T08:40:53Z",
+                         "points":  [
+                                        "New Slide Notes mascot launcher icon (Android adaptive + round + legacy mipmaps)",
+                                        "Branded native launch splash screen \u0026 header logo across Home, Login, and OTA screens",
+                                        "Silky shimmer skeleton loading for cold startup, cloud sync, Vault PIN decrypt \u0026 OTA checks",
+                                        "Includes all v1.2.0 features: Smart Slide Resurface, IMP Green Levels, Bunch Edit \u0026 Insights Heatmap"
+                                    ]
+                     },
+                     {
+                         "versionCode":  3,
+                         "versionName":  "1.2.0",
+                         "updatedAt":  "2026-12-05T08:30:11Z",
+                         "points":  [
+                                        "Collections: 1-tap menu to edit/delete + 20 crisp vector icons \u0026 10 sticky shades",
+                                        "Home cards: larger outer checkbox tap area + card hold Bunch Edit \u0026 Bunch Delete",
+                                        "Reorder Notes moved cleanly into View dropdown alongside Listing/1-2-3 Col",
+                                        "Vault PIN prompt now unlocks/creates inline from Note Editor \u0026 Quick Actions",
+                                        "Google-only Sign-In with Profile Onboarding (username, gender, profession)",
+                                        "Insights Analytics: daily streak, active time tracker \u0026 16-week GitHub heatmap",
+                                        "Smart Slide Resurface (1d/3d/7d) with progressive green IMP level-up shades \u0026 1x/2x/3x badges"
+                                    ]
+                     },
                      {
                          "versionCode":  2,
                          "versionName":  "1.1.0",

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/ota_update_service.dart';
 import '../theme/app_theme.dart';
+import 'skeleton_loaders.dart';
 
 /// Renders the interactive OTA modal dialog for every sealed [OtaUiState].
 class OtaUpdateDialog extends StatelessWidget {
@@ -63,9 +64,9 @@ class OtaUpdateDialog extends StatelessWidget {
         return Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(height: 8),
-            const CircularProgressIndicator(strokeWidth: 2.8),
-            const SizedBox(height: 16),
+            const SizedBox(height: 4),
+            const SlideNotesLogoMark(size: 44),
+            const SizedBox(height: 12),
             Text(
               'Checking for Updates',
               style: TextStyle(
@@ -80,6 +81,8 @@ class OtaUpdateDialog extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: inkSecondary),
             ),
+            const SizedBox(height: 16),
+            const CardListSkeleton(rows: 2),
           ],
         );
 

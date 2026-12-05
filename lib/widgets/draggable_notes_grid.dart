@@ -12,13 +12,19 @@ import 'sticky_note_card.dart';
 /// - 1 Column (`NotesViewMode.grid1`)
 /// - 2 Columns (`NotesViewMode.grid2`)
 /// - 3 Columns (`NotesViewMode.grid3`)
-/// Every layout preserves drag-and-drop reordering and live checklist toggling.
+///
+/// Supports holding cards for Bunch Selection (default mobile gesture) OR
+/// drag-and-drop reordering when `isReorderMode` is active!
 class DraggableNotesGrid extends StatefulWidget {
   final NotesStore store;
   final List<StickyNote> notes;
   final NotesViewMode viewMode;
   final bool showStackBackOnFirst;
+  final bool isReorderMode;
+  final bool isSelectionMode;
+  final Set<String> selectedNoteIds;
   final ValueChanged<StickyNote> onTapNote;
+  final ValueChanged<StickyNote>? onLongPressNote;
   final ValueChanged<StickyNote> onMenuNote;
 
   const DraggableNotesGrid({
@@ -27,7 +33,11 @@ class DraggableNotesGrid extends StatefulWidget {
     required this.notes,
     this.viewMode = NotesViewMode.grid2,
     this.showStackBackOnFirst = false,
+    this.isReorderMode = false,
+    this.isSelectionMode = false,
+    this.selectedNoteIds = const {},
     required this.onTapNote,
+    this.onLongPressNote,
     required this.onMenuNote,
   });
 
@@ -137,7 +147,7 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
       child: GridView.builder(
         key: Key('notes_grid_${widget.viewMode.name}'),
         controller: _scrollController,
-        padding: const EdgeInsets.only(top: 2, bottom: 96),
+        padding: const EdgeInsets.only(top: 6, bottom: 96),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: crossAxisCount,
           crossAxisSpacing: spacing,
@@ -148,18 +158,32 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
         itemBuilder: (context, index) {
           final note = widget.notes[index];
           final colLabel = widget.store.collectionName(note.collectionId);
+          final isSelected = widget.selectedNoteIds.contains(note.id);
 
           final card = StickyNoteCard(
+            key: Key('note_card_${note.id}'),
             note: note,
             collectionLabel: colLabel,
-            showStackBack:
-                widget.showStackBackOnFirst && index == 0 && !compact,
+            showStackBack: widget.showStackBackOnFirst &&
+                index == 0 &&
+                !compact &&
+                !widget.isSelectionMode,
             compact: compact,
             maxVisiblePoints: maxPoints,
+            isSelectionMode: widget.isSelectionMode,
+            isSelected: isSelected,
             onTap: () => widget.onTapNote(note),
+            onLongPress: widget.isReorderMode
+                ? null
+                : () {
+                    HapticFeedback.mediumImpact();
+                    widget.onLongPressNote?.call(note);
+                  },
             onMenuTap: () => widget.onMenuNote(note),
             onToggleChecklistLine: (idx) => _toggleChecklist(note, idx),
           );
+
+          if (!widget.isReorderMode) return card;
 
           return _wrapWithDragTarget(
             note: note,
@@ -199,20 +223,32 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
       child: ListView.separated(
         key: const Key('notes_list_view'),
         controller: _scrollController,
-        padding: const EdgeInsets.only(top: 4, bottom: 96),
+        padding: const EdgeInsets.only(top: 6, bottom: 96),
         itemCount: widget.notes.length,
         separatorBuilder: (_, __) => const SizedBox(height: 14),
         itemBuilder: (context, index) {
           final note = widget.notes[index];
           final colLabel = widget.store.collectionName(note.collectionId);
+          final isSelected = widget.selectedNoteIds.contains(note.id);
 
           final tile = StickyNoteListTile(
+            key: Key('note_list_${note.id}'),
             note: note,
             collectionLabel: colLabel,
+            isSelectionMode: widget.isSelectionMode,
+            isSelected: isSelected,
             onTap: () => widget.onTapNote(note),
+            onLongPress: widget.isReorderMode
+                ? null
+                : () {
+                    HapticFeedback.mediumImpact();
+                    widget.onLongPressNote?.call(note);
+                  },
             onMenuTap: () => widget.onMenuNote(note),
             onToggleChecklistLine: (idx) => _toggleChecklist(note, idx),
           );
+
+          if (!widget.isReorderMode) return tile;
 
           return _wrapWithDragTarget(
             note: note,
@@ -277,25 +313,39 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
           child: ListView.separated(
             key: const Key('notes_horizontal_view'),
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.only(left: 4, right: 24, bottom: 10),
+            padding: const EdgeInsets.only(left: 4, top: 6, right: 24, bottom: 10),
             itemCount: widget.notes.length,
             separatorBuilder: (_, __) => const SizedBox(width: 16),
             itemBuilder: (context, index) {
               final note = widget.notes[index];
               final colLabel = widget.store.collectionName(note.collectionId);
+              final isSelected = widget.selectedNoteIds.contains(note.id);
 
               final card = SizedBox(
                 width: cardWidth,
                 child: StickyNoteCard(
+                  key: Key('note_horiz_${note.id}'),
                   note: note,
                   collectionLabel: colLabel,
-                  showStackBack: widget.showStackBackOnFirst && index == 0,
+                  showStackBack: widget.showStackBackOnFirst &&
+                      index == 0 &&
+                      !widget.isSelectionMode,
                   maxVisiblePoints: 6,
+                  isSelectionMode: widget.isSelectionMode,
+                  isSelected: isSelected,
                   onTap: () => widget.onTapNote(note),
+                  onLongPress: widget.isReorderMode
+                      ? null
+                      : () {
+                          HapticFeedback.mediumImpact();
+                          widget.onLongPressNote?.call(note);
+                        },
                   onMenuTap: () => widget.onMenuNote(note),
                   onToggleChecklistLine: (idx) => _toggleChecklist(note, idx),
                 ),
               );
+
+              if (!widget.isReorderMode) return card;
 
               return _wrapWithDragTarget(
                 note: note,
@@ -359,7 +409,7 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
           child: LongPressDraggable<String>(
             key: Key('draggable_${note.id}'),
             data: note.id,
-            delay: const Duration(milliseconds: 200),
+            delay: const Duration(milliseconds: 180),
             onDragStarted: () => HapticFeedback.mediumImpact(),
             onDragEnd: (_) => _stopAutoScroll(),
             onDragUpdate: !enableEdgeAutoScroll

@@ -4,12 +4,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slide_notes/main.dart';
+import 'package:slide_notes/models/collection_icons.dart';
 import 'package:slide_notes/models/note_models.dart';
 import 'package:slide_notes/screens/home_screen.dart';
+import 'package:slide_notes/screens/slide_notes_screen.dart';
 import 'package:slide_notes/services/auth_sync_service.dart';
 import 'package:slide_notes/services/ota_update_service.dart';
+import 'package:slide_notes/services/pro_access.dart';
 import 'package:slide_notes/state/notes_store.dart';
 import 'package:slide_notes/theme/app_theme.dart';
+import 'package:slide_notes/widgets/skeleton_loaders.dart';
 
 Future<NotesStore> _createInMemoryStore() async {
   final store = NotesStore(useCryptoIsolate: false);
@@ -494,11 +498,17 @@ void main() {
       expect(find.text('Vault Locked'), findsOneWidget);
     });
 
-    testWidgets('Long-press dragging a sticky note reorders notes in the grid',
+    testWidgets('Reorder Mode dragging a sticky note reorders notes in the grid',
         (WidgetTester tester) async {
       _usePhoneViewport(tester);
       final store = await _createInMemoryStore();
       await tester.pumpWidget(SlideNotesApp(store: store));
+      await tester.pumpAndSettle();
+
+      // Enable Reorder Mode from the View dropdown before dragging
+      await tester.tap(find.byKey(const Key('view_mode_dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('view_mode_opt_reorder')));
       await tester.pumpAndSettle();
 
       final firstBefore = store.publicNotes[0].id;
@@ -702,14 +712,57 @@ void main() {
     });
 
     testWidgets(
-        'Dropdown filters separate Points vs Checkbox and View dropdown switches Listing/Horizontal/1-2-3 Col',
+        'Dropdown filters separate Points vs Checkbox and View dropdown enforces Pro on Horizontal/3-Col',
         (WidgetTester tester) async {
       _usePhoneViewport(tester);
       final store = await _createInMemoryStore();
-      await tester.pumpWidget(SlideNotesApp(store: store));
+      final backend = _FakeAuthSyncBackend(
+        initialUser: const AuthUserProfile(
+          uid: 'admin_1',
+          email: ProAccess.adminEmail,
+          displayName: 'Kumar Devanshu',
+          username: 'devanshu',
+          gender: 'Male',
+          profession: 'Developer',
+        ),
+      );
+      final authSync = AuthSyncService(store: store, backend: backend);
+      final otaBridge = _FakeOtaPlatformBridge()
+        ..nextCheckResult = const OtaVersionInfo(
+          currentVersionCode: 1,
+          currentVersionName: '1.0.0',
+          versionCode: 1,
+          versionName: '1.0.0',
+          apkUrl: '',
+          notes: '',
+          updatedAt: '',
+          mirrorSource: 'GitHub',
+          hasUpdate: false,
+          releases: [],
+        );
+      final otaController = OtaUpdateController(bridge: otaBridge);
+      addTearDown(() async {
+        authSync.dispose();
+        await backend.dispose();
+        otaController.dispose();
+        await otaBridge.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          home: HomeScreen(
+            store: store,
+            otaController: otaController,
+            authSync: authSync,
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
-      // Switch View Mode via dropdown -> Listing, Horizontal, 1 Col, 3 Col
+      // Admin unlocks Listing, Horizontal, 3 Col, 1 Col
       await tester.tap(find.byKey(const Key('view_mode_dropdown')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('view_mode_opt_list')));
@@ -756,11 +809,14 @@ void main() {
     });
 
     testWidgets(
-        'Login header button signs in user, syncs public cloud notes without Vault leaks, and signs out',
+        'Google-only login launches Profile Onboarding, syncs cloud notes without Vault leaks, and unlocks Admin Pro',
         (WidgetTester tester) async {
       _usePhoneViewport(tester);
       final store = await _createInMemoryStore();
-      final backend = _FakeAuthSyncBackend();
+      final backend = _FakeAuthSyncBackend(
+        googleEmail: ProAccess.adminEmail,
+        googleDisplayName: 'Kumar Devanshu',
+      );
       backend.remoteNotes = [
         StickyNote(
           id: 'cloud_1',
@@ -822,19 +878,26 @@ void main() {
       await tester.tap(find.byKey(const Key('account_header_btn')));
       await tester.pumpAndSettle();
 
+      // Local Email/Password fields are removed — only Google Sign-In
+      expect(find.byKey(const Key('login_email_field')), findsNothing);
+      await tester.tap(find.byKey(const Key('login_google_btn')));
+      await tester.pumpAndSettle();
+
+      // Onboarding modal appears for incomplete profile
+      expect(find.byKey(const Key('onboard_name_field')), findsOneWidget);
       await tester.enterText(
-        find.byKey(const Key('login_email_field')),
-        'devanshu@example.com',
+        find.byKey(const Key('onboard_username_field')),
+        'devanshu3001',
       );
-      await tester.enterText(
-        find.byKey(const Key('login_password_field')),
-        'secret123',
-      );
-      await tester.tap(find.byKey(const Key('login_submit_btn')));
+      await tester.tap(find.byKey(const Key('onboard_gender_Male')));
+      await tester.tap(find.byKey(const Key('onboard_prof_Developer')));
+      await tester.ensureVisible(find.byKey(const Key('onboard_save_btn')));
+      await tester.tap(find.byKey(const Key('onboard_save_btn')));
       await tester.pumpAndSettle();
 
       expect(authSync.isSignedIn, isTrue);
-      expect(find.text('devanshu@example.com'), findsOneWidget);
+      expect(authSync.user?.isProfileComplete, isTrue);
+      expect(ProAccess.hasPro(authSync.user), isTrue);
       expect(
         store.publicNotes.any((n) => n.id == 'cloud_1'),
         isTrue,
@@ -844,10 +907,284 @@ void main() {
         isFalse,
       );
 
+      // Open account sheet & sign out cleanly
+      await tester.tap(find.byKey(const Key('account_header_btn')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('account_signout_btn')));
       await tester.pumpAndSettle();
       expect(authSync.isSignedIn, isFalse);
-      expect(find.text('Sign In'), findsWidgets);
+      expect(find.byKey(const Key('login_google_btn')), findsOneWidget);
+    });
+
+    testWidgets(
+        'Outer checkbox toggles directly, Vault PIN prompt works inside Note Editor, and IMP shade levels up on re-swipe',
+        (WidgetTester tester) async {
+      _usePhoneViewport(tester);
+      final store = await _createInMemoryStore();
+      await tester.pumpWidget(SlideNotesApp(store: store));
+      await tester.pumpAndSettle();
+
+      // 1. Toggle checkbox directly on Home card without opening sheet
+      expect(find.byKey(const Key('card_check_seed_3_0')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('card_check_seed_3_0')));
+      await tester.pumpAndSettle();
+      final todo = store.publicNotes.firstWhere((n) => n.id == 'seed_3');
+      expect(todo.content, contains('[x] book stylist'));
+
+      // 2. Open plain note -> tap Vault chip when Vault has no PIN -> setup PIN dialog pops cleanly
+      await tester.tap(find.text('Thrift Store Fashion'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('editor_vault_chip')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('vault_setup_dialog')), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const Key('vault_setup_pin_field')),
+        '1234',
+      );
+      await tester.enterText(
+        find.byKey(const Key('vault_setup_confirm_field')),
+        '1234',
+      );
+      await tester.tap(find.byKey(const Key('vault_setup_submit_btn')));
+      await tester.pumpAndSettle();
+      expect(store.isVaultUnlocked, isTrue);
+      await tester.tap(find.byKey(const Key('editor_save_btn')));
+      await tester.pumpAndSettle();
+      expect(store.vaultNotes.any((n) => n.title == 'Thrift Store Fashion'), isTrue);
+
+      // 3. Re-swiping an already-IMP note levels up impLevel -> progressive green badge
+      final impTarget = store.importantNotes.first;
+      expect(find.byKey(Key('imp_level_badge_${impTarget.id}')), findsOneWidget);
+      store.classifyNote(impTarget.id, NoteImportance.important);
+      await tester.pumpAndSettle();
+      final leveled = store.publicNotes.firstWhere((n) => n.id == impTarget.id);
+      expect(leveled.impLevel, greaterThanOrEqualTo(2));
+      expect(find.text('${leveled.effectiveImpLevel}×'), findsWidgets);
+    });
+
+    testWidgets(
+        'Collections 1-tap delete works, 20 vector icons & 10 colors render, and Bunch Select + Analytics lock for non-admin vs unlock for Admin',
+        (WidgetTester tester) async {
+      _usePhoneViewport(tester);
+      final store = await _createInMemoryStore();
+      expect(CollectionIcons.all.length, 20);
+      expect(AppColors.lightPalettes.length, 10);
+      expect(AppColors.darkPalettes.length, 10);
+
+      // Smart resurface intervals check (1d / 3d / 7d)
+      final lvl1 = store.importantNotes.first.copyWith(impLevel: 1);
+      final lvl2 = lvl1.copyWith(impLevel: 2);
+      final lvl3 = lvl1.copyWith(impLevel: 3);
+      expect(NotesStore.resurfaceIntervalFor(lvl1), const Duration(days: 1));
+      expect(NotesStore.resurfaceIntervalFor(lvl2), const Duration(days: 3));
+      expect(NotesStore.resurfaceIntervalFor(lvl3), const Duration(days: 7));
+
+      // Non-admin user sees Pro modal for Bunch Select & Analytics Heatmap
+      final nonAdminBackend = _FakeAuthSyncBackend(
+        initialUser: const AuthUserProfile(
+          uid: 'user_2',
+          email: 'regular@example.com',
+          displayName: 'Regular User',
+          username: 'reg',
+          gender: 'Female',
+          profession: 'Student',
+        ),
+      );
+      final nonAdminAuth =
+          AuthSyncService(store: store, backend: nonAdminBackend);
+      final otaBridge = _FakeOtaPlatformBridge()
+        ..nextCheckResult = const OtaVersionInfo(
+          currentVersionCode: 1,
+          currentVersionName: '1.0.0',
+          versionCode: 1,
+          versionName: '1.0.0',
+          apkUrl: '',
+          notes: '',
+          updatedAt: '',
+          mirrorSource: 'GitHub',
+          hasUpdate: false,
+          releases: [],
+        );
+      final otaController = OtaUpdateController(bridge: otaBridge);
+      addTearDown(() async {
+        nonAdminAuth.dispose();
+        await nonAdminBackend.dispose();
+        otaController.dispose();
+        await otaBridge.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          home: HomeScreen(
+            store: store,
+            otaController: otaController,
+            authSync: nonAdminAuth,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.longPress(find.byKey(Key('note_card_${store.publicNotes[0].id}')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pro_feature_dialog')), findsOneWidget);
+      await tester.tap(find.text('Got it'));
+      await tester.pumpAndSettle();
+
+      // Insights Analytics Heatmap is Pro-locked for non-admin
+      await tester.tap(find.byKey(const Key('nav_stats_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('analytics_streak_card')), findsOneWidget);
+      expect(find.byKey(const Key('analytics_time_card')), findsOneWidget);
+      await tester.ensureVisible(find.byKey(const Key('heatmap_pro_lock')));
+      await tester.tap(find.byKey(const Key('heatmap_pro_lock')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pro_feature_dialog')), findsOneWidget);
+      await tester.tap(find.text('Got it'));
+      await tester.pumpAndSettle();
+
+      // Switch signed-in user to Admin (kumardevanshu3001@gmail.com) -> unlocks Pro
+      nonAdminBackend.emitUser(
+        const AuthUserProfile(
+          uid: 'admin_1',
+          email: ProAccess.adminEmail,
+          displayName: 'Kumar Devanshu',
+          username: 'devanshu',
+          gender: 'Male',
+          profession: 'Developer',
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Return to Notes Home -> Admin can Bunch Select, Edit, & Delete
+      await tester.tap(find.byKey(const Key('nav_notes_btn')));
+      await tester.pumpAndSettle();
+      final n0 = store.publicNotes[0];
+      final n1 = store.publicNotes[1];
+      await tester.longPress(find.byKey(Key('note_card_${n0.id}')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bunch_action_bar')), findsOneWidget);
+      await tester.tap(find.byKey(Key('note_card_${n1.id}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('bunch_edit_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('bunch_status_important')));
+      await tester.tap(find.byKey(const Key('bunch_apply_btn')));
+      await tester.pumpAndSettle();
+      expect(
+        store.publicNotes.firstWhere((n) => n.id == n0.id).importance,
+        NoteImportance.important,
+      );
+
+      // Admin opens Collections -> deletes Creative Reels via visible menu -> opens New Collection dialog with 20 icons & 10 colors
+      await tester.tap(find.text('Collections'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('col_menu_creative_reels')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('col_delete_creative_reels')));
+      await tester.pumpAndSettle();
+      expect(
+        store.collections.any((c) => c.id == 'creative_reels'),
+        isFalse,
+      );
+
+      await tester.ensureVisible(find.byKey(const Key('new_collection_tile')));
+      await tester.tap(find.byKey(const Key('new_collection_tile')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('col_icon_ic_bookmark')), findsOneWidget);
+      expect(find.byKey(const Key('col_color_coral')), findsOneWidget);
+
+      // Drain 2s debounced cloud sync timer from deleteCollection before teardown
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'SlideNotesScreen smart resurface queue levels up IMP shade from 1x to 2x on swipe right',
+        (WidgetTester tester) async {
+      _usePhoneViewport(tester);
+      final store = await _createInMemoryStore();
+      final col = store.addCollection(
+        name: 'Smart Test',
+        emoji: 'ic_bulb',
+        colorId: 'mint',
+      );
+      final created = store.addNote(
+        title: 'Due IMP Note',
+        content: 'Re-review for level up',
+        collectionId: col.id,
+        colorId: 'butter',
+        importance: NoteImportance.important,
+      );
+      store.updateNote(
+        created.copyWith(
+          impLevel: 1,
+          swipedAt: DateTime.now().subtract(const Duration(days: 2)),
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          home: SlideNotesScreen(
+            store: store,
+            initialCollectionId: col.id,
+            initialScope: DeckScope.smartDueOnly,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(Key('imp_level_badge_${created.id}')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('slide_right_btn')));
+      await tester.pumpAndSettle();
+
+      final leveled = store.publicNotes.firstWhere((n) => n.id == created.id);
+      expect(leveled.impLevel, 2);
+    });
+
+    testWidgets(
+        'Logo branding renders in Home header and shimmer skeleton loaders render cleanly across view modes',
+        (WidgetTester tester) async {
+      _usePhoneViewport(tester);
+      final store = await _createInMemoryStore();
+
+      await tester.pumpWidget(SlideNotesApp(store: store));
+      await tester.pumpAndSettle();
+      expect(find.byType(SlideNotesLogoMark), findsOneWidget);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          home: const AppStartupSkeletonScreen(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byKey(const Key('startup_skeleton_screen')), findsOneWidget);
+      expect(find.byType(SlideNotesLogoMark), findsOneWidget);
+      expect(find.byKey(const Key('notes_grid_skeleton')), findsOneWidget);
+
+      for (final mode in NotesViewMode.values) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.lightTheme,
+            darkTheme: AppTheme.darkTheme,
+            themeMode: ThemeMode.light,
+            home: Scaffold(
+              body: NotesGridSkeleton(viewMode: mode),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byKey(const Key('notes_grid_skeleton')), findsOneWidget);
+      }
     });
   });
 }
@@ -856,8 +1193,22 @@ class _FakeAuthSyncBackend implements AuthSyncBackend {
   final StreamController<AuthUserProfile?> _authCtrl =
       StreamController<AuthUserProfile?>.broadcast();
   AuthUserProfile? _current;
+  final String googleEmail;
+  final String googleDisplayName;
+  final Map<String, AuthUserProfile> _savedProfiles = {};
   List<StickyNote> remoteNotes = [];
   List<NoteCollection> remoteCollections = [];
+
+  _FakeAuthSyncBackend({
+    AuthUserProfile? initialUser,
+    this.googleEmail = 'google@example.com',
+    this.googleDisplayName = 'Google User',
+  }) : _current = initialUser;
+
+  void emitUser(AuthUserProfile? user) {
+    _current = user;
+    _authCtrl.add(user);
+  }
 
   Future<void> dispose() => _authCtrl.close();
 
@@ -871,46 +1222,30 @@ class _FakeAuthSyncBackend implements AuthSyncBackend {
   AuthUserProfile? get currentUser => _current;
 
   @override
-  Future<AuthUserProfile> signInWithEmail(String email, String password) async {
-    _current = AuthUserProfile(
-      uid: 'uid_test_1',
-      email: email,
-      displayName: email.split('@').first,
-      provider: 'password',
-    );
-    _authCtrl.add(_current);
-    return _current!;
-  }
-
-  @override
-  Future<AuthUserProfile> registerWithEmail(
-    String email,
-    String password,
-    String displayName,
-  ) async {
-    _current = AuthUserProfile(
-      uid: 'uid_test_1',
-      email: email,
-      displayName: displayName.isEmpty ? email.split('@').first : displayName,
-      provider: 'password',
-    );
-    _authCtrl.add(_current);
-    return _current!;
-  }
-
-  @override
-  Future<void> sendPasswordReset(String email) async {}
-
-  @override
   Future<AuthUserProfile> signInWithGoogle() async {
-    _current = const AuthUserProfile(
-      uid: 'uid_google_1',
-      email: 'google@example.com',
-      displayName: 'Google User',
-      provider: 'google',
-    );
+    final existing = _savedProfiles['uid_google_1'];
+    _current = existing ??
+        AuthUserProfile(
+          uid: 'uid_google_1',
+          email: googleEmail,
+          displayName: googleDisplayName,
+          provider: 'google',
+        );
     _authCtrl.add(_current);
     return _current!;
+  }
+
+  @override
+  Future<AuthUserProfile> saveProfileDetails(AuthUserProfile profile) async {
+    _savedProfiles[profile.uid] = profile;
+    _current = profile;
+    _authCtrl.add(_current);
+    return profile;
+  }
+
+  @override
+  Future<AuthUserProfile?> fetchProfileDetails(AuthUserProfile baseUser) async {
+    return _savedProfiles[baseUser.uid] ?? baseUser;
   }
 
   @override

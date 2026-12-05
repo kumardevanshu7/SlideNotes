@@ -3,6 +3,7 @@ import '../models/note_models.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/checklist_items_editor.dart';
+import '../widgets/vault_pin_dialog.dart';
 
 class FullPageNoteScreen extends StatefulWidget {
   final NotesStore store;
@@ -499,6 +500,25 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
                                     ? NoteImportance.unreviewed
                                     : NoteImportance.important;
                           });
+                        },
+                      ),
+                      const SizedBox(width: 10),
+                      _ToolbarActionChip(
+                        key: const Key('fullpage_vault_btn'),
+                        icon: _inVault
+                            ? Icons.lock_rounded
+                            : Icons.lock_outline_rounded,
+                        label: 'Vault',
+                        active: _inVault,
+                        onTap: () async {
+                          if (!_inVault) {
+                            final ok = await ensureVaultUnlockedWithPrompt(
+                              context: context,
+                              store: widget.store,
+                            );
+                            if (!mounted || !ok) return;
+                          }
+                          setState(() => _inVault = !_inVault);
                         },
                       ),
                       const SizedBox(width: 10),

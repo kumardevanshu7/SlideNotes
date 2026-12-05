@@ -9,6 +9,7 @@ import '../widgets/sticky_note_card.dart';
 
 enum DeckScope {
   allInScope,
+  smartDueOnly,
   unreviewedOnly,
   unimportantOnly,
 }
@@ -84,11 +85,18 @@ class _SlideNotesScreenState extends State<SlideNotesScreen>
   }
 
   void _rebuildDeck({bool resetCounters = true}) {
-    final notes = widget.store.deckNotes(
-      collectionId: _selectedCollectionId,
-      unreviewedOnly: _scope == DeckScope.unreviewedOnly,
-      unimportantOnly: _scope == DeckScope.unimportantOnly,
-    );
+    final List<StickyNote> notes;
+    if (_scope == DeckScope.smartDueOnly) {
+      notes = widget.store.smartDueDeckNotes(
+        collectionId: _selectedCollectionId,
+      );
+    } else {
+      notes = widget.store.deckNotes(
+        collectionId: _selectedCollectionId,
+        unreviewedOnly: _scope == DeckScope.unreviewedOnly,
+        unimportantOnly: _scope == DeckScope.unimportantOnly,
+      );
+    }
     setState(() {
       _deck = List<StickyNote>.from(notes);
       if (resetCounters) {
@@ -105,6 +113,11 @@ class _SlideNotesScreenState extends State<SlideNotesScreen>
   }
 
   String get _headerTitle {
+    if (_scope == DeckScope.smartDueOnly) {
+      return _selectedCollectionId == null
+          ? 'Smart Queue'
+          : '${widget.store.collectionName(_selectedCollectionId!)} · Smart';
+    }
     if (_scope == DeckScope.unimportantOnly) {
       return _selectedCollectionId == null
           ? 'Unimportant'
@@ -206,11 +219,19 @@ class _SlideNotesScreenState extends State<SlideNotesScreen>
       if (record != null) _undoStack.add(record);
       if (swipeRight) {
         _sessionImpCount++;
-        _statusMessage = 'Saved to IMP Notes ★';
+        final newLvl = record?.newImpLevel ?? 1;
+        if (swipedCard.importance == NoteImportance.important) {
+          final nextDays = newLvl == 2 ? 3 : 7;
+          _statusMessage = 'Leveled Up! IMP $newLvl× (${nextDays}d review) ★';
+        } else if (swipedCard.importance == NoteImportance.unimportant) {
+          _statusMessage = 'Promoted to IMP 1× ★';
+        } else {
+          _statusMessage = 'Saved to IMP 1× ★';
+        }
         _statusIsPositive = true;
       } else {
         _sessionUnimpCount++;
-        _statusMessage = 'Moved to Unimportant';
+        _statusMessage = 'Moved to Later (resurfaces in 3d)';
         _statusIsPositive = false;
       }
       _dragOffset = Offset.zero;
@@ -342,8 +363,8 @@ class _SlideNotesScreenState extends State<SlideNotesScreen>
                 ),
                 const SizedBox(height: 14),
                 _CategoryPickerTile(
-                  emoji: '🗂️',
-                  title: 'All Notes',
+                  icon: Icons.layers_outlined,
+                  title: 'All Notes (Smart Order)',
                   subtitle: '${widget.store.totalPublicCount} notes',
                   selected: _selectedCollectionId == null &&
                       _scope == DeckScope.allInScope,
@@ -355,7 +376,21 @@ class _SlideNotesScreenState extends State<SlideNotesScreen>
                   },
                 ),
                 _CategoryPickerTile(
-                  emoji: '✨',
+                  icon: Icons.schedule_rounded,
+                  title: 'Smart Resurface Queue',
+                  subtitle:
+                      '${widget.store.smartDueDeckNotes().length} due for review / level-up',
+                  selected: _selectedCollectionId == null &&
+                      _scope == DeckScope.smartDueOnly,
+                  onTap: () {
+                    Navigator.pop(ctx);
+                    _selectedCollectionId = null;
+                    _scope = DeckScope.smartDueOnly;
+                    _rebuildDeck();
+                  },
+                ),
+                _CategoryPickerTile(
+                  icon: Icons.auto_awesome_outlined,
                   title: 'Unreviewed Only',
                   subtitle: '${widget.store.unreviewedCount} waiting to slide',
                   selected: _selectedCollectionId == null &&
@@ -368,7 +403,7 @@ class _SlideNotesScreenState extends State<SlideNotesScreen>
                   },
                 ),
                 _CategoryPickerTile(
-                  emoji: '📥',
+                  icon: Icons.move_to_inbox_outlined,
                   title: 'Review Unimportant',
                   subtitle: '${widget.store.unimportantCount} marked later',
                   selected: _selectedCollectionId == null &&
@@ -395,7 +430,7 @@ class _SlideNotesScreenState extends State<SlideNotesScreen>
                         final count =
                             widget.store.notesForCollection(col.id).length;
                         return _CategoryPickerTile(
-                          emoji: col.emoji,
+                          icon: col.iconData,
                           title: col.name,
                           subtitle: '$count notes',
                           selected: _selectedCollectionId == col.id &&
@@ -904,7 +939,9 @@ class _DeckStickyCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = AppColors.paletteOf(context, note.colorId);
+    final palette = resolveNoteCardPalette(context, note);
+    final impLevel = note.effectiveImpLevel;
+    final isDue = NotesStore.isNoteDueForSlide(note);
     final rightAmount = dragProgress > 0 ? dragProgress.clamp(0.0, 1.0) : 0.0;
     final leftAmount = dragProgress < 0 ? (-dragProgress).clamp(0.0, 1.0) : 0.0;
 
@@ -913,6 +950,8 @@ class _DeckStickyCard extends StatelessWidget {
       borderColor = AppColors.impGreen.withOpacity(0.55 * rightAmount);
     } else if (leftAmount > 0.12) {
       borderColor = AppColors.unimpCoral.withOpacity(0.55 * leftAmount);
+    } else if (impLevel > 0) {
+      borderColor = palette.foldColor.withOpacity(impLevel >= 2 ? 0.65 : 0.42);
     }
 
     return SizedBox(
@@ -929,6 +968,7 @@ class _DeckStickyCard extends StatelessWidget {
           borderWidth: 2.2,
         ),
         child: Stack(
+          clipBehavior: Clip.none,
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(26, 24, 26, 30),
@@ -958,29 +998,30 @@ class _DeckStickyCard extends StatelessWidget {
                       const Spacer(),
                       if (note.importance == NoteImportance.important)
                         Container(
+                          key: Key('imp_level_badge_${note.id}'),
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
+                            horizontal: 9,
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: AppColors.impGreen.withOpacity(0.14),
+                            color: palette.foldColor.withOpacity(0.22),
                             borderRadius: BorderRadius.circular(20),
                           ),
-                          child: const Row(
+                          child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               Icon(
                                 Icons.star_rounded,
                                 size: 13,
-                                color: AppColors.impGreen,
+                                color: palette.textColor,
                               ),
-                              SizedBox(width: 3),
+                              const SizedBox(width: 3),
                               Text(
-                                'IMP',
+                                'IMP $impLevel×${isDue ? ' · Due' : ''}',
                                 style: TextStyle(
                                   fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.impGreen,
+                                  fontWeight: FontWeight.w800,
+                                  color: palette.textColor,
                                 ),
                               ),
                             ],
@@ -997,7 +1038,7 @@ class _DeckStickyCard extends StatelessWidget {
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(
-                            'Unimportant',
+                            isDue ? 'Revisit Later' : 'Later',
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w600,
@@ -1244,14 +1285,14 @@ class _MiniRoundButton extends StatelessWidget {
 }
 
 class _CategoryPickerTile extends StatelessWidget {
-  final String emoji;
+  final IconData icon;
   final String title;
   final String subtitle;
   final bool selected;
   final VoidCallback onTap;
 
   const _CategoryPickerTile({
-    required this.emoji,
+    required this.icon,
     required this.title,
     required this.subtitle,
     required this.selected,
@@ -1277,7 +1318,7 @@ class _CategoryPickerTile extends StatelessWidget {
           color: selected ? canvasBg : softBg,
           borderRadius: BorderRadius.circular(12),
         ),
-        child: Text(emoji, style: const TextStyle(fontSize: 19)),
+        child: Icon(icon, size: 20, color: inkPrimary),
       ),
       title: Text(
         title,

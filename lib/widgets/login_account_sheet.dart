@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import '../services/auth_sync_service.dart';
+import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import 'profile_onboarding_sheet.dart';
 import 'sign_in_sheet.dart';
+import 'skeleton_loaders.dart';
 
 Future<void> showLoginAccountSheet({
   required BuildContext context,
@@ -34,14 +37,8 @@ class _LoginAccountSheet extends StatefulWidget {
 }
 
 class _LoginAccountSheetState extends State<_LoginAccountSheet> {
-  final TextEditingController _nameController = TextEditingController();
-  final TextEditingController _emailController = TextEditingController();
-  final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _cloudPassphraseController =
       TextEditingController();
-
-  bool _isCreateMode = false;
-  bool _obscurePassword = true;
   String? _localMessage;
 
   @override
@@ -52,57 +49,38 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
 
   @override
   void dispose() {
-    _nameController.dispose();
-    _emailController.dispose();
-    _passwordController.dispose();
     _cloudPassphraseController.dispose();
     super.dispose();
   }
 
-  Future<void> _submitEmailAuth() async {
-    final email = _emailController.text.trim();
-    final pass = _passwordController.text;
-    final name = _nameController.text.trim();
-    if (email.isEmpty || !email.contains('@')) {
-      setState(() => _localMessage = 'Please enter a valid email address.');
-      return;
-    }
-    if (pass.length < 6) {
-      setState(() => _localMessage = 'Password must be at least 6 characters.');
-      return;
-    }
+  Future<void> _handleGoogleSignIn() async {
     setState(() => _localMessage = null);
-
-    final ok = _isCreateMode
-        ? await widget.authSync.registerWithEmail(email, pass, name)
-        : await widget.authSync.signInWithEmail(email, pass);
-
-    if (ok && mounted) {
-      setState(() {
-        _localMessage = _isCreateMode
-            ? 'Account created & notes synced!'
-            : 'Signed in & synced!';
-      });
-    }
-  }
-
-  Future<void> _forgotPassword() async {
-    final email = _emailController.text.trim();
-    if (email.isEmpty || !email.contains('@')) {
-      setState(
-          () => _localMessage = 'Enter your email first to receive reset link.');
-      return;
-    }
-    final ok = await widget.authSync.sendPasswordReset(email);
-    if (ok && mounted) {
-      setState(() => _localMessage = 'Password reset email sent to $email.');
+    final ok = await widget.authSync.signInWithGoogle();
+    if (!ok || !mounted) return;
+    if (widget.authSync.needsOnboarding) {
+      Navigator.of(context).pop();
+      await showProfileOnboardingSheet(
+        context: context,
+        authSync: widget.authSync,
+      );
+    } else {
+      setState(() => _localMessage = 'Signed in with Google & synced!');
     }
   }
 
   Future<void> _uploadCloudBackup() async {
+    if (!ProAccess.hasPro(widget.authSync.user)) {
+      await showProFeatureDialog(
+        context: context,
+        feature: ProFeature.cloudEncryptedBackup,
+        isSignedIn: widget.authSync.isSignedIn,
+      );
+      return;
+    }
     final pass = _cloudPassphraseController.text.trim();
     if (pass.length < 4) {
-      setState(() => _localMessage = 'Enter a backup passphrase (min 4 chars).');
+      setState(
+          () => _localMessage = 'Enter a backup passphrase (min 4 chars).');
       return;
     }
     final ok = await widget.authSync.uploadEncryptedBackup(pass);
@@ -113,9 +91,18 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
   }
 
   Future<void> _restoreCloudBackup() async {
+    if (!ProAccess.hasPro(widget.authSync.user)) {
+      await showProFeatureDialog(
+        context: context,
+        feature: ProFeature.cloudEncryptedBackup,
+        isSignedIn: widget.authSync.isSignedIn,
+      );
+      return;
+    }
     final pass = _cloudPassphraseController.text.trim();
     if (pass.length < 4) {
-      setState(() => _localMessage = 'Enter your backup passphrase to decrypt.');
+      setState(
+          () => _localMessage = 'Enter your backup passphrase to decrypt.');
       return;
     }
     final count = await widget.authSync.restoreEncryptedBackup(pass);
@@ -140,6 +127,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
         final user = widget.authSync.user;
         final busy = widget.authSync.isBusy || widget.authSync.isSyncing;
         final err = widget.authSync.lastError;
+        final hasPro = ProAccess.hasPro(user);
 
         return Padding(
           padding: EdgeInsets.only(bottom: bottomInset),
@@ -172,17 +160,19 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                       Row(
                         children: [
                           Container(
-                            width: 46,
-                            height: 46,
+                            width: 52,
+                            height: 52,
+                            padding: const EdgeInsets.all(7),
                             decoration: BoxDecoration(
-                              color: AppColors.vaultIndigo.withOpacity(0.14),
-                              borderRadius: BorderRadius.circular(14),
+                              color: AppColors.isDark(context)
+                                  ? const Color(0xFF142A23)
+                                  : const Color(0xFFEFFCF6),
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(
+                                color: AppColors.impGreen.withOpacity(0.28),
+                              ),
                             ),
-                            child: const Icon(
-                              Icons.person_outline_rounded,
-                              size: 24,
-                              color: AppColors.vaultIndigo,
-                            ),
+                            child: const SlideNotesLogoMark(size: 36),
                           ),
                           const SizedBox(width: 14),
                           Expanded(
@@ -190,7 +180,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Account & Cloud Sync',
+                                  'Google Sign-In & Sync',
                                   style: TextStyle(
                                     fontSize: 20,
                                     fontWeight: FontWeight.w800,
@@ -198,9 +188,9 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                                     color: inkPrimary,
                                   ),
                                 ),
-                                const SizedBox(height: 2),
+                                const SizedBox(height: 3),
                                 Text(
-                                  'Sync public notes across devices. Vault stays end-to-end encrypted.',
+                                  'Sign in or create your Slide Notes profile securely with Google.',
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     color: inkSecondary,
@@ -211,107 +201,42 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 18),
-                      SizedBox(
+                      const SizedBox(height: 20),
+                      Container(
                         width: double.infinity,
-                        child: SegmentedButton<bool>(
-                          showSelectedIcon: false,
-                          segments: const [
-                            ButtonSegment(
-                              value: false,
-                              label: Text('Sign In'),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: softBg,
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'What you get with Google Sign-In',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: inkPrimary,
+                              ),
                             ),
-                            ButtonSegment(
-                              value: true,
-                              label: Text('Create Account'),
+                            const SizedBox(height: 8),
+                            Text(
+                              '• Sync public notes & collections across devices\n• Personalized username & profession profile\n• Vault stays locked & encrypted on your device',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.45,
+                                color: inkSecondary,
+                              ),
                             ),
                           ],
-                          selected: {_isCreateMode},
-                          onSelectionChanged: (s) {
-                            setState(() {
-                              _isCreateMode = s.first;
-                              _localMessage = null;
-                            });
-                            widget.authSync.clearError();
-                          },
                         ),
                       ),
-                      const SizedBox(height: 16),
-                      if (_isCreateMode) ...[
-                        TextField(
-                          key: const Key('login_name_field'),
-                          controller: _nameController,
-                          textCapitalization: TextCapitalization.words,
-                          style: TextStyle(color: inkPrimary),
-                          decoration: InputDecoration(
-                            labelText: 'Your Name',
-                            prefixIcon: const Icon(Icons.badge_outlined),
-                            filled: true,
-                            fillColor: softBg,
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                              borderSide: BorderSide.none,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-                      TextField(
-                        key: const Key('login_email_field'),
-                        controller: _emailController,
-                        keyboardType: TextInputType.emailAddress,
-                        autocorrect: false,
-                        style: TextStyle(color: inkPrimary),
-                        decoration: InputDecoration(
-                          labelText: 'Email Address',
-                          prefixIcon: const Icon(Icons.mail_outline_rounded),
-                          filled: true,
-                          fillColor: softBg,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            borderSide: BorderSide.none,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        key: const Key('login_password_field'),
-                        controller: _passwordController,
-                        obscureText: _obscurePassword,
-                        style: TextStyle(color: inkPrimary),
-                        decoration: InputDecoration(
-                          labelText: 'Password',
-                          prefixIcon: const Icon(Icons.lock_outline_rounded),
-                          suffixIcon: IconButton(
-                            onPressed: () => setState(
-                                () => _obscurePassword = !_obscurePassword),
-                            icon: Icon(_obscurePassword
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined),
-                          ),
-                          filled: true,
-                          fillColor: softBg,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            borderSide: BorderSide.none,
-                          ),
-                        ),
-                      ),
-                      if (!_isCreateMode)
-                        Align(
-                          alignment: Alignment.centerRight,
-                          child: TextButton(
-                            onPressed: busy ? null : _forgotPassword,
-                            child: const Text('Forgot password?'),
-                          ),
-                        )
-                      else
-                        const SizedBox(height: 12),
                       if (err != null || _localMessage != null) ...[
+                        const SizedBox(height: 14),
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.all(12),
-                          margin: const EdgeInsets.only(bottom: 12),
                           decoration: BoxDecoration(
                             color: err != null
                                 ? AppColors.unimpCoral.withOpacity(0.12)
@@ -330,10 +255,11 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                           ),
                         ),
                       ],
+                      const SizedBox(height: 18),
                       SizedBox(
                         width: double.infinity,
-                        child: FilledButton(
-                          key: const Key('login_submit_btn'),
+                        child: FilledButton.icon(
+                          key: const Key('login_google_btn'),
                           style: FilledButton.styleFrom(
                             backgroundColor: inkPrimary,
                             foregroundColor: canvasBg,
@@ -342,8 +268,8 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                               borderRadius: BorderRadius.circular(14),
                             ),
                           ),
-                          onPressed: busy ? null : _submitEmailAuth,
-                          child: busy
+                          onPressed: busy ? null : _handleGoogleSignIn,
+                          icon: busy
                               ? SizedBox(
                                   width: 18,
                                   height: 18,
@@ -352,62 +278,23 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                                     color: canvasBg,
                                   ),
                                 )
-                              : Text(
-                                  _isCreateMode ? 'Create Account' : 'Sign In',
-                                  style: const TextStyle(
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          Expanded(child: Divider(color: borderSubtle)),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: Text(
-                              'or',
-                              style: TextStyle(
-                                  fontSize: 12, color: inkSecondary),
-                            ),
-                          ),
-                          Expanded(child: Divider(color: borderSubtle)),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      SizedBox(
-                        width: double.infinity,
-                        child: OutlinedButton.icon(
-                          key: const Key('login_google_btn'),
-                          style: OutlinedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(vertical: 14),
-                            side: BorderSide(color: borderSubtle, width: 1.4),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                          onPressed: busy
-                              ? null
-                              : () => widget.authSync.signInWithGoogle(),
-                          icon: const Icon(Icons.g_mobiledata_rounded, size: 24),
+                              : const Icon(Icons.g_mobiledata_rounded, size: 26),
                           label: Text(
-                            'Continue with Google',
-                            style: TextStyle(
+                            busy ? 'Signing in...' : 'Continue with Google',
+                            style: const TextStyle(
+                              fontSize: 15,
                               fontWeight: FontWeight.w700,
-                              color: inkPrimary,
                             ),
                           ),
                         ),
                       ),
                     ] else ...[
-                      // Signed-in state
                       Row(
                         children: [
                           CircleAvatar(
                             radius: 24,
-                            backgroundColor: AppColors.impGreen.withOpacity(0.18),
+                            backgroundColor:
+                                AppColors.impGreen.withOpacity(0.18),
                             child: Text(
                               user.initials,
                               style: const TextStyle(
@@ -422,18 +309,30 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
-                                  user.displayName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 18,
-                                    fontWeight: FontWeight.w800,
-                                    color: inkPrimary,
-                                  ),
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        user.displayName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w800,
+                                          color: inkPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    if (hasPro) ...[
+                                      const SizedBox(width: 6),
+                                      const ProBadgePill(compact: true),
+                                    ],
+                                  ],
                                 ),
                                 Text(
-                                  user.email,
+                                  user.username.isNotEmpty
+                                      ? '@${user.username} • ${user.profession}'
+                                      : user.email,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -446,9 +345,8 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                           ),
                           TextButton.icon(
                             key: const Key('account_signout_btn'),
-                            onPressed: busy
-                                ? null
-                                : () => widget.authSync.signOut(),
+                            onPressed:
+                                busy ? null : () => widget.authSync.signOut(),
                             icon: const Icon(
                               Icons.logout_rounded,
                               size: 18,
@@ -461,7 +359,28 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 12),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton.icon(
+                          key: const Key('edit_profile_btn'),
+                          onPressed: busy
+                              ? null
+                              : () async {
+                                  await showProfileOnboardingSheet(
+                                    context: context,
+                                    authSync: widget.authSync,
+                                  );
+                                },
+                          icon: const Icon(Icons.edit_outlined, size: 16),
+                          label: Text(
+                            user.isProfileComplete
+                                ? 'Edit Profile (@${user.username})'
+                                : 'Complete Profile Onboarding',
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.all(14),
@@ -527,13 +446,23 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                         ),
                       ),
                       const SizedBox(height: 18),
-                      Text(
-                        'Encrypted Cloud Backup (Includes Vault)',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: inkPrimary,
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Encrypted Cloud Backup (Includes Vault)',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w700,
+                                color: inkPrimary,
+                              ),
+                            ),
+                          ),
+                          if (!hasPro) ...[
+                            const SizedBox(width: 8),
+                            const ProBadgePill(compact: true),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 4),
                       Text(
@@ -557,6 +486,10 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                         ),
                       ),
                       const SizedBox(height: 12),
+                      if (busy) ...[
+                        const CardListSkeleton(rows: 2),
+                        const SizedBox(height: 12),
+                      ],
                       if (err != null || _localMessage != null) ...[
                         Container(
                           width: double.infinity,
@@ -594,8 +527,12 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                                   borderRadius: BorderRadius.circular(14),
                                 ),
                               ),
-                              icon: const Icon(Icons.cloud_upload_outlined,
-                                  size: 18),
+                              icon: Icon(
+                                hasPro
+                                    ? Icons.cloud_upload_outlined
+                                    : Icons.workspace_premium_rounded,
+                                size: 18,
+                              ),
                               label: const Text('Upload Backup'),
                             ),
                           ),

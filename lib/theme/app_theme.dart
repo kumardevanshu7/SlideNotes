@@ -135,6 +135,42 @@ class AppColors {
       textColor: Color(0xFF17171B),
       mutedColor: Color(0xFF395064),
     ),
+    StickyPalette(
+      id: 'peach',
+      name: 'Peach',
+      background: Color(0xFFFFE1C6),
+      foldColor: Color(0xFFEA580C),
+      stackBack: Color(0xFFFAD1AD),
+      textColor: Color(0xFF17171B),
+      mutedColor: Color(0xFF63442F),
+    ),
+    StickyPalette(
+      id: 'coral',
+      name: 'Coral',
+      background: Color(0xFFFFD8DE),
+      foldColor: Color(0xFFE11D48),
+      stackBack: Color(0xFFFAC3CB),
+      textColor: Color(0xFF17171B),
+      mutedColor: Color(0xFF643B43),
+    ),
+    StickyPalette(
+      id: 'teal',
+      name: 'Teal',
+      background: Color(0xFFCCF5F1),
+      foldColor: Color(0xFF0D9488),
+      stackBack: Color(0xFFB7EAE5),
+      textColor: Color(0xFF17171B),
+      mutedColor: Color(0xFF2D5954),
+    ),
+    StickyPalette(
+      id: 'indigo',
+      name: 'Indigo',
+      background: Color(0xFFDBE2FF),
+      foldColor: Color(0xFF4F46E5),
+      stackBack: Color(0xFFC8D2FA),
+      textColor: Color(0xFF17171B),
+      mutedColor: Color(0xFF3A4166),
+    ),
   ];
 
   static const List<StickyPalette> darkPalettes = [
@@ -192,7 +228,109 @@ class AppColors {
       textColor: Color(0xFFEEF7FF),
       mutedColor: Color(0xFFA6C6E4),
     ),
+    StickyPalette(
+      id: 'peach',
+      name: 'Peach',
+      background: Color(0xFF2D1E15),
+      foldColor: Color(0xFFFB923C),
+      stackBack: Color(0xFF231710),
+      textColor: Color(0xFFFFF5ED),
+      mutedColor: Color(0xFFDDB79B),
+    ),
+    StickyPalette(
+      id: 'coral',
+      name: 'Coral',
+      background: Color(0xFF2F181F),
+      foldColor: Color(0xFFFB7185),
+      stackBack: Color(0xFF251218),
+      textColor: Color(0xFFFFF1F4),
+      mutedColor: Color(0xFFDDA5B0),
+    ),
+    StickyPalette(
+      id: 'teal',
+      name: 'Teal',
+      background: Color(0xFF132928),
+      foldColor: Color(0xFF2DD4BF),
+      stackBack: Color(0xFF0E201F),
+      textColor: Color(0xFFECFEFC),
+      mutedColor: Color(0xFF9AD4CD),
+    ),
+    StickyPalette(
+      id: 'indigo',
+      name: 'Indigo',
+      background: Color(0xFF181E35),
+      foldColor: Color(0xFF818CF8),
+      stackBack: Color(0xFF13172A),
+      textColor: Color(0xFFF0F3FF),
+      mutedColor: Color(0xFFAEB8E4),
+    ),
   ];
+
+  /// Progressive green level-up shades when an IMP note is reinforced (1×, 2×, 3×+).
+  static StickyPalette impLevelPalette(BuildContext context, int impLevel) {
+    final dark = isDark(context);
+    if (impLevel >= 3) {
+      return dark
+          ? const StickyPalette(
+              id: 'imp_l3',
+              name: 'IMP Level 3',
+              background: Color(0xFF0D442B),
+              foldColor: Color(0xFF10B981),
+              stackBack: Color(0xFF09321F),
+              textColor: Color(0xFFECFDF5),
+              mutedColor: Color(0xFFA7F3D0),
+            )
+          : const StickyPalette(
+              id: 'imp_l3',
+              name: 'IMP Level 3',
+              background: Color(0xFF8CE9B5),
+              foldColor: Color(0xFF059669),
+              stackBack: Color(0xFF73DC9F),
+              textColor: Color(0xFF062E1C),
+              mutedColor: Color(0xFF165B3A),
+            );
+    }
+    if (impLevel == 2) {
+      return dark
+          ? const StickyPalette(
+              id: 'imp_l2',
+              name: 'IMP Level 2',
+              background: Color(0xFF113825),
+              foldColor: Color(0xFF22C55E),
+              stackBack: Color(0xFF0C2A1C),
+              textColor: Color(0xFFECFDF5),
+              mutedColor: Color(0xFFA3E6C3),
+            )
+          : const StickyPalette(
+              id: 'imp_l2',
+              name: 'IMP Level 2',
+              background: Color(0xFFB5F2CC),
+              foldColor: Color(0xFF16A34A),
+              stackBack: Color(0xFF9EE8BA),
+              textColor: Color(0xFF0B321C),
+              mutedColor: Color(0xFF25613E),
+            );
+    }
+    return dark
+        ? const StickyPalette(
+            id: 'imp_l1',
+            name: 'IMP Level 1',
+            background: Color(0xFF152920),
+            foldColor: Color(0xFF34D378),
+            stackBack: Color(0xFF102019),
+            textColor: Color(0xFFEDFDF3),
+            mutedColor: Color(0xFFA1D3B6),
+          )
+        : const StickyPalette(
+            id: 'imp_l1',
+            name: 'IMP Level 1',
+            background: Color(0xFFD9F7E4),
+            foldColor: Color(0xFF22C55E),
+            stackBack: Color(0xFFC5ECD3),
+            textColor: Color(0xFF143420),
+            mutedColor: Color(0xFF355C45),
+          );
+  }
 
   static List<StickyPalette> palettesFor(BuildContext context) =>
       isDark(context) ? darkPalettes : lightPalettes;

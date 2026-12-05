@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/collection_icons.dart';
 import '../models/note_models.dart';
 import '../services/security_bridge.dart';
 import '../services/vault_crypto.dart';
@@ -57,6 +58,9 @@ class NotesStore extends ChangeNotifier {
   int _idCounter = 1000;
   String? loadRecoveryWarning;
   VoidCallback? onPublicDataChanged;
+  Map<String, int> _dailyActions = {};
+  Map<String, int> _dailySeconds = {};
+  int _unsavedActiveSeconds = 0;
 
   Timer? _persistTimer;
   List<int>? _inMemoryMasterKey;
@@ -207,11 +211,173 @@ class NotesStore extends ChangeNotifier {
     );
   }
 
+  static String dayKeyFor(DateTime dt) {
+    final m = dt.month.toString().padLeft(2, '0');
+    final d = dt.day.toString().padLeft(2, '0');
+    return '${dt.year}-$m-$d';
+  }
+
+  Map<String, int> get activityHeatmapCounts =>
+      Map.unmodifiable(_dailyActions);
+
+  int get todayActionsCount => _dailyActions[dayKeyFor(DateTime.now())] ?? 0;
+
+  int get todayActiveSeconds => _dailySeconds[dayKeyFor(DateTime.now())] ?? 0;
+
+  int get weekActiveSeconds {
+    final now = DateTime.now();
+    var sum = 0;
+    for (var i = 0; i < 7; i++) {
+      final key = dayKeyFor(now.subtract(Duration(days: i)));
+      sum += _dailySeconds[key] ?? 0;
+    }
+    return sum;
+  }
+
+  int get totalActiveSeconds =>
+      _dailySeconds.values.fold(0, (sum, v) => sum + v);
+
+  List<int> lastNDaysActiveSeconds(int days) {
+    final now = DateTime.now();
+    return List.generate(days, (idx) {
+      final d = now.subtract(Duration(days: days - 1 - idx));
+      return _dailySeconds[dayKeyFor(d)] ?? 0;
+    });
+  }
+
+  bool _isDayActive(String key) =>
+      (_dailyActions[key] ?? 0) > 0 || (_dailySeconds[key] ?? 0) >= 60;
+
+  int get currentStreakDays {
+    final today = DateTime.now();
+    final todayOnly = DateTime(today.year, today.month, today.day);
+    var streak = 0;
+    var cursor = _isDayActive(dayKeyFor(todayOnly))
+        ? todayOnly
+        : todayOnly.subtract(const Duration(days: 1));
+    while (_isDayActive(dayKeyFor(cursor))) {
+      streak++;
+      cursor = cursor.subtract(const Duration(days: 1));
+      if (streak > 3650) break;
+    }
+    return streak;
+  }
+
+  int get bestStreakDays {
+    final activeDates = <DateTime>[];
+    final keys = {..._dailyActions.keys, ..._dailySeconds.keys};
+    for (final k in keys) {
+      if (_isDayActive(k)) {
+        final parsed = DateTime.tryParse(k);
+        if (parsed != null) {
+          activeDates.add(DateTime(parsed.year, parsed.month, parsed.day));
+        }
+      }
+    }
+    if (activeDates.isEmpty) return 0;
+    activeDates.sort();
+    var best = 1;
+    var run = 1;
+    for (var i = 1; i < activeDates.length; i++) {
+      final diff = activeDates[i].difference(activeDates[i - 1]).inDays;
+      if (diff == 1) {
+        run++;
+        if (run > best) best = run;
+      } else if (diff > 1) {
+        run = 1;
+      }
+    }
+    return best;
+  }
+
+  void recordAction({int count = 1, DateTime? at}) {
+    if (count <= 0) return;
+    final k = dayKeyFor(at ?? DateTime.now());
+    _dailyActions[k] = (_dailyActions[k] ?? 0) + count;
+    _pruneOldStats();
+  }
+
+  void recordActiveSeconds(int seconds, {DateTime? at}) {
+    if (seconds <= 0) return;
+    final k = dayKeyFor(at ?? DateTime.now());
+    _dailySeconds[k] = (_dailySeconds[k] ?? 0) + seconds;
+    _unsavedActiveSeconds += seconds;
+    _pruneOldStats();
+    if (_unsavedActiveSeconds >= 30) {
+      _unsavedActiveSeconds = 0;
+      unawaited(_writeSettingsNow());
+    }
+    notifyListeners();
+  }
+
+  void _pruneOldStats() {
+    if (_dailyActions.length <= 180 && _dailySeconds.length <= 180) return;
+    final cutoff = DateTime.now().subtract(const Duration(days: 150));
+    _dailyActions.removeWhere((k, _) {
+      final dt = DateTime.tryParse(k);
+      return dt != null && dt.isBefore(cutoff);
+    });
+    _dailySeconds.removeWhere((k, _) {
+      final dt = DateTime.tryParse(k);
+      return dt != null && dt.isBefore(cutoff);
+    });
+  }
+
+  static Duration resurfaceIntervalFor(StickyNote note) {
+    switch (note.importance) {
+      case NoteImportance.unreviewed:
+        return Duration.zero;
+      case NoteImportance.unimportant:
+        return const Duration(days: 3);
+      case NoteImportance.important:
+        final lvl = note.effectiveImpLevel;
+        if (lvl <= 1) return const Duration(days: 1);
+        if (lvl == 2) return const Duration(days: 3);
+        return const Duration(days: 7);
+    }
+  }
+
+  static bool isNoteDueForSlide(StickyNote note, {DateTime? now}) {
+    if (note.importance == NoteImportance.unreviewed) return true;
+    final ref = note.swipedAt ?? note.updatedAt;
+    return (now ?? DateTime.now()).difference(ref) >=
+        resurfaceIntervalFor(note);
+  }
+
+  List<StickyNote> smartDueDeckNotes({String? collectionId}) {
+    final now = DateTime.now();
+    final base = _publicNotes.where((n) => !n.isDeleted);
+    final scoped = collectionId == null
+        ? base
+        : base.where((n) => n.collectionId == collectionId);
+
+    final unrev = _sorted(
+      scoped.where((n) => n.importance == NoteImportance.unreviewed),
+    );
+    final dueImp = scoped
+        .where((n) =>
+            n.importance == NoteImportance.important &&
+            isNoteDueForSlide(n, now: now))
+        .toList()
+      ..sort((a, b) => (a.swipedAt ?? a.updatedAt)
+          .compareTo(b.swipedAt ?? b.updatedAt));
+    final dueLater = scoped
+        .where((n) =>
+            n.importance == NoteImportance.unimportant &&
+            isNoteDueForSlide(n, now: now))
+        .toList()
+      ..sort((a, b) => (a.swipedAt ?? a.updatedAt)
+          .compareTo(b.swipedAt ?? b.updatedAt));
+
+    return [...unrev, ...dueImp, ...dueLater];
+  }
+
   List<StickyNote> deckNotes({
     String? collectionId,
     bool unreviewedOnly = false,
     bool unimportantOnly = false,
   }) {
+    final now = DateTime.now();
     final Iterable<StickyNote> base =
         _publicNotes.where((n) => !n.isDeleted);
     final Iterable<StickyNote> scoped = collectionId == null
@@ -228,10 +394,23 @@ class NotesStore extends ChangeNotifier {
         scoped.where((n) => n.importance == NoteImportance.unreviewed),
       );
     }
+
+    // Smart Slide order:
+    // 1) Unreviewed Inbox cards first
+    // 2) Due Important cards (resurfaced for Level-Up!)
+    // 3) Due Unimportant cards (resurfaced to reconsider)
+    // 4) Remaining Important & Unimportant cards
+    int bucketRank(StickyNote n) {
+      if (n.importance == NoteImportance.unreviewed) return 0;
+      final due = isNoteDueForSlide(n, now: now);
+      if (n.importance == NoteImportance.important) return due ? 1 : 3;
+      return due ? 2 : 4;
+    }
+
     final list = scoped.toList();
     list.sort((a, b) {
-      final impCmp = a.importance.index.compareTo(b.importance.index);
-      if (impCmp != 0) return impCmp;
+      final rankCmp = bucketRank(a).compareTo(bucketRank(b));
+      if (rankCmp != 0) return rankCmp;
       return a.sortOrder.compareTo(b.sortOrder);
     });
     return list;
@@ -288,6 +467,18 @@ class NotesStore extends ChangeNotifier {
         _cachedVaultCount = (m['cachedVaultCount'] as num?)?.toInt() ?? 0;
         final bStr = m['lastBackupAt'] as String?;
         _lastBackupAt = bStr != null ? DateTime.tryParse(bStr) : null;
+        final rawActions = m['dailyActions'];
+        if (rawActions is Map) {
+          _dailyActions = rawActions.map(
+            (k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0),
+          );
+        }
+        final rawSecs = m['dailySeconds'];
+        if (rawSecs is Map) {
+          _dailySeconds = rawSecs.map(
+            (k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0),
+          );
+        }
         return;
       } catch (_) {
         // Fall through to defaults/v1
@@ -542,6 +733,8 @@ class NotesStore extends ChangeNotifier {
       'lastPromptMs': _lastPromptMs,
       'cachedVaultCount': _cachedVaultCount,
       'lastBackupAt': _lastBackupAt?.toIso8601String(),
+      'dailyActions': _dailyActions,
+      'dailySeconds': _dailySeconds,
     });
     await _prefs!.setString(_settingsKey, payload);
   }
@@ -678,11 +871,13 @@ class NotesStore extends ChangeNotifier {
       collectionId: validCol,
       colorId: colorId,
       importance: importance,
+      impLevel: importance == NoteImportance.important ? 1 : 0,
       inVault: inVault,
       sortOrder: _nextTopSortOrder(targetList),
       createdAt: now,
       updatedAt: now,
     );
+    recordAction();
     if (inVault) {
       _vaultNotes.insert(0, note);
       unawaited(_writeVaultEncryptedNow());
@@ -696,10 +891,15 @@ class NotesStore extends ChangeNotifier {
 
   bool updateNote(StickyNote updated) {
     final safeCol = ensureValidCollection(updated.collectionId);
+    final resolvedLevel = updated.importance == NoteImportance.important
+        ? (updated.impLevel > 0 ? updated.impLevel : 1)
+        : 0;
     final cleaned = updated.copyWith(
       collectionId: safeCol,
+      impLevel: resolvedLevel,
       updatedAt: DateTime.now(),
     );
+    recordAction();
 
     final pubIdx = _publicNotes.indexWhere((n) => n.id == cleaned.id);
     if (pubIdx != -1) {
@@ -883,17 +1083,32 @@ class NotesStore extends ChangeNotifier {
     final index = _publicNotes.indexWhere((n) => n.id == noteId);
     if (index == -1) return null;
     final prev = _publicNotes[index];
+    final prevLevel = prev.effectiveImpLevel;
+    final int nextLevel;
+    if (importance == NoteImportance.important) {
+      nextLevel = prev.importance == NoteImportance.important
+          ? (prevLevel + 1).clamp(1, 5)
+          : 1;
+    } else {
+      nextLevel = 0;
+    }
+
     final record = SwipeRecord(
       noteId: noteId,
       previousImportance: prev.importance,
+      previousImpLevel: prevLevel,
       previousSwipedAt: prev.swipedAt,
       newImportance: importance,
+      newImpLevel: nextLevel,
     );
+    final now = DateTime.now();
     _publicNotes[index] = prev.copyWith(
       importance: importance,
-      swipedAt: DateTime.now(),
-      updatedAt: DateTime.now(),
+      impLevel: nextLevel,
+      swipedAt: now,
+      updatedAt: now,
     );
+    recordAction();
     _schedulePersistPublic();
     notifyListeners();
     return record;
@@ -904,12 +1119,112 @@ class NotesStore extends ChangeNotifier {
     if (index == -1) return;
     _publicNotes[index] = _publicNotes[index].copyWith(
       importance: record.previousImportance,
+      impLevel: record.previousImpLevel,
       swipedAt: record.previousSwipedAt,
       clearSwipedAt: record.previousSwipedAt == null,
       updatedAt: DateTime.now(),
     );
     _schedulePersistPublic();
     notifyListeners();
+  }
+
+  /// Soft-deletes multiple public notes into Trash cleanly. Returns count moved.
+  int batchDeleteNotes(Iterable<String> noteIds) {
+    final targetSet = noteIds.toSet();
+    if (targetSet.isEmpty) return 0;
+    final now = DateTime.now();
+    var count = 0;
+    for (var i = 0; i < _publicNotes.length; i++) {
+      if (!_publicNotes[i].isDeleted &&
+          targetSet.contains(_publicNotes[i].id)) {
+        _publicNotes[i] = _publicNotes[i].copyWith(
+          deletedAt: now,
+          updatedAt: now,
+        );
+        count++;
+      }
+    }
+    if (count > 0) {
+      recordAction(count: count);
+      _schedulePersistPublic();
+      notifyListeners();
+    }
+    return count;
+  }
+
+  /// Updates multiple public notes (color, collection, importance, or Vault) in batch.
+  Future<int> batchUpdateNotes(
+    Iterable<String> noteIds, {
+    String? colorId,
+    String? collectionId,
+    NoteImportance? importance,
+    bool? moveToVault,
+  }) async {
+    final targetSet = noteIds.toSet();
+    if (targetSet.isEmpty) return 0;
+    final now = DateTime.now();
+    final validCol =
+        collectionId != null ? ensureValidCollection(collectionId) : null;
+    var count = 0;
+
+    if (moveToVault == true && _vaultUnlocked) {
+      final toMove = <StickyNote>[];
+      _publicNotes.removeWhere((n) {
+        if (!n.isDeleted && targetSet.contains(n.id)) {
+          toMove.add(n);
+          return true;
+        }
+        return false;
+      });
+      for (final n in toMove) {
+        _vaultNotes.insert(
+          0,
+          n.copyWith(
+            inVault: true,
+            colorId: colorId ?? n.colorId,
+            collectionId: validCol ?? n.collectionId,
+            importance: importance ?? n.importance,
+            impLevel: (importance ?? n.importance) == NoteImportance.important
+                ? (n.effectiveImpLevel > 0 ? n.effectiveImpLevel : 1)
+                : 0,
+            sortOrder: _nextTopSortOrder(_vaultNotes),
+            updatedAt: now,
+          ),
+        );
+        count++;
+      }
+      if (count > 0) {
+        recordAction(count: count);
+        _schedulePersistPublic();
+        await _writeVaultEncryptedNow();
+        notifyListeners();
+      }
+      return count;
+    }
+
+    for (var i = 0; i < _publicNotes.length; i++) {
+      final n = _publicNotes[i];
+      if (!n.isDeleted && targetSet.contains(n.id)) {
+        final nextImp = importance ?? n.importance;
+        final nextLevel = nextImp == NoteImportance.important
+            ? (n.effectiveImpLevel > 0 ? n.effectiveImpLevel : 1)
+            : 0;
+        _publicNotes[i] = n.copyWith(
+          colorId: colorId ?? n.colorId,
+          collectionId: validCol ?? n.collectionId,
+          importance: nextImp,
+          impLevel: nextLevel,
+          updatedAt: now,
+        );
+        count++;
+      }
+    }
+    if (count > 0) {
+      recordAction(count: count);
+      _schedulePersistPublic();
+      notifyListeners();
+    }
+    return count;
   }
 
   Future<void> toggleVault(String noteId, bool moveToVault) async {
@@ -990,10 +1305,11 @@ class NotesStore extends ChangeNotifier {
     final col = NoteCollection(
       id: _nextId('col'),
       name: name.trim(),
-      emoji: emoji.trim().isEmpty ? '🗂️' : emoji.trim(),
+      emoji: CollectionIcons.normalizeId(emoji),
       colorId: colorId,
       createdAt: DateTime.now(),
     );
+    recordAction();
     _collections.add(col);
     _schedulePersistPublic();
     notifyListeners();
@@ -1008,8 +1324,8 @@ class NotesStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void deleteCollection(String collectionId, {String? moveNotesToCollectionId}) {
-    if (_collections.length <= 1) return;
+  bool deleteCollection(String collectionId, {String? moveNotesToCollectionId}) {
+    if (_collections.length <= 1) return false;
     final fallbackId = (moveNotesToCollectionId != null &&
             moveNotesToCollectionId != collectionId &&
             _collections.any((c) => c.id == moveNotesToCollectionId))
@@ -1024,6 +1340,7 @@ class NotesStore extends ChangeNotifier {
     _collections.removeWhere((c) => c.id == collectionId);
     _schedulePersistPublic();
     notifyListeners();
+    return true;
   }
 
   Future<void> _setPinHashInternal(String pin) async {
@@ -1272,28 +1589,28 @@ class NotesStore extends ChangeNotifier {
       NoteCollection(
         id: 'weekly_ideas',
         name: 'Weekly Ideas',
-        emoji: '💡',
+        emoji: 'ic_bulb',
         colorId: 'cloud',
         createdAt: now.subtract(const Duration(days: 5)),
       ),
       NoteCollection(
         id: 'creative_reels',
         name: 'Creative Reels',
-        emoji: '🎬',
+        emoji: 'ic_movie',
         colorId: 'pink',
         createdAt: now.subtract(const Duration(days: 4)),
       ),
       NoteCollection(
         id: 'work_sprint',
         name: 'Work & Sprint',
-        emoji: '⚡',
+        emoji: 'ic_bolt',
         colorId: 'violet',
         createdAt: now.subtract(const Duration(days: 3)),
       ),
       NoteCollection(
         id: 'personal_life',
         name: 'Personal',
-        emoji: '🌿',
+        emoji: 'ic_leaf',
         colorId: 'butter',
         createdAt: now.subtract(const Duration(days: 2)),
       ),
