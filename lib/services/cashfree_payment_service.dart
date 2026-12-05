@@ -39,11 +39,13 @@ class CashfreeOrderSession {
 
 class CashfreeVerifyResult {
   final bool paid;
+  final bool refunded;
   final String status;
   final String? error;
 
   const CashfreeVerifyResult({
     required this.paid,
+    this.refunded = false,
     required this.status,
     this.error,
   });
@@ -131,10 +133,13 @@ class VercelCashfreeBackend implements CashfreePaymentBackend {
   Future<CashfreeVerifyResult> verifyOrder({required String orderId}) async {
     try {
       final json = await _postJson('cashfree-verify', {'orderId': orderId});
+      final statusStr = json['orderStatus']?.toString() ??
+          (json['paid'] == true ? 'PAID' : 'PENDING');
       return CashfreeVerifyResult(
         paid: json['paid'] == true,
-        status: json['orderStatus']?.toString() ??
-            (json['paid'] == true ? 'PAID' : 'PENDING'),
+        refunded: json['refunded'] == true ||
+            statusStr.toUpperCase() == 'REFUNDED',
+        status: statusStr,
       );
     } catch (e) {
       return CashfreeVerifyResult(

@@ -6,6 +6,12 @@ const {
 } = require('./_firebase_admin');
 
 const CF_API_VERSION = '2023-08-01';
+const ACTIVE_REFUND_STATES = new Set([
+  'SUCCESS',
+  'PENDING',
+  'PENDING_APPROVAL',
+  'ONHOLD',
+]);
 
 function getCashfreeBaseUrl() {
   const env = (process.env.CASHFREE_ENV || 'production').trim().toLowerCase();
@@ -85,10 +91,12 @@ module.exports = async function handler(req, res) {
 
   const baseUrl = getCashfreeBaseUrl();
 
-  // Handle REFUND_STATUS_WEBHOOK directly
+  // Handle REFUND_STATUS_WEBHOOK directly (including initiated/pending/success refunds)
   if (
     webhookRefund &&
-    String(webhookRefund.refund_status || '').toUpperCase() === 'SUCCESS'
+    ACTIVE_REFUND_STATES.has(
+      String(webhookRefund.refund_status || '').toUpperCase()
+    )
   ) {
     try {
       const revoked = await revokeProEntitlement({
@@ -228,17 +236,19 @@ module.exports = async function handler(req, res) {
       );
       if (refRes.ok) {
         const refunds = await refRes.json();
-        const successRefund = Array.isArray(refunds)
-          ? refunds.find(
-              (r) => String(r.refund_status || '').toUpperCase() === 'SUCCESS'
+        const activeRefund = Array.isArray(refunds)
+          ? refunds.find((r) =>
+              ACTIVE_REFUND_STATES.has(
+                String(r.refund_status || '').toUpperCase()
+              )
             )
           : null;
-        if (successRefund) {
+        if (activeRefund) {
           await revokeProEntitlement({
             email,
             orderId: order.order_id || orderId,
-            refundId: successRefund.refund_id,
-            refundAmount: successRefund.refund_amount,
+            refundId: activeRefund.refund_id,
+            refundAmount: activeRefund.refund_amount,
           });
           return res.status(200).json({
             ok: true,

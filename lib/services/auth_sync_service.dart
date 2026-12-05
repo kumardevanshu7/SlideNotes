@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/note_models.dart';
 import '../state/notes_store.dart';
+import 'cashfree_payment_service.dart';
 
 class AuthUserProfile {
   final String uid;
@@ -435,6 +436,16 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
       if (snap.exists && snap.data() != null) {
         final ent = ProEntitlement.fromMap(snap.data()!, email: emailLower);
         if (ent.isActive) {
+          // Cross-check Cashfree order status on open/resume so refunded users lose Pro immediately
+          if (ent.source.toLowerCase() == 'cashfree' &&
+              (ent.lastOrderId?.isNotEmpty ?? false)) {
+            final res = await CashfreePaymentService.backend
+                .verifyOrder(orderId: ent.lastOrderId!);
+            if (res.refunded) {
+              await _persistLocalPro(emailLower, null);
+              return null;
+            }
+          }
           await _persistLocalPro(emailLower, ent);
           return ent;
         }
@@ -745,6 +756,9 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
       final oid = data['lastOrderId']?.toString() ?? d.id;
       if (seenOrderIds.contains(oid)) continue;
       final ent = ProEntitlement.fromMap(data, email: d.id);
+      final derivedStatus = ent.status.toLowerCase() == 'refunded'
+          ? 'REFUNDED'
+          : (ent.isActive ? 'PAID' : 'EXPIRED');
       payments.add(
         AdminPaymentRecord(
           orderId: oid,
@@ -753,20 +767,51 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
           productTitle: ent.planTitle,
           amountInr: ent.resolvedAmountInr,
           source: ent.source,
-          status: ent.isActive ? 'PAID' : 'EXPIRED',
+          status: derivedStatus,
           paidAt: ent.grantedAt,
           expiresAt: ent.expiresAt,
         ),
       );
     }
 
-    payments.sort((a, b) {
+    // Reconcile active Cashfree orders so Admin Console catches refunds immediately
+    final updatedPayments = <AdminPaymentRecord>[];
+    for (final p in payments) {
+      if (p.status.toUpperCase() == 'PAID' &&
+          p.source.toLowerCase() == 'cashfree' &&
+          p.orderId.startsWith('sn')) {
+        try {
+          final check = await CashfreePaymentService.backend
+              .verifyOrder(orderId: p.orderId)
+              .timeout(const Duration(seconds: 6));
+          if (check.refunded) {
+            updatedPayments.add(
+              AdminPaymentRecord(
+                orderId: p.orderId,
+                email: p.email,
+                plan: p.plan,
+                productTitle: p.productTitle,
+                amountInr: p.amountInr,
+                source: p.source,
+                status: 'REFUNDED',
+                paidAt: p.paidAt,
+                expiresAt: DateTime.now(),
+              ),
+            );
+            continue;
+          }
+        } catch (_) {}
+      }
+      updatedPayments.add(p);
+    }
+
+    updatedPayments.sort((a, b) {
       final da = a.paidAt ?? DateTime.fromMillisecondsSinceEpoch(0);
       final dbDate = b.paidAt ?? DateTime.fromMillisecondsSinceEpoch(0);
       return dbDate.compareTo(da);
     });
 
-    return AdminDashboardSnapshot(users: users, payments: payments);
+    return AdminDashboardSnapshot(users: users, payments: updatedPayments);
   }
 }
 
