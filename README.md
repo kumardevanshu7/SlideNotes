@@ -1,17 +1,19 @@
 <div align="center">
 
-<img src="assets/branding/logo_mark.png" alt="Slide Notes Logo" width="112" />
+<img src="assets/branding/logo_mark.png" alt="Slide Notes Logo" width="96" />
+&nbsp;&nbsp;
+<img src="assets/branding/logo_mark_pro.png" alt="Slide Notes Pro Logo" width="96" />
 
 # Slide Notes
 
 **Tactile sticky notes that move with you.**  
 *Swipe to sort what matters, level up your best ideas, and keep private secrets locked away.*
 
-[![Latest Version](https://img.shields.io/badge/Version-v1.2.1-22C55E?style=for-the-badge&logo=android&logoColor=white)](public/apk/SlideNotes.apk)
+[![Latest Version](https://img.shields.io/badge/Latest_Version-v1.2.2-22C55E?style=for-the-badge&logo=android&logoColor=white)](public/apk/SlideNotes.apk)
 [![Theme](https://img.shields.io/badge/Theme-Light_%26_Obsidian_Dark-14151C?style=for-the-badge)](#)
 [![Updates](https://img.shields.io/badge/Updates-Automatic_In--App-10B981?style=for-the-badge)](#)
 
-[Download Latest APK (v1.2.1)](public/apk/SlideNotes.apk)
+[Download Latest APK (v1.2.2)](public/apk/SlideNotes.apk) &nbsp;•&nbsp; [See All Releases](#release-history--whats-new)
 
 </div>
 
@@ -26,30 +28,65 @@ Most note apps become messy graveyards of forgotten thoughts. **Slide Notes** fe
 ## What Makes Slide Notes Special
 
 ### Tactile Sticky Notes & Checklists
-- **Real Paper Feel** — Soft pastel cards with peeled corners across **10 curated color themes** and **Light / Dark modes**.
-- **Interactive Checklists & Points** — Tap checkboxes directly from the home grid without even opening a card, or switch seamlessly into clean bullet lists inside the sticky or full-page editor.
-- **5 Flexible Layouts** — Switch anytime between **Listing**, **Horizontal Scroll**, **1 Column**, **2 Columns**, and **3 Columns**, plus instant filters for **Points**, **Checkboxes**, and **Plain Notes**.
+- **Real Paper Feel** — Soft pastel cards with peeled corners across **10 curated color themes** and smooth **Light / Dark mode** transitions.
+- **Interactive Checklists & Points** — Tap checkboxes directly from the home screen without even opening a note, or turn your thoughts into clean checklists and bullet points.
+- **5 Flexible Layouts** — Switch anytime between **Listing**, **Horizontal Scroll**, **1 Column**, **2 Columns**, and **3 Columns**, plus quick filters for **Points**, **Checkboxes**, and **Plain Notes**.
+- **Lock Screen Checklists (Pro)** — Pin any checklist note right onto your phone's lock screen so your daily tasks stay visible at a glance.
 
 ### Smart Slide Deck & Green IMP Level-Ups
 - **Swipe Like Cards** — Swipe **Right** to mark a note **Important (IMP)** or **Left** to tuck it neatly into **Later**.
-- **Smart Resurface Memory** — Notes automatically come back to your Slide deck right when you need a revisit (**1 day**, **3 days**, or **7 days** later).
-- **Level-Up Shades** — Re-swiping an IMP note **Right** levels it up (`1×`, `2×`, `3×`), turning your card deeper shades of emerald green as its priority grows.
+- **Smart Memory Resurface** — Notes automatically come back to your Slide deck right when you need a revisit (**1 day**, **3 days**, or **7 days** later).
+- **Level-Up Shades** — Re-swiping an IMP note **Right** levels it up (`1×`, `2×`, `3×`), turning your card deeper shades of green as its importance grows.
 
 ### Curated Collections & Bunch Control
-- **Custom Collections** — Organize ideas with **20 crisp vector icons** and **10 sticky note themes**, plus a dedicated **Slide** button per collection.
-- **Hold to Bunch Select** — Press and hold any note card to select multiple notes at once for quick color swaps, moving collections, locking into Vault, or soft-deleting to Trash.
+- **Custom Collections** — Organize ideas with **20 clean icons** and **10 sticky note colors**, plus a dedicated **Slide** button per collection.
+- **Hold to Bunch Select (Pro)** — Press and hold any note card to select multiple notes at once for quick color swaps, moving collections, locking into Vault, or deleting.
 
 ### Private Vault (`🔒 Your Eyes Only`)
-- **Zero-Cloud Privacy** — Vault notes and saved passwords/patterns never leave your device unless you choose to create a passphrase-locked encrypted backup.
-- **Unlock Your Way** — Protect your Vault with a **PIN** and save visual **3×3 Pattern** clues alongside passwords.
-- **Instant Auto-Lock** — Automatically locks the moment you minimize or switch apps.
+- **Private & Locked** — Keep personal notes, PINs, and lock patterns safe behind your own **Vault PIN** with automatic lock when you leave the app.
 
-### Personal Insights & Daily Rhythm
-- **Consistency Tracking** — Watch your **Daily Streak**, active focus time (**Today / 7-Day / All-Time**), IMP level distribution, and a **16-Week Activity Heatmap**.
+### Personal Insights & Pro Membership
+- **Daily Rhythm & Habits** — Track your **Daily Streak**, time spent writing, **16-Week Activity Heatmap**, checklist completion rate, and notes per collection.
+- **Go Unlimited (Pro Plan)** — Unlock the **Crowned Purple App Icon**, **Rainbow Ring + King Crown Avatar**, **Lock Screen Checklists**, **Bunch Select**, **Analytics Heatmap**, and extra layouts.
 
-### Seamless Google Sync & In-App Updates
-- **One-Tap Google Sign-In** — Personalize your profile (`@username`, profession & avatar) and keep your public notes and collections synced effortlessly.
-- **Never Re-Download Manually** — Slide Notes checks for fresh updates automatically and installs new releases right inside the app without losing your notes or sign-in.
+---
+
+## Release History — What's New
+
+Every version added something new — written simply so you can see how Slide Notes grew step by step.
+
+### `v1.2.2` — Crowned Pro Logo, Go Unlimited & Smarter Fixes *(Latest)*
+- **Crowned Purple Pro Icon:** When you have the Pro plan, both the app logo inside Slide Notes and your phone's home screen app icon smoothly transform into the new purple Crowned mascot.
+- **Smooth Animations:** Switching between Light & Dark modes, and watching the header logo convert from Starter to Pro, now animates smoothly.
+- **Go Unlimited Plan Screen:** Clean plan comparison page (`Starter` vs `Unlimited`) with monthly & yearly preview cards, plus an instant **"Already Subscribed • Developer Admin"** badge for the Admin account.
+- **Lock Screen Checklists (Pro):** Pin any checklist onto your phone's lock screen so you can see what tasks are left without unlocking your phone.
+- **Cleaner Icons & Fixed Checkmarks:** Zoomed-out app icon so Android never cuts the corners, fixed overlapping checkmarks on Profile chips, and added the **Rainbow Ring + King Crown** around Pro profile avatars.
+- **Deleted Collections Stay Gone:** Fixed the issue where deleted collections came back after a few seconds of syncing.
+- **Better Insights Cards:** Added overall inbox progress, checklist completion %, and top collections bar chart in Insights.
+
+<details>
+<summary><b>See Older Releases (v1.2.1 → v1.0.0)</b></summary>
+
+#### `v1.2.1` — New Mascot Brand & Shimmer Loading
+- **Brand New App Logo:** Added the Slide Notes sticky-eating mascot across the launcher icon, launch screen, top header, and login cards.
+- **Smooth Skeleton Loaders:** Replaced blank waiting screens with sleek shimmer placeholders while the app loads, syncs notes, or checks for updates.
+
+#### `v1.2.0` — Google Sign-In, Insights Heatmap & Smart Resurface
+- **Google-Only Sign-In + Onboarding:** Fast one-tap Google login with a clean profile setup for your name, `@username`, gender, and profession.
+- **Smart Resurface Memory (`1d / 3d / 7d`):** Slide deck automatically brings back notes on time and levels up Important cards (`1×`, `2×`, `3×`) with deeper green shades.
+- **Bunch Select & Faster Checkboxes:** Tap checkboxes right from Home cards, and hold any card to edit or delete notes in bulk.
+- **20 Clean Collection Icons & 10 Colors:** Replaced old emojis with sharp icons, added 1-tap collection delete/edit, and moved Note Reorder cleanly into the View dropdown.
+- **Insights Dashboard & Vault Shortcut:** Added Daily Streaks, active usage time, GitHub-style Activity Heatmap, and Vault PIN unlock directly from inside Note Editor.
+
+#### `v1.1.0` — Visual Checkboxes, Layouts & Cloud Sync
+- **Real Checkboxes in Editor:** Edit checklists cleanly without seeing raw `[ ]` text symbols.
+- **More Layouts & Filters:** Added **Listing**, **Horizontal Scroll**, **1-Col**, **2-Col**, **3-Col** views plus filters for **Points**, **Checkboxes**, and **Plain Notes**.
+- **Cloud Sync & Backups:** Sign in to sync your public notes across devices and back up your notes & Vault with a secret passphrase.
+
+#### `v1.0.0` — First Launch
+- **Core App:** Paper sticky notes with Dark/Light modes, Slide Deck swiping (`IMP` vs `Later`), Private PIN Vault, and automatic in-app updates.
+
+</details>
 
 ---
 
@@ -57,7 +94,7 @@ Most note apps become messy graveyards of forgotten thoughts. **Slide Notes** fe
 
 ### Install Once, Stay Updated Forever
 
-Grab **[SlideNotes.apk](public/apk/SlideNotes.apk)** (`v1.2.1`) to get started — every future upgrade arrives directly inside the app.
+Grab **[SlideNotes.apk](public/apk/SlideNotes.apk)** (`v1.2.2`) to get started — every future upgrade arrives directly inside the app.
 
 Made with care by **[Kumar Devanshu](https://github.com/kumardevanshu7)**
 

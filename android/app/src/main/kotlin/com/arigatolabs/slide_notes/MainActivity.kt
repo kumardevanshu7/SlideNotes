@@ -1,6 +1,14 @@
 package com.arigatolabs.slide_notes
 
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
@@ -22,11 +30,17 @@ class MainActivity : FlutterActivity() {
         private const val SECURITY_CHANNEL = "com.arigatolabs.slide_notes/security"
         private const val OTA_CHANNEL = "com.arigatolabs.slide_notes/ota"
         private const val OTA_EVENTS_CHANNEL = "com.arigatolabs.slide_notes/ota_events"
+        private const val LOCKSCREEN_CHANNEL = "com.arigatolabs.slide_notes/lockscreen"
+        private const val BRANDING_CHANNEL = "com.arigatolabs.slide_notes/branding"
+        private const val LOCKSCREEN_CHANNEL_ID = "slide_notes_lockscreen"
+        private const val LOCKSCREEN_NOTIFICATION_ID = 4401
+        private const val NOTIF_PERM_REQ_CODE = 4402
         private const val KEY_ALIAS = "slide_notes_hw_key_v1"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
     }
 
     private lateinit var otaManager: OtaUpdateManager
+    private var pendingNotifPermResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -151,6 +165,198 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LOCKSCREEN_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "updateLockScreenChecklist" -> {
+                        val title = call.argument<String>("title") ?: "Checklist"
+                        val doneCount = call.argument<Int>("doneCount") ?: 0
+                        val totalCount = call.argument<Int>("totalCount") ?: 0
+                        @Suppress("UNCHECKED_CAST")
+                        val items = call.argument<List<Map<String, Any?>>>("items") ?: emptyList()
+                        val outcome = showLockScreenChecklist(title, doneCount, totalCount, items)
+                        result.success(outcome)
+                    }
+                    "clearLockScreenChecklist" -> {
+                        clearLockScreenChecklist()
+                        result.success(null)
+                    }
+                    "requestNotificationPermission" -> {
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+                            result.success(true)
+                        } else if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+                            result.success(true)
+                        } else {
+                            pendingNotifPermResult?.success(false)
+                            pendingNotifPermResult = result
+                            requestPermissions(
+                                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                                NOTIF_PERM_REQ_CODE
+                            )
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, BRANDING_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setLauncherIconPro" -> {
+                        val isPro = call.argument<Boolean>("isPro") ?: false
+                        try {
+                            val changed = applyLauncherIconPro(isPro)
+                            result.success(changed)
+                        } catch (e: Exception) {
+                            result.error("ICON_SWITCH_ERR", e.message, null)
+                        }
+                    }
+                    "isLauncherIconPro" -> {
+                        val proComp = ComponentName(packageName, "$packageName.MainActivityPro")
+                        val enabled = applicationContext.packageManager
+                            .getComponentEnabledSetting(proComp) ==
+                            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                        result.success(enabled)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun applyLauncherIconPro(isPro: Boolean): Boolean {
+        val pm = applicationContext.packageManager
+        val defaultComp = ComponentName(packageName, "$packageName.MainActivityDefault")
+        val proComp = ComponentName(packageName, "$packageName.MainActivityPro")
+        val targetEnable = if (isPro) proComp else defaultComp
+        val targetDisable = if (isPro) defaultComp else proComp
+
+        val enableState = pm.getComponentEnabledSetting(targetEnable)
+        val disableState = pm.getComponentEnabledSetting(targetDisable)
+        val alreadyEnabled = enableState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+            (!isPro &&
+                enableState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT &&
+                disableState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+        val otherDisabled = disableState == PackageManager.COMPONENT_ENABLED_STATE_DISABLED ||
+            (!isPro &&
+                enableState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT &&
+                disableState == PackageManager.COMPONENT_ENABLED_STATE_DEFAULT)
+
+        if (alreadyEnabled && otherDisabled) {
+            return false
+        }
+
+        // Enable target alias first so there is always an active LAUNCHER activity
+        pm.setComponentEnabledSetting(
+            targetEnable,
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            PackageManager.DONT_KILL_APP
+        )
+        pm.setComponentEnabledSetting(
+            targetDisable,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP
+        )
+        return true
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == NOTIF_PERM_REQ_CODE) {
+            val granted = grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingNotifPermResult?.success(granted)
+            pendingNotifPermResult = null
+        }
+    }
+
+    private fun showLockScreenChecklist(
+        title: String,
+        doneCount: Int,
+        totalCount: Int,
+        items: List<Map<String, Any?>>
+    ): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return "PERMISSION_NEEDED"
+        }
+
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val existing = manager.getNotificationChannel(LOCKSCREEN_CHANNEL_ID)
+            if (existing == null) {
+                val channel = NotificationChannel(
+                    LOCKSCREEN_CHANNEL_ID,
+                    "Lock Screen Checklist Preview",
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply {
+                    description = "Shows your pinned checklist on the lock screen."
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    setShowBadge(false)
+                }
+                manager.createNotificationChannel(channel)
+            }
+        }
+
+        val remaining = (totalCount - doneCount).coerceAtLeast(0)
+        val summaryLine = if (remaining == 0 && totalCount > 0) {
+            "All $totalCount tasks completed ✓"
+        } else {
+            "$doneCount/$totalCount completed • $remaining left"
+        }
+
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        } else {
+            PendingIntent.FLAG_UPDATE_CURRENT
+        }
+        val pendingIntent = PendingIntent.getActivity(this, 0, launchIntent, piFlags)
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, LOCKSCREEN_CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+
+        val inbox = Notification.InboxStyle()
+            .setBigContentTitle("$title ($doneCount/$totalCount)")
+            .setSummaryText("Slide Notes • Tap to edit")
+        for (item in items) {
+            val text = (item["text"] as? String)?.trim().orEmpty()
+            val checked = item["checked"] == true
+            if (text.isNotEmpty()) {
+                val prefix = if (checked) "☑" else "☐"
+                inbox.addLine("$prefix  $text")
+            }
+        }
+
+        val notification = builder
+            .setSmallIcon(R.drawable.ic_lock_checklist)
+            .setContentTitle("$title ($doneCount/$totalCount)")
+            .setContentText(summaryLine)
+            .setStyle(inbox)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setCategory(Notification.CATEGORY_STATUS)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        manager.notify(LOCKSCREEN_NOTIFICATION_ID, notification)
+        return "UPDATED"
+    }
+
+    private fun clearLockScreenChecklist() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.cancel(LOCKSCREEN_NOTIFICATION_ID)
     }
 
     override fun onResume() {

@@ -1,0 +1,192 @@
+rules_version = '2';
+
+// Slide Notes — Production Firestore Security Rules
+// Copy & paste everything in this file into:
+// Firebase Console -> Firestore Database -> Rules -> Publish
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------------------
+    // Helper Functions
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isStr(v, maxLen) {
+      return v is string && v.size() <= maxLen;
+    }
+
+    function isNonEmptyStr(v, maxLen) {
+      return v is string && v.size() > 0 && v.size() <= maxLen;
+    }
+
+    function isNullableStr(v, maxLen) {
+      return v == null || (v is string && v.size() <= maxLen);
+    }
+
+    // -------------------------------------------------------------------------
+    // User Profile & Onboarding Doc: /users/{userId}
+    // Note: Blocks arbitrary fields (e.g. client-forged Pro/admin flags).
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+
+      allow create, update: if isOwner(userId)
+        && request.resource.data.keys().hasOnly([
+          'email',
+          'displayName',
+          'username',
+          'gender',
+          'profession',
+          'updatedAt',
+          'lastSyncAt'
+        ])
+        && (!('email' in request.resource.data) || isStr(request.resource.data.email, 254))
+        && (!('displayName' in request.resource.data) || isStr(request.resource.data.displayName, 120))
+        && (!('username' in request.resource.data) || isStr(request.resource.data.username, 60))
+        && (!('gender' in request.resource.data) || isStr(request.resource.data.gender, 32))
+        && (!('profession' in request.resource.data) || isStr(request.resource.data.profession, 64))
+        && (!('updatedAt' in request.resource.data) || isStr(request.resource.data.updatedAt, 64))
+        && (!('lastSyncAt' in request.resource.data) || isStr(request.resource.data.lastSyncAt, 64));
+
+      // Account deletion disabled from client by default (use Firebase Admin/Console if needed)
+      allow delete: if false;
+
+      // -----------------------------------------------------------------------
+      // Collections: /users/{userId}/collections/{collectionId}
+      // -----------------------------------------------------------------------
+      match /collections/{collectionId} {
+        allow read: if isOwner(userId);
+
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasAll([
+            'id',
+            'name',
+            'emoji',
+            'colorId',
+            'createdAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'id',
+            'name',
+            'emoji',
+            'colorId',
+            'createdAt'
+          ])
+          && isNonEmptyStr(request.resource.data.id, 128)
+          && request.resource.data.id == collectionId
+          && isNonEmptyStr(request.resource.data.name, 80)
+          && isStr(request.resource.data.emoji, 16)
+          && isNonEmptyStr(request.resource.data.colorId, 32)
+          && isNonEmptyStr(request.resource.data.createdAt, 64);
+
+        // Required so deleting a Collection removes it cleanly in cloud sync
+        allow delete: if isOwner(userId);
+      }
+
+      // -----------------------------------------------------------------------
+      // Public Notes: /users/{userId}/notes/{noteId}
+      // Enforces inVault == false so plaintext Vault secrets can NEVER be stored here.
+      // -----------------------------------------------------------------------
+      match /notes/{noteId} {
+        allow read: if isOwner(userId);
+
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasAll([
+            'id',
+            'title',
+            'content',
+            'collectionId',
+            'colorId',
+            'importance',
+            'inVault',
+            'sortOrder',
+            'createdAt',
+            'updatedAt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'id',
+            'title',
+            'content',
+            'collectionId',
+            'colorId',
+            'importance',
+            'impLevel',
+            'inVault',
+            'pinnedToLockScreen',
+            'sortOrder',
+            'createdAt',
+            'updatedAt',
+            'swipedAt',
+            'deletedAt'
+          ])
+          && isNonEmptyStr(request.resource.data.id, 128)
+          && request.resource.data.id == noteId
+          && isStr(request.resource.data.title, 300)
+          && isStr(request.resource.data.content, 50000)
+          && isNonEmptyStr(request.resource.data.collectionId, 128)
+          && isNonEmptyStr(request.resource.data.colorId, 32)
+          && request.resource.data.importance in ['unreviewed', 'important', 'unimportant']
+          && request.resource.data.inVault == false
+          && request.resource.data.sortOrder is number
+          && isNonEmptyStr(request.resource.data.createdAt, 64)
+          && isNonEmptyStr(request.resource.data.updatedAt, 64)
+          && (!('impLevel' in request.resource.data)
+              || (request.resource.data.impLevel is int
+                  && request.resource.data.impLevel >= 0
+                  && request.resource.data.impLevel <= 10))
+          && (!('pinnedToLockScreen' in request.resource.data)
+              || request.resource.data.pinnedToLockScreen is bool)
+          && (!('swipedAt' in request.resource.data)
+              || isNullableStr(request.resource.data.swipedAt, 64))
+          && (!('deletedAt' in request.resource.data)
+              || isNullableStr(request.resource.data.deletedAt, 64));
+
+        // Required so deleting trashed notes syncs deletion to Firestore
+        allow delete: if isOwner(userId);
+      }
+
+      // -----------------------------------------------------------------------
+      // End-to-End Encrypted Cloud Backup: /users/{userId}/backups/latest
+      // Stores AES-256-GCM ciphertext only (includes encrypted Vault snapshot).
+      // -----------------------------------------------------------------------
+      match /backups/{backupId} {
+        allow read: if isOwner(userId) && backupId == 'latest';
+
+        allow create, update: if isOwner(userId)
+          && backupId == 'latest'
+          && request.resource.data.keys().hasAll([
+            'v',
+            'ciphertext',
+            'updatedAt',
+            'salt'
+          ])
+          && request.resource.data.keys().hasOnly([
+            'v',
+            'ciphertext',
+            'updatedAt',
+            'salt'
+          ])
+          && request.resource.data.v == 1
+          && isNonEmptyStr(request.resource.data.ciphertext, 500000)
+          && isNonEmptyStr(request.resource.data.updatedAt, 64)
+          && request.resource.data.salt == 'aes256gcm';
+
+        allow delete: if isOwner(userId) && backupId == 'latest';
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Default Fallback: Deny everything else
+    // -------------------------------------------------------------------------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

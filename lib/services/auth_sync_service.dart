@@ -344,6 +344,7 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
     final remoteColsSnap = await userDoc.collection('collections').get();
     final remoteCols = <NoteCollection>[];
     for (final doc in remoteColsSnap.docs) {
+      if (store.deletedCollectionIds.contains(doc.id)) continue;
       try {
         remoteCols.add(NoteCollection.fromJson(doc.data()));
       } catch (_) {}
@@ -352,6 +353,7 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
     final remoteNotesSnap = await userDoc.collection('notes').get();
     final remoteNotes = <StickyNote>[];
     for (final doc in remoteNotesSnap.docs) {
+      if (store.deletedNoteIds.contains(doc.id)) continue;
       try {
         final parsed = StickyNote.fromJson(doc.data());
         if (!parsed.inVault) {
@@ -366,6 +368,15 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
     );
 
     final batch = db.batch();
+    final delColsToSync = store.deletedCollectionIds.toList();
+    for (final delColId in delColsToSync) {
+      batch.delete(userDoc.collection('collections').doc(delColId));
+    }
+    final delNotesToSync = store.deletedNoteIds.toList();
+    for (final delNoteId in delNotesToSync) {
+      batch.delete(userDoc.collection('notes').doc(delNoteId));
+    }
+
     for (final c in store.collections) {
       final safeName = c.name.trim().isEmpty ? 'Notes' : c.name.trim();
       batch.set(userDoc.collection('collections').doc(c.id), {
@@ -401,6 +412,10 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
     }
 
     await batch.commit();
+    store.clearSyncedDeletionTombstones(
+      collections: delColsToSync,
+      notes: delNotesToSync,
+    );
     return math.max(pushedNotes, remoteNotes.length);
   }
 

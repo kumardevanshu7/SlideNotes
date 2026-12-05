@@ -120,6 +120,7 @@ class StickyNote {
   final NoteImportance importance;
   final int impLevel;
   final bool inVault;
+  final bool pinnedToLockScreen;
   final double sortOrder;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -135,6 +136,7 @@ class StickyNote {
     this.importance = NoteImportance.unreviewed,
     this.impLevel = 0,
     this.inVault = false,
+    this.pinnedToLockScreen = false,
     this.sortOrder = 0.0,
     required this.createdAt,
     required this.updatedAt,
@@ -165,6 +167,7 @@ class StickyNote {
     NoteImportance? importance,
     int? impLevel,
     bool? inVault,
+    bool? pinnedToLockScreen,
     double? sortOrder,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -182,6 +185,9 @@ class StickyNote {
       importance: importance ?? this.importance,
       impLevel: impLevel ?? this.impLevel,
       inVault: inVault ?? this.inVault,
+      pinnedToLockScreen: (inVault ?? this.inVault)
+          ? false
+          : (pinnedToLockScreen ?? this.pinnedToLockScreen),
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -200,6 +206,7 @@ class StickyNote {
       'importance': importance.name,
       'impLevel': effectiveImpLevel,
       'inVault': inVault,
+      'pinnedToLockScreen': inVault ? false : pinnedToLockScreen,
       'sortOrder': sortOrder,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
@@ -239,6 +246,8 @@ class StickyNote {
           ? (parsedLevel > 0 ? parsedLevel : 1)
           : 0,
       inVault: json['inVault'] == true,
+      pinnedToLockScreen:
+          json['inVault'] != true && json['pinnedToLockScreen'] == true,
       sortOrder: sortOrder,
       createdAt:
           DateTime.tryParse(json['createdAt']?.toString() ?? '') ??

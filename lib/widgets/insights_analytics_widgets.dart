@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/note_models.dart';
 import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
@@ -7,12 +8,14 @@ class InsightsAnalyticsPanel extends StatelessWidget {
   final NotesStore store;
   final bool hasPro;
   final VoidCallback onRequestHeatmapPro;
+  final VoidCallback? onOpenSmartSlide;
 
   const InsightsAnalyticsPanel({
     super.key,
     required this.store,
     required this.hasPro,
     required this.onRequestHeatmapPro,
+    this.onOpenSmartSlide,
   });
 
   static String formatDuration(int totalSeconds) {
@@ -39,11 +42,50 @@ class InsightsAnalyticsPanel extends StatelessWidget {
     final last7 = store.lastNDaysActiveSeconds(7);
     final heatmapCounts = store.activityHeatmapCounts;
 
+    final publicNotes = store.publicNotes;
+    final totalPublic = publicNotes.length;
+    final reviewedCount = publicNotes
+        .where((n) => n.importance != NoteImportance.unreviewed)
+        .length;
+    final triagePct =
+        totalPublic > 0 ? ((reviewedCount / totalPublic) * 100).round() : 0;
+
     final impNotes = store.importantNotes;
+    final impSharePct =
+        reviewedCount > 0 ? ((impNotes.length / reviewedCount) * 100).round() : 0;
     final lvl1 = impNotes.where((n) => n.effectiveImpLevel == 1).length;
     final lvl2 = impNotes.where((n) => n.effectiveImpLevel == 2).length;
     final lvl3 = impNotes.where((n) => n.effectiveImpLevel >= 3).length;
     final dueSlideCount = store.smartDueDeckNotes().length;
+
+    // Checklist completion metrics across active notes
+    var totalChecks = 0;
+    var doneChecks = 0;
+    for (final n in publicNotes) {
+      for (final pt in n.parsedPoints) {
+        if (pt.isChecklist) {
+          totalChecks++;
+          if (pt.isChecked) doneChecks++;
+        }
+      }
+    }
+    final checkPct =
+        totalChecks > 0 ? ((doneChecks / totalChecks) * 100).round() : 0;
+
+    // Weekly average & best focus day
+    final activeDays7 = last7.where((s) => s > 0).length;
+    final avgWeekSecs = activeDays7 > 0 ? (weekSecs ~/ activeDays7) : 0;
+
+    // Top Collections distribution
+    final colStats = <_ColMetric>[];
+    for (final c in store.collections) {
+      final count = publicNotes.where((n) => n.collectionId == c.id).length;
+      if (count > 0) {
+        colStats.add(_ColMetric(collection: c, count: count));
+      }
+    }
+    colStats.sort((a, b) => b.count.compareTo(a.count));
+    final topCols = colStats.take(4).toList(growable: false);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -219,7 +261,32 @@ class InsightsAnalyticsPanel extends StatelessWidget {
               ),
               const SizedBox(height: 14),
               _WeeklyTimeBars(secondsPerDay: last7),
-              const SizedBox(height: 14),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Avg ${formatDuration(avgWeekSecs)}/day ($activeDays7/7 active days)',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11.5, color: inkSecondary),
+                    ),
+                  ),
+                  if (onOpenSmartSlide != null && dueSlideCount > 0)
+                    GestureDetector(
+                      onTap: onOpenSmartSlide,
+                      child: const Text(
+                        'Review Due →',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.impGreen,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -238,6 +305,137 @@ class InsightsAnalyticsPanel extends StatelessWidget {
                   ),
                 ],
               ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 14),
+
+        // 2b. Productivity Health, Checklist Mastery & Collection Breakdown
+        Container(
+          key: const Key('analytics_health_card'),
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: softBg,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: borderSubtle),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Note Habits & Completion',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                        color: inkPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '$impSharePct% IMP rate',
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.impGold,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              _MetricBarRow(
+                label: 'Inbox Triaged',
+                valueText: '$reviewedCount / $totalPublic ($triagePct%)',
+                fraction: totalPublic > 0 ? reviewedCount / totalPublic : 0,
+                color: AppColors.vaultIndigo,
+                inkPrimary: inkPrimary,
+                inkSecondary: inkSecondary,
+              ),
+              const SizedBox(height: 10),
+              _MetricBarRow(
+                label: 'Checklist Tasks Done',
+                valueText: totalChecks > 0
+                    ? '$doneChecks / $totalChecks ($checkPct%)'
+                    : 'No checklists yet',
+                fraction: totalChecks > 0 ? doneChecks / totalChecks : 0,
+                color: AppColors.impGreen,
+                inkPrimary: inkPrimary,
+                inkSecondary: inkSecondary,
+              ),
+              if (topCols.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text(
+                  'Notes by Collection',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: inkPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                for (final metric in topCols)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 7),
+                    child: Row(
+                      children: [
+                        Icon(
+                          metric.collection.iconData,
+                          size: 14,
+                          color: AppColors.paletteOf(
+                            context,
+                            metric.collection.colorId,
+                          ).foldColor,
+                        ),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            metric.collection.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: inkPrimary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          width: 68,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(4),
+                            child: LinearProgressIndicator(
+                              value: totalPublic > 0
+                                  ? (metric.count / totalPublic).clamp(0.05, 1.0)
+                                  : 0,
+                              minHeight: 6,
+                              backgroundColor: borderSubtle,
+                              color: AppColors.paletteOf(
+                                context,
+                                metric.collection.colorId,
+                              ).foldColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(
+                          '${metric.count}',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: inkSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ],
           ),
         ),
@@ -512,6 +710,75 @@ class _MiniStatTag extends StatelessWidget {
           color: color,
         ),
       ),
+    );
+  }
+}
+
+class _ColMetric {
+  final NoteCollection collection;
+  final int count;
+
+  const _ColMetric({required this.collection, required this.count});
+}
+
+class _MetricBarRow extends StatelessWidget {
+  final String label;
+  final String valueText;
+  final double fraction;
+  final Color color;
+  final Color inkPrimary;
+  final Color inkSecondary;
+
+  const _MetricBarRow({
+    required this.label,
+    required this.valueText,
+    required this.fraction,
+    required this.color,
+    required this.inkPrimary,
+    required this.inkSecondary,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: inkPrimary,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              valueText,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: inkSecondary,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 5),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(5),
+          child: LinearProgressIndicator(
+            value: fraction.clamp(0.0, 1.0),
+            minHeight: 7,
+            backgroundColor: AppColors.borderSubtleOf(context),
+            color: color,
+          ),
+        ),
+      ],
     );
   }
 }

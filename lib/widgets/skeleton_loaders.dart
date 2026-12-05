@@ -2,24 +2,71 @@ import 'package:flutter/material.dart';
 import '../models/note_models.dart';
 import '../theme/app_theme.dart';
 
-/// App logo mark rendered from the custom Slide Notes favicon/mascot PNG.
+/// App logo mark with smooth animated transition between the Free cyan logo
+/// and the Crowned Purple Pro logo.
 class SlideNotesLogoMark extends StatelessWidget {
   final double size;
+  final bool isPro;
+  final Duration transitionDuration;
 
-  const SlideNotesLogoMark({super.key, this.size = 30});
+  const SlideNotesLogoMark({
+    super.key,
+    this.size = 30,
+    this.isPro = false,
+    this.transitionDuration = const Duration(milliseconds: 680),
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Image.asset(
-      'assets/branding/logo_mark.png',
+    final assetPath = isPro
+        ? 'assets/branding/logo_mark_pro.png'
+        : 'assets/branding/logo_mark.png';
+
+    return AnimatedContainer(
+      duration: transitionDuration,
+      curve: Curves.easeOutCubic,
       width: size,
       height: size,
-      fit: BoxFit.contain,
-      filterQuality: FilterQuality.high,
-      errorBuilder: (_, __, ___) => Icon(
-        Icons.sticky_note_2_rounded,
-        size: size * 0.85,
-        color: AppColors.impGreen,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(size * 0.28),
+        boxShadow: isPro
+            ? [
+                BoxShadow(
+                  color: AppColors.vaultIndigo.withOpacity(0.45),
+                  blurRadius: 12,
+                  spreadRadius: 1,
+                ),
+              ]
+            : const [],
+      ),
+      child: AnimatedSwitcher(
+        duration: transitionDuration,
+        switchInCurve: Curves.easeOutBack,
+        switchOutCurve: Curves.easeInCubic,
+        transitionBuilder: (child, anim) {
+          return FadeTransition(
+            opacity: anim,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.72, end: 1.0).animate(anim),
+              child: child,
+            ),
+          );
+        },
+        child: Image.asset(
+          assetPath,
+          key: ValueKey<String>(assetPath),
+          width: size,
+          height: size,
+          fit: BoxFit.contain,
+          filterQuality: FilterQuality.high,
+          errorBuilder: (_, __, ___) => Icon(
+            isPro
+                ? Icons.workspace_premium_rounded
+                : Icons.sticky_note_2_rounded,
+            size: size * 0.85,
+            color: isPro ? AppColors.vaultIndigo : AppColors.impGreen,
+          ),
+        ),
       ),
     );
   }

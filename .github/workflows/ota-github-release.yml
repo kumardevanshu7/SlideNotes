@@ -1,0 +1,72 @@
+name: Publish GitHub Release on OTA Update
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'public/apk/version.json'
+      - 'public/apk/SlideNotes.apk'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read latest release metadata
+        id: meta
+        run: |
+          python3 - <<'EOF'
+          import json, os
+          with open("public/apk/version.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          ver_name = str(data.get("versionName", "1.0.0")).strip()
+          ver_code = data.get("versionCode", 1)
+          tag = f"v{ver_name}"
+          releases = data.get("releases") or []
+          latest = releases[0] if releases else {}
+          summary = str(data.get("notes", "")).strip()
+          points = latest.get("points") or []
+
+          lines = [
+              f"## Slide Notes {tag} (Build {ver_code})",
+              "",
+          ]
+          if summary:
+              lines.append(f"**{summary}**")
+              lines.append("")
+          lines.append("### What's New")
+          for p in points:
+              lines.append(f"- {p}")
+          lines.extend([
+              "",
+              "---",
+              "Install once on Android — future updates arrive automatically inside the Slide Notes app.",
+          ])
+          with open("RELEASE_NOTES.md", "w", encoding="utf-8") as out:
+              out.write("\n".join(lines))
+
+          with open(os.environ["GITHUB_OUTPUT"], "a") as gho:
+              gho.write(f"tag={tag}\n")
+              gho.write(f"title=Slide Notes {tag} (Build {ver_code})\n")
+          EOF
+
+      - name: Create or Update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          TITLE="${{ steps.meta.outputs.title }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes-file RELEASE_NOTES.md
+            gh release upload "$TAG" public/apk/SlideNotes.apk public/apk/version.json --clobber
+          else
+            gh release create "$TAG" public/apk/SlideNotes.apk public/apk/version.json \
+              --title "$TITLE" \
+              --notes-file RELEASE_NOTES.md
+          fi

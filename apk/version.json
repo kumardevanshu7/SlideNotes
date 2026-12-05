@@ -1,10 +1,22 @@
-{
-    "versionCode":  4,
-    "versionName":  "1.2.1",
+﻿{
+    "versionCode":  5,
+    "versionName":  "1.2.2",
     "apkUrl":  "https://raw.githubusercontent.com/kumardevanshu7/SlideNotes/main/apk/SlideNotes.apk",
-    "notes":  "New Slide Notes mascot app icon, launch splash \u0026 silky shimmer skeleton loading",
-    "updatedAt":  "2026-12-05T08:40:53Z",
+    "notes":  "Crowned Pro Purple Logo + Go Unlimited UI + Lock Screen Checklists \u0026 Collection Sync Fix",
+    "updatedAt":  "2026-12-05T09:58:01Z",
     "releases":  [
+                     {
+                         "versionCode":  5,
+                         "versionName":  "1.2.2",
+                         "updatedAt":  "2026-12-05T09:58:01Z",
+                         "points":  [
+                                        "New Crowned Purple Pro logo inside the app and on your phone home screen for Pro users",
+                                        "Smooth Dark \u0026 Light theme transitions plus Unpro-to-Pro header logo morph",
+                                        "Go Unlimited Pro Plan screen with Admin Already-Subscribed Purple Crown badge",
+                                        "Zoomed-out clean app icon (no cut corners), fixed checkmark overlap \u0026 rainbow avatar crown ring",
+                                        "Deleted collections stay deleted permanently and rich Insights + Lock Screen checklists added"
+                                    ]
+                     },
                      {
                          "versionCode":  4,
                          "versionName":  "1.2.1",

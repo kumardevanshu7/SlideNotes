@@ -9,6 +9,7 @@ enum ProFeature {
   collectionCreate,
   cloudEncryptedBackup,
   extraViewLayouts,
+  lockScreenChecklist,
 }
 
 extension ProFeatureInfo on ProFeature {
@@ -26,6 +27,8 @@ extension ProFeatureInfo on ProFeature {
         return 'Cloud Encrypted Vault Backup';
       case ProFeature.extraViewLayouts:
         return 'Horizontal & 3-Column Views';
+      case ProFeature.lockScreenChecklist:
+        return 'Lock Screen Checklist Preview';
     }
   }
 
@@ -43,6 +46,8 @@ extension ProFeatureInfo on ProFeature {
         return 'Back up and restore your encrypted Vault notes & passwords via Firebase Cloud.';
       case ProFeature.extraViewLayouts:
         return 'Browse notes in Horizontal swipe carousel or compact 3-Column overview.';
+      case ProFeature.lockScreenChecklist:
+        return 'Pin any checklist note directly onto your Android lock screen for instant daily tracking.';
     }
   }
 }
@@ -112,6 +117,7 @@ Future<void> showProFeatureDialog({
   required BuildContext context,
   required ProFeature feature,
   VoidCallback? onOpenLogin,
+  VoidCallback? onViewPlans,
   bool isSignedIn = false,
 }) {
   final canvasBg = AppColors.canvasOf(context);
@@ -198,6 +204,15 @@ Future<void> showProFeatureDialog({
               },
               child: const Text('Google Sign-In'),
             ),
+          if (onViewPlans != null)
+            TextButton(
+              key: const Key('pro_dialog_plans_btn'),
+              onPressed: () {
+                Navigator.pop(ctx);
+                onViewPlans();
+              },
+              child: const Text('View Plans'),
+            ),
           FilledButton(
             key: const Key('pro_dialog_ok_btn'),
             style: FilledButton.styleFrom(
@@ -214,4 +229,160 @@ Future<void> showProFeatureDialog({
       );
     },
   );
+}
+
+/// User avatar circle with colorful rainbow ring + floating golden King Crown
+/// badge when the user has Pro access.
+class ProAvatarBadge extends StatelessWidget {
+  final String initials;
+  final bool hasPro;
+  final double radius;
+
+  const ProAvatarBadge({
+    super.key,
+    required this.initials,
+    required this.hasPro,
+    this.radius = 16,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final canvasBg = AppColors.canvasOf(context);
+    final isDark = AppColors.isDark(context);
+
+    if (!hasPro) {
+      return Stack(
+        clipBehavior: Clip.none,
+        children: [
+          CircleAvatar(
+            radius: radius,
+            backgroundColor: AppColors.impGreen.withOpacity(0.18),
+            child: Text(
+              initials,
+              style: TextStyle(
+                fontSize: radius * 0.72,
+                fontWeight: FontWeight.w800,
+                color: AppColors.impGreen,
+              ),
+            ),
+          ),
+          Positioned(
+            right: -1,
+            bottom: -1,
+            child: Container(
+              width: radius * 0.56,
+              height: radius * 0.56,
+              decoration: BoxDecoration(
+                color: AppColors.impGreen,
+                shape: BoxShape.circle,
+                border: Border.all(color: canvasBg, width: 1.5),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final outerDiameter = radius * 2 + 6;
+    final crownW = radius * 0.96;
+    final crownH = radius * 0.72;
+
+    return SizedBox(
+      width: outerDiameter + 4,
+      height: outerDiameter + 4,
+      child: Stack(
+        clipBehavior: Clip.none,
+        alignment: Alignment.center,
+        children: [
+          Container(
+            key: const Key('pro_rainbow_ring'),
+            width: outerDiameter,
+            height: outerDiameter,
+            padding: const EdgeInsets.all(2.5),
+            decoration: const BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: SweepGradient(
+                colors: [
+                  Color(0xFFFF3B30),
+                  Color(0xFFFF9500),
+                  Color(0xFFFFD60A),
+                  Color(0xFF22C55E),
+                  Color(0xFF06B6D4),
+                  Color(0xFF6366F1),
+                  Color(0xFFEC4899),
+                  Color(0xFFFF3B30),
+                ],
+              ),
+            ),
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: isDark ? const Color(0xFF14151C) : Colors.white,
+              ),
+              alignment: Alignment.center,
+              child: Text(
+                initials,
+                style: TextStyle(
+                  fontSize: radius * 0.72,
+                  fontWeight: FontWeight.w800,
+                  color: isDark ? Colors.white : AppColors.lightInkPrimary,
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            top: -crownH * 0.48,
+            child: CustomPaint(
+              key: const Key('pro_king_crown'),
+              size: Size(crownW, crownH),
+              painter: const _KingCrownPainter(),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _KingCrownPainter extends CustomPainter {
+  const _KingCrownPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    final path = Path()
+      ..moveTo(w * 0.12, h * 0.88)
+      ..lineTo(w * 0.04, h * 0.28)
+      ..lineTo(w * 0.30, h * 0.56)
+      ..lineTo(w * 0.50, h * 0.08)
+      ..lineTo(w * 0.70, h * 0.56)
+      ..lineTo(w * 0.96, h * 0.28)
+      ..lineTo(w * 0.88, h * 0.88)
+      ..close();
+
+    final fillPaint = Paint()
+      ..shader = const LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [Color(0xFFFFE45E), Color(0xFFF59E0B)],
+      ).createShader(Rect.fromLTWH(0, 0, w, h));
+
+    final strokePaint = Paint()
+      ..color = const Color(0xFF92400E)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2
+      ..strokeJoin = StrokeJoin.round;
+
+    canvas.drawPath(path, fillPaint);
+    canvas.drawPath(path, strokePaint);
+
+    // Subtle ruby & emerald crown tip dots
+    final tipDot = Paint()..color = const Color(0xFFEF4444);
+    canvas.drawCircle(Offset(w * 0.50, h * 0.56), w * 0.075, tipDot);
+  }
+
+  @override
+  bool shouldRepaint(_KingCrownPainter oldDelegate) => false;
 }

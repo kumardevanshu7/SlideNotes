@@ -172,7 +172,7 @@ class _BunchEditSheetState extends State<_BunchEditSheet> {
                 runSpacing: 8,
                 children: widget.store.collections.map((col) {
                   final active = col.id == _selectedCollectionId;
-                  return ChoiceChip(
+                  return FilterChip(
                     key: Key('bunch_col_${col.id}'),
                     avatar: Icon(
                       col.iconData,
@@ -181,6 +181,7 @@ class _BunchEditSheetState extends State<_BunchEditSheet> {
                     ),
                     label: Text(col.name),
                     selected: active,
+                    showCheckmark: false,
                     selectedColor: inkPrimary,
                     backgroundColor: softBg,
                     labelStyle: TextStyle(

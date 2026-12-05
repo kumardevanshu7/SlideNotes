@@ -1186,6 +1186,247 @@ void main() {
         expect(find.byKey(const Key('notes_grid_skeleton')), findsOneWidget);
       }
     });
+
+    testWidgets(
+        'Pro Admin gets rainbow crown ring, Collection tombstone blocks cloud resurrection, Insights health renders, and Lock Screen checklist pins cleanly',
+        (WidgetTester tester) async {
+      _usePhoneViewport(tester);
+      final store = await _createInMemoryStore();
+      final backend = _FakeAuthSyncBackend(
+        initialUser: const AuthUserProfile(
+          uid: 'admin_1',
+          email: ProAccess.adminEmail,
+          displayName: 'Kumar Devanshu',
+          username: 'devan',
+          gender: 'Male',
+          profession: 'Developer',
+        ),
+      );
+      // Seed cloud copy of 'personal_life' so without tombstone sync would resurrect it!
+      backend.remoteCollections = [
+        NoteCollection(
+          id: 'personal_life',
+          name: 'Personal',
+          emoji: 'ic_leaf',
+          colorId: 'butter',
+          createdAt: DateTime.now().subtract(const Duration(days: 2)),
+        ),
+      ];
+      final authSync = AuthSyncService(store: store, backend: backend);
+      final otaBridge = _FakeOtaPlatformBridge()
+        ..nextCheckResult = const OtaVersionInfo(
+          currentVersionCode: 1,
+          currentVersionName: '1.0.0',
+          versionCode: 1,
+          versionName: '1.0.0',
+          apkUrl: '',
+          notes: '',
+          updatedAt: '',
+          mirrorSource: 'GitHub',
+          hasUpdate: false,
+          releases: [],
+        );
+      final otaController = OtaUpdateController(bridge: otaBridge);
+      addTearDown(() async {
+        authSync.dispose();
+        await backend.dispose();
+        otaController.dispose();
+        await otaBridge.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          home: HomeScreen(
+            store: store,
+            otaController: otaController,
+            authSync: authSync,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Admin Pro rainbow ring + King Crown badge visible in header
+      expect(find.byKey(const Key('pro_rainbow_ring')), findsOneWidget);
+      expect(find.byKey(const Key('pro_king_crown')), findsOneWidget);
+
+      // 2. Delete 'personal_life' collection and run cloud sync -> must stay deleted!
+      expect(store.collections.any((c) => c.id == 'personal_life'), isTrue);
+      await tester.tap(find.text('Collections'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('col_menu_personal_life')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('col_delete_personal_life')));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(store.collections.any((c) => c.id == 'personal_life'), isFalse);
+      expect(
+        backend.remoteCollections.any((c) => c.id == 'personal_life'),
+        isFalse,
+      );
+
+      // 3. Insights rich Note Habits & Completion card renders without overflow
+      await tester.tap(find.byKey(const Key('nav_stats_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('analytics_health_card')), findsOneWidget);
+      expect(find.text('Inbox Triaged'), findsOneWidget);
+      expect(find.text('Checklist Tasks Done'), findsOneWidget);
+
+      // 4. Pro checklist lock-screen pin toggle inside NoteEditorSheet
+      await tester.tap(find.byKey(const Key('nav_notes_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('All Notes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('to do:'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+          find.byKey(const Key('editor_lockscreen_pin_tile')));
+      await tester.tap(find.byKey(const Key('editor_lockscreen_pin_tile')));
+      await tester.pumpAndSettle();
+      final sw = tester.widget<Switch>(
+        find.descendant(
+          of: find.byKey(const Key('editor_lockscreen_pin_tile')),
+          matching: find.byType(Switch),
+        ),
+      );
+      expect(sw.value, isTrue);
+      await tester.ensureVisible(find.byKey(const Key('editor_save_btn')));
+      await tester.tap(find.byKey(const Key('editor_save_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('editor_save_btn')), findsNothing);
+      expect(store.pinnedLockScreenNote?.title, 'to do:');
+
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets(
+        'Header logo morphs unpro->pro cleanly, Pro Plan screen & Admin subscribed card render for Free and Admin users',
+        (WidgetTester tester) async {
+      _usePhoneViewport(tester);
+      final store = await _createInMemoryStore();
+      final backend = _FakeAuthSyncBackend(
+        googleEmail: ProAccess.adminEmail,
+        googleDisplayName: 'Kumar Devanshu',
+      );
+      final authSync = AuthSyncService(store: store, backend: backend);
+      final otaBridge = _FakeOtaPlatformBridge()
+        ..nextCheckResult = const OtaVersionInfo(
+          currentVersionCode: 1,
+          currentVersionName: '1.0.0',
+          versionCode: 1,
+          versionName: '1.0.0',
+          apkUrl: '',
+          notes: '',
+          updatedAt: '',
+          mirrorSource: 'GitHub',
+          hasUpdate: false,
+          releases: [],
+        );
+      final otaController = OtaUpdateController(bridge: otaBridge);
+      addTearDown(() async {
+        authSync.dispose();
+        await backend.dispose();
+        otaController.dispose();
+        await otaBridge.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          themeAnimationDuration: const Duration(milliseconds: 420),
+          home: HomeScreen(
+            store: store,
+            otaController: otaController,
+            authSync: authSync,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Starter state shows Free logo (isPro: false)
+      final initialLogo = tester.widget<SlideNotesLogoMark>(
+        find.byKey(const Key('header_logo_mark')),
+      );
+      expect(initialLogo.isPro, isFalse);
+
+      // 2. Free user opens Go Unlimited screen & pricing modal
+      await tester.tap(find.byKey(const Key('header_pro_plan_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pro_plan_sheet')), findsOneWidget);
+      expect(find.text('Go Unlimited'), findsOneWidget);
+      expect(find.byKey(const Key('pro_plan_upgrade_card')), findsOneWidget);
+
+      await tester.ensureVisible(
+          find.byKey(const Key('pro_plan_upgrade_card')));
+      await tester.tap(find.byKey(const Key('pro_plan_upgrade_card')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pro_pricing_modal')), findsOneWidget);
+      expect(find.text('\$72.00'), findsOneWidget);
+      expect(find.text('\$8.00'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('pricing_monthly_card')));
+      await tester.pumpAndSettle();
+      expect(find.text('Continue (\$8.00 / mo)'), findsOneWidget);
+
+      // Dismiss modal and Pro Plan sheet
+      await tester.tapAt(const Offset(20, 40));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('pro_plan_close_btn')));
+      await tester.pumpAndSettle();
+
+      // 3. Sign in as Admin -> header logo morphs from unpro to Pro!
+      backend.emitUser(
+        const AuthUserProfile(
+          uid: 'admin_morph_1',
+          email: ProAccess.adminEmail,
+          displayName: 'Kumar Devanshu',
+          username: 'kumardevanshu3001',
+          gender: 'Male',
+          profession: 'Developer',
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 150));
+      // During first ~520ms it briefly starts unpro before converting smoothly
+      expect(
+        tester
+            .widget<SlideNotesLogoMark>(find.byKey(const Key('header_logo_mark')))
+            .isPro,
+        isFalse,
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<SlideNotesLogoMark>(find.byKey(const Key('header_logo_mark')))
+            .isPro,
+        isTrue,
+      );
+
+      // 4. Admin opens Pro Plan screen -> sees Already Subscribed + Pro logo!
+      await tester.tap(find.byKey(const Key('header_pro_plan_btn')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('pro_plan_admin_subscribed_card')),
+        findsOneWidget,
+      );
+      expect(find.text('ALREADY SUBSCRIBED'), findsOneWidget);
+      expect(find.text('You are Developer Admin'), findsOneWidget);
+      expect(
+        tester
+            .widget<SlideNotesLogoMark>(
+              find.byKey(const Key('pro_plan_hero_logo')),
+            )
+            .isPro,
+        isTrue,
+      );
+      await tester.tap(find.byKey(const Key('pro_plan_close_btn')));
+      await tester.pumpAndSettle();
+    });
   });
 }
 
@@ -1259,9 +1500,17 @@ class _FakeAuthSyncBackend implements AuthSyncBackend {
     required AuthUserProfile user,
     required NotesStore store,
   }) async {
+    final delCols = store.deletedCollectionIds.toList();
+    final delNotes = store.deletedNoteIds.toList();
+    remoteCollections.removeWhere((c) => delCols.contains(c.id));
+    remoteNotes.removeWhere((n) => delNotes.contains(n.id));
     await store.mergeFromCloud(
       remoteCollections: remoteCollections,
       remoteNotes: remoteNotes,
+    );
+    store.clearSyncedDeletionTombstones(
+      collections: delCols,
+      notes: delNotes,
     );
     return store.publicNotes.length;
   }

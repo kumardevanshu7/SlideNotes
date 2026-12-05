@@ -82,6 +82,8 @@ class SlideNotesApp extends StatelessWidget {
             theme: AppTheme.lightTheme,
             darkTheme: AppTheme.darkTheme,
             themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+            themeAnimationDuration: const Duration(milliseconds: 420),
+            themeAnimationCurve: Curves.easeInOutCubic,
             home: HomeScreen(store: store),
           ),
         );

@@ -3,6 +3,7 @@ import '../services/auth_sync_service.dart';
 import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import 'pro_plan_sheet.dart';
 import 'profile_onboarding_sheet.dart';
 import 'sign_in_sheet.dart';
 import 'skeleton_loaders.dart';
@@ -74,6 +75,11 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
         context: context,
         feature: ProFeature.cloudEncryptedBackup,
         isSignedIn: widget.authSync.isSignedIn,
+        onViewPlans: () => showProPlanSheet(
+          context: context,
+          user: widget.authSync.user,
+          hasPro: ProAccess.hasPro(widget.authSync.user),
+        ),
       );
       return;
     }
@@ -96,6 +102,11 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
         context: context,
         feature: ProFeature.cloudEncryptedBackup,
         isSignedIn: widget.authSync.isSignedIn,
+        onViewPlans: () => showProPlanSheet(
+          context: context,
+          user: widget.authSync.user,
+          hasPro: ProAccess.hasPro(widget.authSync.user),
+        ),
       );
       return;
     }
@@ -288,21 +299,37 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                           ),
                         ),
                       ),
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        key: const Key('account_pro_plan_btn'),
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size.fromHeight(46),
+                          foregroundColor: inkPrimary,
+                          side: BorderSide(color: borderSubtle),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: () {
+                          showProPlanSheet(
+                            context: context,
+                            user: user,
+                            hasPro: hasPro,
+                          );
+                        },
+                        icon: const SlideNotesLogoMark(size: 20, isPro: true),
+                        label: const Text(
+                          'View Pro Unlimited Plans',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
                     ] else ...[
                       Row(
                         children: [
-                          CircleAvatar(
-                            radius: 24,
-                            backgroundColor:
-                                AppColors.impGreen.withOpacity(0.18),
-                            child: Text(
-                              user.initials,
-                              style: const TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.impGreen,
-                              ),
-                            ),
+                          ProAvatarBadge(
+                            initials: user.initials,
+                            hasPro: hasPro,
+                            radius: 22,
                           ),
                           const SizedBox(width: 14),
                           Expanded(
@@ -360,25 +387,60 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                         ],
                       ),
                       const SizedBox(height: 12),
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: OutlinedButton.icon(
-                          key: const Key('edit_profile_btn'),
-                          onPressed: busy
-                              ? null
-                              : () async {
-                                  await showProfileOnboardingSheet(
-                                    context: context,
-                                    authSync: widget.authSync,
-                                  );
-                                },
-                          icon: const Icon(Icons.edit_outlined, size: 16),
-                          label: Text(
-                            user.isProfileComplete
-                                ? 'Edit Profile (@${user.username})'
-                                : 'Complete Profile Onboarding',
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            key: const Key('edit_profile_btn'),
+                            onPressed: busy
+                                ? null
+                                : () async {
+                                    await showProfileOnboardingSheet(
+                                      context: context,
+                                      authSync: widget.authSync,
+                                    );
+                                  },
+                            icon: const Icon(Icons.edit_outlined, size: 16),
+                            label: Text(
+                              user.isProfileComplete
+                                  ? 'Edit Profile (@${user.username})'
+                                  : 'Complete Profile Onboarding',
+                            ),
                           ),
-                        ),
+                          FilledButton.icon(
+                            key: const Key('account_pro_plan_btn'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: hasPro
+                                  ? AppColors.vaultIndigo
+                                  : AppColors.impGreen,
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: () {
+                              showProPlanSheet(
+                                context: context,
+                                user: user,
+                                hasPro: hasPro,
+                              );
+                            },
+                            icon: SlideNotesLogoMark(
+                              size: 18,
+                              isPro: hasPro,
+                            ),
+                            label: Text(
+                              ProAccess.isAdmin(user)
+                                  ? 'Admin Pro • Active'
+                                  : 'Go Unlimited',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 16),
                       Container(

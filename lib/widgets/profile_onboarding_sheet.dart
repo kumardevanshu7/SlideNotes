@@ -209,10 +209,11 @@ class _ProfileOnboardingSheetState extends State<_ProfileOnboardingSheet> {
                       runSpacing: 8,
                       children: kGenderOptions.map((g) {
                         final selected = g == _gender;
-                        return ChoiceChip(
+                        return FilterChip(
                           key: Key('onboard_gender_$g'),
                           label: Text(g),
                           selected: selected,
+                          showCheckmark: false,
                           selectedColor: inkPrimary,
                           backgroundColor: softBg,
                           labelStyle: TextStyle(
@@ -243,7 +244,7 @@ class _ProfileOnboardingSheetState extends State<_ProfileOnboardingSheet> {
                       runSpacing: 8,
                       children: kProfessionOptions.map((opt) {
                         final selected = opt.label == _profession;
-                        return ChoiceChip(
+                        return FilterChip(
                           key: Key('onboard_prof_${opt.label}'),
                           avatar: Icon(
                             opt.icon,
@@ -252,6 +253,7 @@ class _ProfileOnboardingSheetState extends State<_ProfileOnboardingSheet> {
                           ),
                           label: Text(opt.label),
                           selected: selected,
+                          showCheckmark: false,
                           selectedColor: AppColors.vaultIndigo,
                           backgroundColor: softBg,
                           labelStyle: TextStyle(

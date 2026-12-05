@@ -4,7 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/collection_icons.dart';
 import '../models/note_models.dart';
+import '../services/app_branding_service.dart';
 import '../services/auth_sync_service.dart';
+import '../services/lock_screen_service.dart';
 import '../services/ota_update_service.dart';
 import '../services/pro_access.dart';
 import '../services/security_bridge.dart';
@@ -18,6 +20,7 @@ import '../widgets/login_account_sheet.dart';
 import '../widgets/note_editor_sheet.dart';
 import '../widgets/notes_toolbar.dart';
 import '../widgets/ota_update_dialog.dart';
+import '../widgets/pro_plan_sheet.dart';
 import '../widgets/profile_onboarding_sheet.dart';
 import '../widgets/sign_in_sheet.dart';
 import '../widgets/skeleton_loaders.dart';
@@ -76,6 +79,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _accountSheetOpen = false;
   bool _onboardingModalOpen = false;
   String? _promptedOnboardingUid;
+  bool _headerShowsProLogo = false;
+  bool _wasProActive = false;
+  Timer? _logoMorphTimer;
 
   bool get _hasPro => ProAccess.hasPro(_authSync.user);
 
@@ -89,6 +95,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _ownsAuthSync = widget.authSync == null;
     _authSync = widget.authSync ?? AuthSyncService(store: widget.store);
     _authSync.addListener(_onAuthStateChanged);
+    widget.store.addListener(_syncLockScreenPreview);
+
+    _syncBrandingState();
 
     _lastActiveTick = DateTime.now();
     _usageTimer = Timer.periodic(
@@ -118,6 +127,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     _usageTimer?.cancel();
+    _logoMorphTimer?.cancel();
+    widget.store.removeListener(_syncLockScreenPreview);
     _otaController.removeListener(_onOtaStateChanged);
     if (_ownsOtaController) {
       _otaController.dispose();
@@ -134,6 +145,43 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  void _syncBrandingState() {
+    final nowPro = _hasPro;
+    unawaited(AppBrandingService.syncLauncherIcon(isPro: nowPro));
+    if (nowPro && !_wasProActive) {
+      _wasProActive = true;
+      _triggerHeaderLogoMorph();
+    } else if (!nowPro) {
+      _wasProActive = false;
+      _logoMorphTimer?.cancel();
+      _headerShowsProLogo = false;
+    }
+  }
+
+  void _triggerHeaderLogoMorph() {
+    _logoMorphTimer?.cancel();
+    _headerShowsProLogo = false;
+    _logoMorphTimer = Timer(const Duration(milliseconds: 520), () {
+      if (!mounted || !_hasPro) return;
+      setState(() => _headerShowsProLogo = true);
+    });
+  }
+
+  void _openProPlanSheet() {
+    showProPlanSheet(
+      context: context,
+      user: _authSync.user,
+      hasPro: _hasPro,
+      onOpenLogin: _openAccountSheet,
+    );
+  }
+
+  void _syncLockScreenPreview() {
+    unawaited(
+      LockScreenService.syncPinnedFromStore(widget.store, hasPro: _hasPro),
+    );
+  }
+
   void _flushActiveUsage() {
     if (!mounted) return;
     final now = DateTime.now();
@@ -148,7 +196,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   void _onAuthStateChanged() {
     if (!mounted) return;
+    _syncBrandingState();
     setState(() {});
+    _syncLockScreenPreview();
     final user = _authSync.user;
     if (user != null &&
         _authSync.needsOnboarding &&
@@ -223,6 +273,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _lastActiveTick = DateTime.now();
+      _syncLockScreenPreview();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
@@ -378,6 +429,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       store: widget.store,
       initialInVault: inVault,
       initialImportance: imp,
+      hasPro: _hasPro,
+      isSignedIn: _authSync.isSignedIn,
+      onOpenLogin: _openAccountSheet,
     );
   }
 
@@ -483,6 +537,46 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         note.id,
                         NoteImportance.unimportant,
                       );
+                    },
+                  ),
+                if (!note.inVault && note.hasChecklist)
+                  ListTile(
+                    leading: Icon(
+                      Icons.phonelink_lock_rounded,
+                      color: (note.pinnedToLockScreen && _hasPro)
+                          ? AppColors.impGreen
+                          : null,
+                    ),
+                    title: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            (note.pinnedToLockScreen && _hasPro)
+                                ? 'Unpin from Lock Screen'
+                                : 'Pin Checklist on Lock Screen',
+                          ),
+                        ),
+                        if (!_hasPro) ...[
+                          const SizedBox(width: 6),
+                          const ProBadgePill(compact: true),
+                        ],
+                      ],
+                    ),
+                    onTap: () async {
+                      Navigator.pop(ctx);
+                      if (!_hasPro) {
+                        _showProDialog(ProFeature.lockScreenChecklist);
+                        return;
+                      }
+                      final nextPin = !note.pinnedToLockScreen;
+                      widget.store.setPinnedToLockScreen(note.id, nextPin);
+                      if (nextPin) {
+                        final granted =
+                            await LockScreenService.requestNotificationPermission();
+                        if (granted && mounted) {
+                          _syncLockScreenPreview();
+                        }
+                      }
                     },
                   ),
                 ListTile(
@@ -824,6 +918,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       feature: feature,
       isSignedIn: _authSync.isSignedIn,
       onOpenLogin: _openAccountSheet,
+      onViewPlans: _openProPlanSheet,
     );
   }
 
@@ -853,6 +948,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       context: context,
       store: widget.store,
       existingNote: note,
+      hasPro: _hasPro,
+      isSignedIn: _authSync.isSignedIn,
+      onOpenLogin: _openAccountSheet,
     );
   }
 
@@ -1023,7 +1121,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildNotesHomeView() {
     final inkPrimary = AppColors.inkPrimaryOf(context);
-    final canvasBg = AppColors.canvasOf(context);
     final softBg = AppColors.surfaceSoftOf(context);
     final borderSubtle = AppColors.borderSubtleOf(context);
     final signedInUser = _authSync.user;
@@ -1035,24 +1132,38 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         Row(
           children: [
             Expanded(
-              child: Row(
-                children: [
-                  const SlideNotesLogoMark(size: 28),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      'Slide Notes',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 21.5,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.7,
-                        color: inkPrimary,
+              child: GestureDetector(
+                key: const Key('header_pro_plan_btn'),
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  if (_hasPro) {
+                    setState(() => _triggerHeaderLogoMorph());
+                  }
+                  _openProPlanSheet();
+                },
+                child: Row(
+                  children: [
+                    SlideNotesLogoMark(
+                      key: const Key('header_logo_mark'),
+                      size: 28,
+                      isPro: _hasPro && _headerShowsProLogo,
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'Slide Notes',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 21.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.7,
+                          color: inkPrimary,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             IconButton(
@@ -1142,36 +1253,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 key: const Key('account_header_btn'),
                 onTap: _openAccountSheet,
                 child: signedInUser != null
-                    ? Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          CircleAvatar(
-                            radius: 16,
-                            backgroundColor:
-                                AppColors.impGreen.withOpacity(0.18),
-                            child: Text(
-                              signedInUser.initials,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w800,
-                                color: AppColors.impGreen,
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            right: -1,
-                            bottom: -1,
-                            child: Container(
-                              width: 9,
-                              height: 9,
-                              decoration: BoxDecoration(
-                                color: AppColors.impGreen,
-                                shape: BoxShape.circle,
-                                border: Border.all(color: canvasBg, width: 1.5),
-                              ),
-                            ),
-                          ),
-                        ],
+                    ? ProAvatarBadge(
+                        initials: signedInUser.initials,
+                        hasPro: _hasPro,
+                        radius: 14,
                       )
                     : Container(
                         padding: const EdgeInsets.symmetric(
@@ -1268,6 +1353,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             context: context,
             store: widget.store,
             existingNote: note,
+            hasPro: _hasPro,
+            isSignedIn: _authSync.isSignedIn,
+            onOpenLogin: _openAccountSheet,
           ),
           onMenuNote: _showNoteQuickActions,
           onAddVaultNote: _openNewNoteEditor,
@@ -1838,24 +1926,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
             child: Row(
               children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: _authSync.isSignedIn
-                        ? AppColors.impGreen.withOpacity(0.16)
-                        : AppColors.vaultIndigo.withOpacity(0.14),
-                    borderRadius: BorderRadius.circular(13),
+                if (_authSync.isSignedIn)
+                  ProAvatarBadge(
+                    initials: _authSync.user!.initials,
+                    hasPro: _hasPro,
+                    radius: 20,
+                  )
+                else
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: AppColors.vaultIndigo.withOpacity(0.14),
+                      borderRadius: BorderRadius.circular(13),
+                    ),
+                    child: const Icon(
+                      Icons.person_outline_rounded,
+                      color: AppColors.vaultIndigo,
+                    ),
                   ),
-                  child: Icon(
-                    _authSync.isSignedIn
-                        ? Icons.verified_rounded
-                        : Icons.person_outline_rounded,
-                    color: _authSync.isSignedIn
-                        ? AppColors.impGreen
-                        : AppColors.vaultIndigo,
-                  ),
-                ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -1911,6 +2000,92 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   child: Text(_authSync.isSignedIn ? 'Account' : 'Login'),
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          InkWell(
+            key: const Key('insights_pro_plan_card'),
+            borderRadius: BorderRadius.circular(18),
+            onTap: _openProPlanSheet,
+            child: Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: AppColors.isDark(context)
+                      ? [
+                          (_hasPro
+                                  ? AppColors.vaultIndigo
+                                  : AppColors.impGreen)
+                              .withOpacity(0.22),
+                          softBg,
+                        ]
+                      : [
+                          (_hasPro
+                                  ? AppColors.vaultIndigo
+                                  : AppColors.impGreen)
+                              .withOpacity(0.12),
+                          softBg,
+                        ],
+                ),
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: (_hasPro
+                          ? AppColors.vaultIndigo
+                          : AppColors.impGreen)
+                      .withOpacity(0.35),
+                ),
+              ),
+              child: Row(
+                children: [
+                  SlideNotesLogoMark(size: 38, isPro: _hasPro),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                ProAccess.isAdmin(_authSync.user)
+                                    ? 'Admin Pro Membership'
+                                    : (_hasPro
+                                        ? 'Slide Notes Unlimited'
+                                        : 'Go Unlimited • Pro Plan'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: inkPrimary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            const ProBadgePill(compact: true),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          ProAccess.isAdmin(_authSync.user)
+                              ? 'Already Subscribed (Developer Admin)'
+                              : 'Crowned purple icon, lock screen checklist & heatmap',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, color: inkSecondary),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.arrow_forward_ios_rounded,
+                    size: 16,
+                    color: inkSecondary,
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 14),
@@ -2023,6 +2198,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             hasPro: _hasPro,
             onRequestHeatmapPro: () =>
                 _showProDialog(ProFeature.analyticsHeatmap),
+            onOpenSmartSlide: () =>
+                _openSlideNotes(scope: DeckScope.smartDueOnly),
           ),
           const SizedBox(height: 18),
           Container(

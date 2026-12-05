@@ -61,6 +61,8 @@ class NotesStore extends ChangeNotifier {
   Map<String, int> _dailyActions = {};
   Map<String, int> _dailySeconds = {};
   int _unsavedActiveSeconds = 0;
+  final Set<String> _deletedCollectionIds = {};
+  final Set<String> _deletedNoteIds = {};
 
   Timer? _persistTimer;
   List<int>? _inMemoryMasterKey;
@@ -131,6 +133,64 @@ class NotesStore extends ChangeNotifier {
   NotesViewMode get viewMode => _viewMode;
   List<StickyNote> get allPublicNotesIncludingDeleted =>
       List.unmodifiable(_publicNotes);
+  Set<String> get deletedCollectionIds =>
+      Set.unmodifiable(_deletedCollectionIds);
+  Set<String> get deletedNoteIds => Set.unmodifiable(_deletedNoteIds);
+
+  StickyNote? get pinnedLockScreenNote {
+    for (final n in _publicNotes) {
+      if (!n.isDeleted &&
+          !n.inVault &&
+          n.pinnedToLockScreen &&
+          n.hasChecklist) {
+        return n;
+      }
+    }
+    return null;
+  }
+
+  void setPinnedToLockScreen(String noteId, bool pinned) {
+    final now = DateTime.now();
+    var changed = false;
+    for (var i = 0; i < _publicNotes.length; i++) {
+      final n = _publicNotes[i];
+      if (n.isDeleted || n.inVault) continue;
+      if (n.id == noteId) {
+        final nextPin = pinned && n.hasChecklist;
+        if (n.pinnedToLockScreen != nextPin) {
+          _publicNotes[i] = n.copyWith(
+            pinnedToLockScreen: nextPin,
+            updatedAt: now,
+          );
+          changed = true;
+        }
+      } else if (pinned && n.pinnedToLockScreen) {
+        _publicNotes[i] = n.copyWith(
+          pinnedToLockScreen: false,
+          updatedAt: now,
+        );
+        changed = true;
+      }
+    }
+    if (changed) {
+      _schedulePersistPublic();
+      notifyListeners();
+    }
+  }
+
+  void clearSyncedDeletionTombstones({
+    Iterable<String> collections = const [],
+    Iterable<String> notes = const [],
+  }) {
+    final beforeCols = _deletedCollectionIds.length;
+    final beforeNotes = _deletedNoteIds.length;
+    _deletedCollectionIds.removeAll(collections);
+    _deletedNoteIds.removeAll(notes);
+    if (_deletedCollectionIds.length != beforeCols ||
+        _deletedNoteIds.length != beforeNotes) {
+      unawaited(_writePublicNow());
+    }
+  }
 
   int get failedPinAttempts => _failedPinAttempts;
   int get vaultLockoutRemainingSeconds {
@@ -518,6 +578,16 @@ class NotesStore extends ChangeNotifier {
         _collections = _defaultCollections();
       }
       _publicNotes = _parseNotesTolerant(rawNotes, inVaultDefault: false);
+      final rawDelCols = decoded['deletedCollectionIds'];
+      _deletedCollectionIds.clear();
+      if (rawDelCols is List) {
+        _deletedCollectionIds.addAll(rawDelCols.map((e) => e.toString()));
+      }
+      final rawDelNotes = decoded['deletedNoteIds'];
+      _deletedNoteIds.clear();
+      if (rawDelNotes is List) {
+        _deletedNoteIds.addAll(rawDelNotes.map((e) => e.toString()));
+      }
     } catch (_) {
       // P0-3: Never overwrite corrupt data with defaults; snapshot raw string first!
       final backupKey =
@@ -720,6 +790,8 @@ class NotesStore extends ChangeNotifier {
       'v': 2,
       'collections': _collections.map((c) => c.toJson()).toList(),
       'notes': _publicNotes.map((n) => n.toJson()).toList(),
+      'deletedCollectionIds': _deletedCollectionIds.toList(),
+      'deletedNoteIds': _deletedNoteIds.toList(),
     });
     await _prefs!.setString(_publicDocKey, payload);
   }
@@ -809,6 +881,7 @@ class NotesStore extends ChangeNotifier {
     var changed = false;
 
     for (final rc in remoteCollections) {
+      if (_deletedCollectionIds.contains(rc.id)) continue;
       if (!existingColMap.containsKey(rc.id)) {
         _collections.add(rc);
         changed = true;
@@ -820,15 +893,20 @@ class NotesStore extends ChangeNotifier {
     };
 
     for (final rn in remoteNotes) {
-      if (rn.inVault) continue;
+      if (rn.inVault || _deletedNoteIds.contains(rn.id)) continue;
+      final safeColId = ensureValidCollection(rn.collectionId);
       final idx = localNoteIdx[rn.id];
       if (idx == null) {
-        _publicNotes.add(rn);
+        _publicNotes.add(rn.copyWith(collectionId: safeColId, inVault: false));
         changed = true;
       } else {
         final local = _publicNotes[idx];
         if (rn.updatedAt.isAfter(local.updatedAt)) {
-          _publicNotes[idx] = rn.copyWith(inVault: false);
+          _publicNotes[idx] = rn.copyWith(
+            collectionId: safeColId,
+            inVault: false,
+            pinnedToLockScreen: local.pinnedToLockScreen,
+          );
           changed = true;
         }
       }
@@ -860,10 +938,24 @@ class NotesStore extends ChangeNotifier {
     required String colorId,
     NoteImportance importance = NoteImportance.unreviewed,
     bool inVault = false,
+    bool pinnedToLockScreen = false,
   }) {
     final now = DateTime.now();
     final validCol = ensureValidCollection(collectionId);
     final targetList = inVault ? _vaultNotes : _publicNotes;
+    final cleanPin = !inVault &&
+        pinnedToLockScreen &&
+        NotePointParser.hasChecklistContent(content);
+    if (cleanPin) {
+      for (var i = 0; i < _publicNotes.length; i++) {
+        if (_publicNotes[i].pinnedToLockScreen) {
+          _publicNotes[i] = _publicNotes[i].copyWith(
+            pinnedToLockScreen: false,
+            updatedAt: now,
+          );
+        }
+      }
+    }
     final note = StickyNote(
       id: _nextId('note'),
       title: title.trim(),
@@ -873,6 +965,7 @@ class NotesStore extends ChangeNotifier {
       importance: importance,
       impLevel: importance == NoteImportance.important ? 1 : 0,
       inVault: inVault,
+      pinnedToLockScreen: cleanPin,
       sortOrder: _nextTopSortOrder(targetList),
       createdAt: now,
       updatedAt: now,
@@ -894,12 +987,30 @@ class NotesStore extends ChangeNotifier {
     final resolvedLevel = updated.importance == NoteImportance.important
         ? (updated.impLevel > 0 ? updated.impLevel : 1)
         : 0;
+    final allowPin = !updated.inVault &&
+        !updated.isDeleted &&
+        updated.pinnedToLockScreen &&
+        NotePointParser.hasChecklistContent(updated.content);
+    final now = DateTime.now();
     final cleaned = updated.copyWith(
       collectionId: safeCol,
       impLevel: resolvedLevel,
-      updatedAt: DateTime.now(),
+      pinnedToLockScreen: allowPin,
+      updatedAt: now,
     );
     recordAction();
+
+    if (allowPin) {
+      for (var i = 0; i < _publicNotes.length; i++) {
+        if (_publicNotes[i].id != cleaned.id &&
+            _publicNotes[i].pinnedToLockScreen) {
+          _publicNotes[i] = _publicNotes[i].copyWith(
+            pinnedToLockScreen: false,
+            updatedAt: now,
+          );
+        }
+      }
+    }
 
     final pubIdx = _publicNotes.indexWhere((n) => n.id == cleaned.id);
     if (pubIdx != -1) {
@@ -908,7 +1019,10 @@ class NotesStore extends ChangeNotifier {
         _publicNotes.removeAt(pubIdx);
         _vaultNotes.insert(
           0,
-          cleaned.copyWith(sortOrder: _nextTopSortOrder(_vaultNotes)),
+          cleaned.copyWith(
+            pinnedToLockScreen: false,
+            sortOrder: _nextTopSortOrder(_vaultNotes),
+          ),
         );
         _schedulePersistPublic();
         unawaited(_writeVaultEncryptedNow());
@@ -931,7 +1045,7 @@ class NotesStore extends ChangeNotifier {
           );
           _schedulePersistPublic();
         } else {
-          _vaultNotes[vIdx] = cleaned;
+          _vaultNotes[vIdx] = cleaned.copyWith(pinnedToLockScreen: false);
         }
         unawaited(_writeVaultEncryptedNow());
         notifyListeners();
@@ -947,6 +1061,7 @@ class NotesStore extends ChangeNotifier {
     if (pubIdx != -1) {
       _publicNotes[pubIdx] = _publicNotes[pubIdx].copyWith(
         deletedAt: DateTime.now(),
+        pinnedToLockScreen: false,
         updatedAt: DateTime.now(),
       );
       _schedulePersistPublic();
@@ -969,6 +1084,7 @@ class NotesStore extends ChangeNotifier {
   void restoreFromTrash(String id) {
     final idx = _publicNotes.indexWhere((n) => n.id == id);
     if (idx == -1) return;
+    _deletedNoteIds.remove(id);
     _publicNotes[idx] = _publicNotes[idx].copyWith(
       clearDeletedAt: true,
       updatedAt: DateTime.now(),
@@ -978,12 +1094,21 @@ class NotesStore extends ChangeNotifier {
   }
 
   void permanentlyDeleteFromTrash(String id) {
+    final existed = _publicNotes.any((n) => n.id == id && n.isDeleted);
     _publicNotes.removeWhere((n) => n.id == id && n.isDeleted);
+    if (existed) {
+      _deletedNoteIds.add(id);
+    }
     _schedulePersistPublic();
     notifyListeners();
   }
 
   void emptyTrash() {
+    for (final n in _publicNotes) {
+      if (n.isDeleted) {
+        _deletedNoteIds.add(n.id);
+      }
+    }
     _publicNotes.removeWhere((n) => n.isDeleted);
     _schedulePersistPublic();
     notifyListeners();
@@ -1310,6 +1435,7 @@ class NotesStore extends ChangeNotifier {
       createdAt: DateTime.now(),
     );
     recordAction();
+    _deletedCollectionIds.remove(col.id);
     _collections.add(col);
     _schedulePersistPublic();
     notifyListeners();
@@ -1332,12 +1458,17 @@ class NotesStore extends ChangeNotifier {
         ? moveNotesToCollectionId
         : _collections.firstWhere((c) => c.id != collectionId).id;
 
+    final now = DateTime.now();
     for (var i = 0; i < _publicNotes.length; i++) {
       if (_publicNotes[i].collectionId == collectionId) {
-        _publicNotes[i] = _publicNotes[i].copyWith(collectionId: fallbackId);
+        _publicNotes[i] = _publicNotes[i].copyWith(
+          collectionId: fallbackId,
+          updatedAt: now,
+        );
       }
     }
     _collections.removeWhere((c) => c.id == collectionId);
+    _deletedCollectionIds.add(collectionId);
     _schedulePersistPublic();
     notifyListeners();
     return true;

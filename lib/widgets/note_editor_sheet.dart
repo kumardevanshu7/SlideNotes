@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import '../models/note_models.dart';
 import '../screens/full_page_note_screen.dart';
+import '../services/lock_screen_service.dart';
+import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import 'checklist_items_editor.dart';
+import 'pro_plan_sheet.dart';
 import 'sticky_note_card.dart';
 import 'vault_pin_dialog.dart';
 
@@ -14,6 +17,9 @@ Future<NoteEditorResult?> showNoteEditorSheet({
   String? initialCollectionId,
   bool initialInVault = false,
   NoteImportance initialImportance = NoteImportance.unreviewed,
+  bool hasPro = false,
+  bool isSignedIn = false,
+  VoidCallback? onOpenLogin,
 }) async {
   final res = await showModalBottomSheet<NoteEditorResult>(
     context: context,
@@ -25,6 +31,9 @@ Future<NoteEditorResult?> showNoteEditorSheet({
       initialCollectionId: initialCollectionId,
       initialInVault: initialInVault,
       initialImportance: initialImportance,
+      hasPro: hasPro,
+      isSignedIn: isSignedIn,
+      onOpenLogin: onOpenLogin,
     ),
   );
 
@@ -57,6 +66,9 @@ class _NoteEditorSheet extends StatefulWidget {
   final String? initialCollectionId;
   final bool initialInVault;
   final NoteImportance initialImportance;
+  final bool hasPro;
+  final bool isSignedIn;
+  final VoidCallback? onOpenLogin;
 
   const _NoteEditorSheet({
     required this.store,
@@ -64,6 +76,9 @@ class _NoteEditorSheet extends StatefulWidget {
     this.initialCollectionId,
     required this.initialInVault,
     required this.initialImportance,
+    this.hasPro = false,
+    this.isSignedIn = false,
+    this.onOpenLogin,
   });
 
   @override
@@ -78,6 +93,7 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
   late NoteImportance _importance;
   late bool _inVault;
   late bool _isChecklistMode;
+  late bool _pinnedToLockScreen;
   bool _autoFocusChecklist = false;
   String _prevContent = '';
 
@@ -99,6 +115,7 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
     _importance = n?.importance ?? widget.initialImportance;
     _inVault = n?.inVault ?? widget.initialInVault;
     _isChecklistMode = NotePointParser.hasChecklistContent(_prevContent);
+    _pinnedToLockScreen = !_inVault && (n?.pinnedToLockScreen ?? false);
     _contentController.addListener(_onContentChanged);
   }
 
@@ -221,7 +238,31 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
       );
       if (!mounted || !unlocked) return;
     }
-    setState(() => _inVault = value);
+    setState(() {
+      _inVault = value;
+      if (value) _pinnedToLockScreen = false;
+    });
+  }
+
+  Future<void> _toggleLockScreenPin(bool value) async {
+    if (!widget.hasPro) {
+      await showProFeatureDialog(
+        context: context,
+        feature: ProFeature.lockScreenChecklist,
+        isSignedIn: widget.isSignedIn,
+        onOpenLogin: widget.onOpenLogin,
+        onViewPlans: () => showProPlanSheet(
+          context: context,
+          hasPro: widget.hasPro,
+          onOpenLogin: widget.onOpenLogin,
+        ),
+      );
+      return;
+    }
+    setState(() => _pinnedToLockScreen = value);
+    if (value) {
+      await LockScreenService.requestNotificationPermission();
+    }
   }
 
   void _saveAndClose() {
@@ -241,6 +282,11 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
       return;
     }
 
+    final allowLockPin = widget.hasPro &&
+        !_inVault &&
+        _pinnedToLockScreen &&
+        NotePointParser.hasChecklistContent(content);
+
     if (_isEditing) {
       final updated = widget.existingNote!.copyWith(
         title: title.isEmpty ? 'Untitled Note' : title,
@@ -249,6 +295,7 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
         collectionId: _collectionId,
         importance: _importance,
         inVault: _inVault,
+        pinnedToLockScreen: allowLockPin,
       );
       final ok = widget.store.updateNote(updated);
       if (!ok && mounted) {
@@ -273,6 +320,7 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
         colorId: _colorId,
         importance: _importance,
         inVault: _inVault,
+        pinnedToLockScreen: allowLockPin,
       );
       Navigator.of(context).pop(
         NoteEditorResult(action: NoteEditorAction.saved, note: created),
@@ -567,7 +615,8 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                       final selected = col.id == _collectionId;
                       return Padding(
                         padding: const EdgeInsets.only(right: 8),
-                        child: ChoiceChip(
+                        child: FilterChip(
+                          showCheckmark: false,
                           label: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
@@ -668,6 +717,85 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                     ),
                   ],
                 ),
+                if (!_inVault &&
+                    (_isChecklistMode ||
+                        NotePointParser.hasChecklistContent(
+                            _contentController.text))) ...[
+                  const SizedBox(height: 12),
+                  InkWell(
+                    key: const Key('editor_lockscreen_pin_tile'),
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () => _toggleLockScreenPin(!_pinnedToLockScreen),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: softBg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: (_pinnedToLockScreen && widget.hasPro)
+                              ? AppColors.impGreen.withOpacity(0.55)
+                              : borderSubtle,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.phonelink_lock_rounded,
+                            size: 19,
+                            color: (_pinnedToLockScreen && widget.hasPro)
+                                ? AppColors.impGreen
+                                : inkSecondary,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        'Pin Checklist on Lock Screen',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w700,
+                                          color: inkPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                    if (!widget.hasPro) ...[
+                                      const SizedBox(width: 6),
+                                      const ProBadgePill(compact: true),
+                                    ],
+                                  ],
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  'Live preview of pending tasks on Android lock screen',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: inkSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Switch(
+                            value: _pinnedToLockScreen && widget.hasPro,
+                            onChanged: _toggleLockScreenPin,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

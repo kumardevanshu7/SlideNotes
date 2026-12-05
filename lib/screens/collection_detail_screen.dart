@@ -7,6 +7,7 @@ import '../widgets/bunch_edit_sheet.dart';
 import '../widgets/draggable_notes_grid.dart';
 import '../widgets/note_editor_sheet.dart';
 import '../widgets/notes_toolbar.dart';
+import '../widgets/pro_plan_sheet.dart';
 import '../widgets/sticky_note_card.dart';
 import 'slide_notes_screen.dart';
 
@@ -44,6 +45,11 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
       context: context,
       feature: feature,
       onOpenLogin: widget.onOpenLogin,
+      onViewPlans: () => showProPlanSheet(
+        context: context,
+        hasPro: widget.hasPro,
+        onOpenLogin: widget.onOpenLogin,
+      ),
       isSignedIn: widget.isSignedIn,
     );
   }
@@ -74,6 +80,9 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
       context: context,
       store: widget.store,
       existingNote: note,
+      hasPro: widget.hasPro,
+      isSignedIn: widget.isSignedIn,
+      onOpenLogin: widget.onOpenLogin,
     );
   }
 
@@ -288,6 +297,9 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                     context: context,
                     store: widget.store,
                     initialCollectionId: activeCol.id,
+                    hasPro: widget.hasPro,
+                    isSignedIn: widget.isSignedIn,
+                    onOpenLogin: widget.onOpenLogin,
                   );
                 },
               ),
@@ -562,6 +574,9 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                               context: context,
                               store: widget.store,
                               existingNote: note,
+                              hasPro: widget.hasPro,
+                              isSignedIn: widget.isSignedIn,
+                              onOpenLogin: widget.onOpenLogin,
                             ),
                           ),
                         ),
