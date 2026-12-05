@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/auth_sync_service.dart';
 import '../services/pro_access.dart';
+import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import 'skeleton_loaders.dart';
 
@@ -11,6 +12,7 @@ Future<void> showProPlanSheet({
   required BuildContext context,
   AuthUserProfile? user,
   bool hasPro = false,
+  NotesStore? store,
   VoidCallback? onOpenLogin,
 }) {
   return showModalBottomSheet<void>(
@@ -21,19 +23,28 @@ Future<void> showProPlanSheet({
     builder: (ctx) => _ProPlanSheet(
       user: user,
       hasPro: hasPro,
+      store: store,
       onOpenLogin: onOpenLogin,
     ),
   );
 }
 
+enum _BillingTier {
+  monthly30d,
+  quarterly,
+  annual,
+}
+
 class _ProPlanSheet extends StatefulWidget {
   final AuthUserProfile? user;
   final bool hasPro;
+  final NotesStore? store;
   final VoidCallback? onOpenLogin;
 
   const _ProPlanSheet({
     this.user,
     required this.hasPro,
+    this.store,
     this.onOpenLogin,
   });
 
@@ -46,22 +57,43 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
   Timer? _morphTimer;
 
   bool get _isAdmin => ProAccess.isAdmin(widget.user);
-  bool get _hasActivePro => widget.hasPro || _isAdmin;
+
+  bool get _hasActivePro {
+    if (widget.store != null && widget.user != null) {
+      return ProAccess.hasPro(
+        widget.user,
+        adminForceFree: widget.store!.adminForceFree,
+      );
+    }
+    return widget.hasPro || _isAdmin;
+  }
+
+  bool get _adminForceFree => widget.store?.adminForceFree ?? false;
 
   @override
   void initState() {
     super.initState();
-    // Smoothly showcase the Unpro Cyan mascot converting to the Crowned Purple Pro logo.
-    _morphTimer = Timer(const Duration(milliseconds: 420), () {
-      if (!mounted) return;
-      setState(() => _showConvertedProLogo = true);
-    });
+    // Smoothly showcase the Unpro Cyan mascot converting to the Crowned Purple Pro logo
+    // when Pro is active (or let user inspect it).
+    if (_hasActivePro) {
+      _morphTimer = Timer(const Duration(milliseconds: 420), () {
+        if (!mounted || !_hasActivePro) return;
+        setState(() => _showConvertedProLogo = true);
+      });
+    }
   }
 
   @override
   void dispose() {
     _morphTimer?.cancel();
     super.dispose();
+  }
+
+  void _setAdminForceFree(bool forceFree) {
+    widget.store?.setAdminForceFree(forceFree);
+    setState(() {
+      _showConvertedProLogo = !forceFree;
+    });
   }
 
   void _openPricingModal() {
@@ -71,6 +103,7 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
       backgroundColor: Colors.transparent,
       builder: (modalCtx) => _ProPricingBottomModal(
         isAdmin: _isAdmin,
+        hasActivePro: _hasActivePro,
         user: widget.user,
         onOpenLogin: widget.onOpenLogin == null
             ? null
@@ -85,6 +118,17 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final list = widget.store;
+    if (list == null) {
+      return _buildContent(context);
+    }
+    return AnimatedBuilder(
+      animation: list,
+      builder: (ctx, _) => _buildContent(ctx),
+    );
+  }
+
+  Widget _buildContent(BuildContext context) {
     final isDark = AppColors.isDark(context);
     final canvasBg = AppColors.canvasOf(context);
     final softBg = AppColors.surfaceSoftOf(context);
@@ -94,11 +138,14 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
     final borderSubtle = AppColors.borderSubtleOf(context);
     final mediaH = MediaQuery.of(context).size.height;
 
+    final activePro = _hasActivePro;
+    final logoIsPro = _showConvertedProLogo;
+
     final heroWashTop = isDark
-        ? (_hasActivePro
+        ? (activePro
             ? AppColors.vaultIndigo.withOpacity(0.24)
             : AppColors.impGreen.withOpacity(0.20))
-        : (_hasActivePro
+        : (activePro
             ? const Color(0xFFF1E8FF)
             : const Color(0xFFE5F9EC));
 
@@ -122,51 +169,58 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
         borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
       ),
       clipBehavior: Clip.antiAlias,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // Top Radial Hero Header with Smooth Unpro -> Pro Logo Conversion
-            Container(
-              width: double.infinity,
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [heroWashTop, canvasBg],
-                ),
-              ),
-              padding: const EdgeInsets.fromLTRB(22, 12, 22, 16),
-              child: Column(
-                children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const SizedBox(width: 36),
-                      Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: borderSubtle,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                      IconButton(
-                        key: const Key('pro_plan_close_btn'),
-                        constraints:
-                            const BoxConstraints(minWidth: 36, minHeight: 36),
-                        padding: EdgeInsets.zero,
-                        onPressed: () => Navigator.pop(context),
-                        icon: Icon(
-                          Icons.close_rounded,
-                          size: 20,
-                          color: inkSecondary,
-                        ),
-                      ),
-                    ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            color: heroWashTop,
+            padding: const EdgeInsets.fromLTRB(22, 10, 14, 0),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const SizedBox(width: 36),
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: borderSubtle,
+                    borderRadius: BorderRadius.circular(2),
                   ),
-                  const SizedBox(height: 6),
-                  // Animated Unpro -> Pro Logo Preview Pill
+                ),
+                IconButton(
+                  key: const Key('pro_plan_close_btn'),
+                  constraints:
+                      const BoxConstraints(minWidth: 36, minHeight: 36),
+                  padding: EdgeInsets.zero,
+                  onPressed: () => Navigator.pop(context),
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 20,
+                    color: inkSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Top Radial Hero Header with Smooth Unpro -> Pro Logo Conversion
+                  Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [heroWashTop, canvasBg],
+                      ),
+                    ),
+                    padding: const EdgeInsets.fromLTRB(22, 6, 22, 16),
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 6),
                   GestureDetector(
                     onTap: () {
                       setState(() =>
@@ -183,13 +237,13 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                             : Colors.white.withOpacity(0.88),
                         borderRadius: BorderRadius.circular(22),
                         border: Border.all(
-                          color: _showConvertedProLogo
+                          color: logoIsPro
                               ? AppColors.vaultIndigo.withOpacity(0.45)
                               : borderSubtle,
                         ),
                         boxShadow: [
                           BoxShadow(
-                            color: (_showConvertedProLogo
+                            color: (logoIsPro
                                     ? AppColors.vaultIndigo
                                     : AppColors.impGreen)
                                 .withOpacity(0.16),
@@ -204,9 +258,9 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                           SlideNotesLogoMark(
                             key: const Key('pro_plan_hero_logo'),
                             size: 38,
-                            isPro: _showConvertedProLogo,
+                            isPro: logoIsPro,
                           ),
-                          if (_isAdmin && widget.user != null) ...[
+                          if (activePro && widget.user != null) ...[
                             const SizedBox(width: 10),
                             ProAvatarBadge(
                               initials: widget.user!.initials,
@@ -215,35 +269,45 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                             ),
                           ],
                           const SizedBox(width: 10),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _isAdmin
-                                    ? 'ADMIN PRO ICON'
-                                    : (_showConvertedProLogo
-                                        ? 'CROWNED PRO ICON'
-                                        : 'STARTER ICON'),
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.7,
-                                  color: _showConvertedProLogo
-                                      ? AppColors.vaultIndigo
-                                      : inkSecondary,
+                          Flexible(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _isAdmin
+                                      ? (activePro
+                                          ? 'ADMIN PRO ICON'
+                                          : 'ADMIN • UNPRO PREVIEW')
+                                      : (logoIsPro
+                                          ? 'CROWNED PRO ICON'
+                                          : 'STARTER ICON'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.7,
+                                    color: logoIsPro
+                                        ? AppColors.vaultIndigo
+                                        : inkSecondary,
+                                  ),
                                 ),
-                              ),
-                              Text(
-                                _isAdmin
-                                    ? 'Unlocked Forever'
-                                    : 'Tap to preview icon morph',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: inkMuted,
+                                Text(
+                                  _isAdmin
+                                      ? (activePro
+                                          ? 'Unlocked Forever'
+                                          : 'Testing Starter experience')
+                                      : 'Tap to preview icon morph',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: inkMuted,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ],
                       ),
@@ -251,7 +315,11 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    _isAdmin ? 'DEVELOPER ADMIN' : 'SPECIAL OFFER',
+                    _isAdmin
+                        ? (activePro
+                            ? 'DEVELOPER ADMIN'
+                            : 'ADMIN FREE PREVIEW')
+                        : 'SPECIAL OFFER',
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w700,
@@ -357,7 +425,7 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                   const _PlanComparisonRow(
                     icon: Icons.phonelink_lock_rounded,
                     title: 'Lock Screen Checklists',
-                    subtitle: 'Pin live to-dos on lock screen',
+                    subtitle: 'Pin live to-dos directly on lock screen',
                     freeIncluded: false,
                     proIncluded: true,
                   ),
@@ -380,29 +448,33 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
               ),
             ),
 
-            // Bottom CTA Area (Admin Status vs Go Unlimited Gradient Box)
-            if (_isAdmin)
+            // Admin Authority Card: Toggle Pro <-> Unpro anytime!
+            if (_isAdmin) ...[
               Container(
                 width: double.infinity,
-                margin: const EdgeInsets.fromLTRB(16, 6, 16, 20),
-                padding: const EdgeInsets.all(18),
+                margin: const EdgeInsets.fromLTRB(16, 6, 16, 12),
+                padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
-                    colors: isDark
-                        ? [
-                            const Color(0xFF23173C),
-                            const Color(0xFF132922),
-                          ]
-                        : [
-                            const Color(0xFFF3EBFF),
-                            const Color(0xFFE6FAEE),
-                          ],
+                    colors: activePro
+                        ? (isDark
+                            ? [
+                                const Color(0xFF23173C),
+                                const Color(0xFF132922),
+                              ]
+                            : [
+                                const Color(0xFFF3EBFF),
+                                const Color(0xFFE6FAEE),
+                              ])
+                        : [softBg, canvasBg],
                   ),
                   borderRadius: BorderRadius.circular(24),
                   border: Border.all(
-                    color: AppColors.vaultIndigo.withOpacity(0.45),
+                    color: activePro
+                        ? AppColors.vaultIndigo.withOpacity(0.45)
+                        : borderSubtle,
                   ),
                 ),
                 child: Column(
@@ -417,15 +489,17 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                             borderRadius: BorderRadius.circular(18),
                             boxShadow: [
                               BoxShadow(
-                                color:
-                                    AppColors.vaultIndigo.withOpacity(0.28),
+                                color: (activePro
+                                        ? AppColors.vaultIndigo
+                                        : AppColors.impGreen)
+                                    .withOpacity(0.24),
                                 blurRadius: 12,
                               ),
                             ],
                           ),
-                          child: const SlideNotesLogoMark(
+                          child: SlideNotesLogoMark(
                             size: 46,
-                            isPro: true,
+                            isPro: activePro,
                           ),
                         ),
                         const SizedBox(width: 14),
@@ -433,20 +507,26 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Row(
+                              Row(
                                 children: [
-                                  ProBadgePill(compact: true),
-                                  SizedBox(width: 6),
+                                  if (activePro) ...[
+                                    const ProBadgePill(compact: true),
+                                    const SizedBox(width: 6),
+                                  ],
                                   Flexible(
                                     child: Text(
-                                      'ALREADY SUBSCRIBED',
+                                      activePro
+                                          ? 'ALREADY SUBSCRIBED'
+                                          : 'UNPRO PREVIEW MODE',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: TextStyle(
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w800,
                                         letterSpacing: 0.6,
-                                        color: AppColors.impGreen,
+                                        color: activePro
+                                            ? AppColors.impGreen
+                                            : AppColors.unimpCoral,
                                       ),
                                     ),
                                   ),
@@ -463,7 +543,9 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                '${widget.user?.email ?? ProAccess.adminEmail} • Unlimited plan & Crowned Pro Logo active.',
+                                activePro
+                                    ? '${widget.user?.email ?? ProAccess.adminEmail} • Unlimited plan & Crowned Pro Logo active.'
+                                    : 'Temporarily acting as a Free user so you can test Pro locks & plans.',
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   height: 1.3,
@@ -475,7 +557,63 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: 14),
+                    if (widget.store != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: canvasBg.withOpacity(0.72),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: borderSubtle),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              activePro
+                                  ? Icons.admin_panel_settings_rounded
+                                  : Icons.visibility_outlined,
+                              size: 18,
+                              color: activePro
+                                  ? AppColors.vaultIndigo
+                                  : inkSecondary,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Admin Mode: ${activePro ? 'Pro Active' : 'Unpro (Free)'}',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: inkPrimary,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Switch between Pro & Unpro anytime',
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: inkMuted,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Switch(
+                              key: const Key('admin_pro_mode_switch'),
+                              value: !_adminForceFree,
+                              onChanged: (wantsPro) =>
+                                  _setAdminForceFree(!wantsPro),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
                     Row(
                       children: [
                         Expanded(
@@ -526,8 +664,11 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                     ),
                   ],
                 ),
-              )
-            else
+              ),
+            ],
+
+            // Starter / Free CTA Gradient Card (shown for non-Admin OR when Admin toggles to Unpro preview!)
+            if (!activePro)
               Container(
                 width: double.infinity,
                 decoration: BoxDecoration(
@@ -575,15 +716,16 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                                     ),
                                     const SizedBox(height: 3),
                                     Text(
-                                      'From only \$6 a month!',
+                                      'Starts at ₹9 for 30 days • ₹199 qtr • ₹269/yr',
                                       style: TextStyle(
-                                        fontSize: 13,
+                                        fontSize: 12.5,
                                         color: inkSecondary,
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
+                              const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
@@ -596,7 +738,7 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                                   borderRadius: BorderRadius.circular(10),
                                 ),
                                 child: Text(
-                                  'Save 25%',
+                                  '₹269/yr',
                                   style: TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w800,
@@ -640,8 +782,11 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                   ],
                 ),
               ),
-          ],
-        ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -776,11 +921,13 @@ class _CheckCircle extends StatelessWidget {
 
 class _ProPricingBottomModal extends StatefulWidget {
   final bool isAdmin;
+  final bool hasActivePro;
   final AuthUserProfile? user;
   final VoidCallback? onOpenLogin;
 
   const _ProPricingBottomModal({
     required this.isAdmin,
+    required this.hasActivePro,
     this.user,
     this.onOpenLogin,
   });
@@ -790,13 +937,23 @@ class _ProPricingBottomModal extends StatefulWidget {
 }
 
 class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
-  bool _yearlySelected = true;
+  _BillingTier _tier = _BillingTier.annual;
+
+  String get _selectedPlanLabel {
+    switch (_tier) {
+      case _BillingTier.monthly30d:
+        return '₹9 / 30 days';
+      case _BillingTier.quarterly:
+        return '₹199 / quarter';
+      case _BillingTier.annual:
+        return '₹269 / year';
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final isDark = AppColors.isDark(context);
     final canvasBg = AppColors.canvasOf(context);
-    final softBg = AppColors.surfaceSoftOf(context);
     final inkPrimary = AppColors.inkPrimaryOf(context);
     final inkSecondary = AppColors.inkSecondaryOf(context);
     final inkMuted = AppColors.inkMutedOf(context);
@@ -816,7 +973,7 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
         ),
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      padding: const EdgeInsets.fromLTRB(22, 12, 22, 26),
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
       child: SafeArea(
         top: false,
         child: Column(
@@ -830,7 +987,7 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -854,9 +1011,9 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
             Text(
-              'Save 25% with the Yearly plan',
+              'Choose your Slide Notes Pro plan',
               style: TextStyle(
                 fontSize: 13.5,
                 color: inkSecondary,
@@ -864,28 +1021,43 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
             ),
             const SizedBox(height: 22),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
                   child: _PricingCard(
                     key: const Key('pricing_monthly_card'),
-                    durationLabel: '1 month',
-                    priceLabel: '\$8.00',
-                    perMonthLabel: '\$8.00 /mon',
-                    selected: !_yearlySelected,
+                    durationLabel: '30 Days',
+                    priceLabel: '₹9',
+                    footerLabel: '₹9 / mo',
+                    selected: _tier == _BillingTier.monthly30d,
                     badgeText: null,
-                    onTap: () => setState(() => _yearlySelected = false),
+                    onTap: () =>
+                        setState(() => _tier = _BillingTier.monthly30d),
                   ),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _PricingCard(
+                    key: const Key('pricing_quarterly_card'),
+                    durationLabel: 'Quarterly',
+                    priceLabel: '₹199',
+                    footerLabel: '3 Months',
+                    selected: _tier == _BillingTier.quarterly,
+                    badgeText: null,
+                    onTap: () =>
+                        setState(() => _tier = _BillingTier.quarterly),
+                  ),
+                ),
+                const SizedBox(width: 10),
                 Expanded(
                   child: _PricingCard(
                     key: const Key('pricing_yearly_card'),
-                    durationLabel: '1 year',
-                    priceLabel: '\$72.00',
-                    perMonthLabel: '\$6.00 /mon',
-                    selected: _yearlySelected,
-                    badgeText: 'Save 25%',
-                    onTap: () => setState(() => _yearlySelected = true),
+                    durationLabel: 'Annual',
+                    priceLabel: '₹269',
+                    footerLabel: '₹22 / mo',
+                    selected: _tier == _BillingTier.annual,
+                    badgeText: 'Best Value',
+                    onTap: () => setState(() => _tier = _BillingTier.annual),
                   ),
                 ),
               ],
@@ -895,7 +1067,7 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
               width: double.infinity,
               child: FilledButton(
                 style: FilledButton.styleFrom(
-                  backgroundColor: widget.isAdmin
+                  backgroundColor: widget.hasActivePro
                       ? AppColors.vaultIndigo
                       : const Color(0xFF16A34A),
                   foregroundColor: Colors.white,
@@ -911,17 +1083,17 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                     ..showSnackBar(
                       SnackBar(
                         content: Text(
-                          widget.isAdmin
-                              ? 'You are signed in as Developer Admin — Unlimited Pro is already active!'
-                              : 'Payment integration coming soon! Plan selected: ${_yearlySelected ? 'Yearly (\$72/yr)' : 'Monthly (\$8/mo)'}.',
+                          widget.hasActivePro
+                              ? 'Developer Admin already has Unlimited Pro active!'
+                              : 'Payment integration coming soon! Selected plan: $_selectedPlanLabel.',
                         ),
                       ),
                     );
                 },
                 child: Text(
-                  widget.isAdmin
+                  widget.hasActivePro
                       ? 'Already Subscribed (Admin)'
-                      : 'Continue (${_yearlySelected ? '\$72.00 / yr' : '\$8.00 / mo'})',
+                      : 'Continue ($_selectedPlanLabel)',
                   style: const TextStyle(
                     fontSize: 14.5,
                     fontWeight: FontWeight.w700,
@@ -933,19 +1105,19 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
               const SizedBox(height: 8),
               TextButton(
                 onPressed: widget.onOpenLogin,
-                child: Text(
+                child: const Text(
                   'Already Admin or Pro? Sign in with Google',
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: isDark ? AppColors.impGreen : softBg,
-                  ).copyWith(color: AppColors.impGreen),
+                    color: AppColors.impGreen,
+                  ),
                 ),
               ),
             ],
-            const SizedBox(height: 10),
+            const SizedBox(height: 8),
             Text(
-              'Recurring billing, cancel anytime. Save 25% with Yearly plan compared to Monthly. Payment gateway integration will be enabled soon. Terms & Conditions & Privacy Policy apply.',
+              'Cancel anytime. Plans: ₹9 (30 days), ₹199 (Quarterly), ₹269 (Annual). Payment gateway integration coming soon. Terms & Conditions apply.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 10.5,
@@ -963,7 +1135,7 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
 class _PricingCard extends StatelessWidget {
   final String durationLabel;
   final String priceLabel;
-  final String perMonthLabel;
+  final String footerLabel;
   final bool selected;
   final String? badgeText;
   final VoidCallback onTap;
@@ -972,7 +1144,7 @@ class _PricingCard extends StatelessWidget {
     super.key,
     required this.durationLabel,
     required this.priceLabel,
-    required this.perMonthLabel,
+    required this.footerLabel,
     required this.selected,
     required this.badgeText,
     required this.onTap,
@@ -1018,18 +1190,21 @@ class _PricingCard extends StatelessWidget {
             clipBehavior: Clip.antiAlias,
             child: Column(
               children: [
-                const SizedBox(height: 22),
+                const SizedBox(height: 18),
                 Text(
                   durationLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
                     color: inkSecondary,
                   ),
                 ),
                 const SizedBox(height: 6),
                 Text(
                   priceLabel,
+                  maxLines: 1,
                   style: TextStyle(
                     fontSize: 22,
                     fontWeight: FontWeight.w900,
@@ -1037,10 +1212,10 @@ class _PricingCard extends StatelessWidget {
                     color: inkPrimary,
                   ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 14),
                 Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 9),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
                   decoration: BoxDecoration(
                     color: selected
                         ? (isDark
@@ -1052,9 +1227,10 @@ class _PricingCard extends StatelessWidget {
                   ),
                   child: Center(
                     child: Text(
-                      perMonthLabel,
+                      footerLabel,
+                      maxLines: 1,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 11.5,
                         fontWeight: FontWeight.w700,
                         color: selected
                             ? (isDark ? Colors.white : const Color(0xFF0A4D25))
@@ -1071,7 +1247,7 @@ class _PricingCard extends StatelessWidget {
               top: -11,
               child: Container(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 3.5),
                 decoration: BoxDecoration(
                   color: activeGreen,
                   borderRadius: BorderRadius.circular(20),
@@ -1079,7 +1255,7 @@ class _PricingCard extends StatelessWidget {
                 child: Text(
                   badgeText!,
                   style: const TextStyle(
-                    fontSize: 11,
+                    fontSize: 10,
                     fontWeight: FontWeight.w800,
                     color: Colors.white,
                   ),

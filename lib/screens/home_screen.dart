@@ -83,7 +83,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _wasProActive = false;
   Timer? _logoMorphTimer;
 
-  bool get _hasPro => ProAccess.hasPro(_authSync.user);
+  bool get _hasPro => ProAccess.hasPro(
+        _authSync.user,
+        adminForceFree: widget.store.adminForceFree,
+      );
 
   @override
   void initState() {
@@ -95,7 +98,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _ownsAuthSync = widget.authSync == null;
     _authSync = widget.authSync ?? AuthSyncService(store: widget.store);
     _authSync.addListener(_onAuthStateChanged);
-    widget.store.addListener(_syncLockScreenPreview);
+    widget.store.addListener(_onStoreChanged);
 
     _syncBrandingState();
 
@@ -128,7 +131,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     _usageTimer?.cancel();
     _logoMorphTimer?.cancel();
-    widget.store.removeListener(_syncLockScreenPreview);
+    widget.store.removeListener(_onStoreChanged);
     _otaController.removeListener(_onOtaStateChanged);
     if (_ownsOtaController) {
       _otaController.dispose();
@@ -167,11 +170,17 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     });
   }
 
+  void _onStoreChanged() {
+    _syncBrandingState();
+    _syncLockScreenPreview();
+  }
+
   void _openProPlanSheet() {
     showProPlanSheet(
       context: context,
       user: _authSync.user,
       hasPro: _hasPro,
+      store: widget.store,
       onOpenLogin: _openAccountSheet,
     );
   }
@@ -571,11 +580,30 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       final nextPin = !note.pinnedToLockScreen;
                       widget.store.setPinnedToLockScreen(note.id, nextPin);
                       if (nextPin) {
-                        final granted =
-                            await LockScreenService.requestNotificationPermission();
-                        if (granted && mounted) {
-                          _syncLockScreenPreview();
-                        }
+                        await LockScreenService.requestNotificationPermission();
+                        final status = await LockScreenService.syncPinnedFromStore(
+                          widget.store,
+                          hasPro: _hasPro,
+                        );
+                        if (!mounted) return;
+                        ScaffoldMessenger.of(context)
+                          ..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(
+                              duration: const Duration(seconds: 5),
+                              content: Text(
+                                status == 'PERMISSION_NEEDED'
+                                    ? 'Allow notifications so your checklist shows on the lock screen.'
+                                    : 'Pinned to Lock Screen! If hidden, enable Lock Screen notifications in OS Settings.',
+                              ),
+                              action: SnackBarAction(
+                                label: 'Settings',
+                                onPressed: () {
+                                  LockScreenService.openNotificationSettings();
+                                },
+                              ),
+                            ),
+                          );
                       }
                     },
                   ),
@@ -1458,6 +1486,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   showStackBackOnFirst: true,
                   isReorderMode: _isReorderMode,
                   isSelectionMode: _selectedNoteIds.isNotEmpty,
+                  hasPro: _hasPro,
                   selectedNoteIds: _selectedNoteIds,
                   onTapNote: _handleTapNote,
                   onLongPressNote: _handleLongPressNote,
@@ -1571,6 +1600,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   viewMode: widget.store.viewMode,
                   isReorderMode: _isReorderMode,
                   isSelectionMode: _selectedNoteIds.isNotEmpty,
+                  hasPro: _hasPro,
                   selectedNoteIds: _selectedNoteIds,
                   onTapNote: _handleTapNote,
                   onLongPressNote: _handleLongPressNote,
@@ -1875,6 +1905,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   notes: notes,
                   isReorderMode: _isReorderMode,
                   isSelectionMode: _selectedNoteIds.isNotEmpty,
+                  hasPro: _hasPro,
                   selectedNoteIds: _selectedNoteIds,
                   onTapNote: _handleTapNote,
                   onLongPressNote: _handleLongPressNote,
@@ -1966,7 +1997,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                               ),
                             ),
                           ),
-                          if (ProAccess.isAdmin(_authSync.user)) ...[
+                          if (_hasPro) ...[
                             const SizedBox(width: 6),
                             const ProBadgePill(compact: true),
                           ],
@@ -2050,7 +2081,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                             Flexible(
                               child: Text(
                                 ProAccess.isAdmin(_authSync.user)
-                                    ? 'Admin Pro Membership'
+                                    ? (_hasPro
+                                        ? 'Admin Pro Membership'
+                                        : 'Admin (Unpro Preview)')
                                     : (_hasPro
                                         ? 'Slide Notes Unlimited'
                                         : 'Go Unlimited • Pro Plan'),
@@ -2063,15 +2096,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 6),
-                            const ProBadgePill(compact: true),
+                            if (_hasPro) ...[
+                              const SizedBox(width: 6),
+                              const ProBadgePill(compact: true),
+                            ],
                           ],
                         ),
                         const SizedBox(height: 2),
                         Text(
                           ProAccess.isAdmin(_authSync.user)
-                              ? 'Already Subscribed (Developer Admin)'
-                              : 'Crowned purple icon, lock screen checklist & heatmap',
+                              ? (_hasPro
+                                  ? 'Already Subscribed • Tap to switch Pro/Unpro'
+                                  : 'Free preview active • Tap to switch back to Pro')
+                              : 'Starts at ₹9 • Crown logo, lock screen checklist & stats',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 12, color: inkSecondary),

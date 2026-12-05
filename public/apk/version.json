@@ -1,10 +1,21 @@
-﻿{
-    "versionCode":  5,
-    "versionName":  "1.2.2",
+{
+    "versionCode":  6,
+    "versionName":  "1.2.3",
     "apkUrl":  "https://raw.githubusercontent.com/kumardevanshu7/SlideNotes/main/public/apk/SlideNotes.apk",
-    "notes":  "Crowned Pro Purple Logo + Go Unlimited UI + Lock Screen Checklists \u0026 Collection Sync Fix",
-    "updatedAt":  "2026-12-05T09:58:01Z",
+    "notes":  "Lock Screen Checklist Visibility Fix, Lock Icon Badge, INR Plans \u0026 Admin Pro Switch",
+    "updatedAt":  "2026-12-05T10:26:57Z",
     "releases":  [
+                     {
+                         "versionCode":  6,
+                         "versionName":  "1.2.3",
+                         "updatedAt":  "2026-12-05T10:26:57Z",
+                         "points":  [
+                                        "Fixed Lock Screen checklists visibility on Android (visible below clock + 1-tap OS Settings shortcut)",
+                                        "Added clean Lock icon badge (without text) on any note pinned to Lock Screen",
+                                        "Updated Go Unlimited pricing cards: 30 Days (₹9), Quarterly (₹199), and Annual (₹269)",
+                                        "Developer Admin can now switch freely between Pro and Unpro preview mode anytime"
+                                    ]
+                     },
                      {
                          "versionCode":  5,
                          "versionName":  "1.2.2",

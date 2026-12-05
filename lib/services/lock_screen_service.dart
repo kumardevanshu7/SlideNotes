@@ -67,22 +67,29 @@ class LockScreenService {
     }
   }
 
+  static Future<void> openNotificationSettings() async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>('openNotificationSettings');
+    } catch (_) {}
+  }
+
   /// Keeps the Android lock screen synced with whichever non-Vault checklist
   /// note is currently pinned for Pro users; clears cleanly otherwise.
-  static Future<void> syncPinnedFromStore(
+  static Future<String> syncPinnedFromStore(
     NotesStore store, {
     required bool hasPro,
   }) async {
-    if (!_isAndroid) return;
+    if (!_isAndroid) return 'SKIPPED';
     if (!hasPro) {
       await clearPinnedPreview();
-      return;
+      return 'CLEARED';
     }
     final pinned = store.pinnedLockScreenNote;
     if (pinned == null) {
       await clearPinnedPreview();
-      return;
+      return 'CLEARED';
     }
-    await updatePinnedNote(pinned);
+    return updatePinnedNote(pinned);
   }
 }

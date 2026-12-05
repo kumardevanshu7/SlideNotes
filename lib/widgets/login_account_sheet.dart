@@ -70,7 +70,10 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
   }
 
   Future<void> _uploadCloudBackup() async {
-    if (!ProAccess.hasPro(widget.authSync.user)) {
+    if (!ProAccess.hasPro(
+      widget.authSync.user,
+      adminForceFree: widget.store.adminForceFree,
+    )) {
       await showProFeatureDialog(
         context: context,
         feature: ProFeature.cloudEncryptedBackup,
@@ -78,7 +81,11 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
         onViewPlans: () => showProPlanSheet(
           context: context,
           user: widget.authSync.user,
-          hasPro: ProAccess.hasPro(widget.authSync.user),
+          hasPro: ProAccess.hasPro(
+            widget.authSync.user,
+            adminForceFree: widget.store.adminForceFree,
+          ),
+          store: widget.store,
         ),
       );
       return;
@@ -97,7 +104,10 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
   }
 
   Future<void> _restoreCloudBackup() async {
-    if (!ProAccess.hasPro(widget.authSync.user)) {
+    if (!ProAccess.hasPro(
+      widget.authSync.user,
+      adminForceFree: widget.store.adminForceFree,
+    )) {
       await showProFeatureDialog(
         context: context,
         feature: ProFeature.cloudEncryptedBackup,
@@ -105,7 +115,11 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
         onViewPlans: () => showProPlanSheet(
           context: context,
           user: widget.authSync.user,
-          hasPro: ProAccess.hasPro(widget.authSync.user),
+          hasPro: ProAccess.hasPro(
+            widget.authSync.user,
+            adminForceFree: widget.store.adminForceFree,
+          ),
+          store: widget.store,
         ),
       );
       return;
@@ -133,12 +147,16 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     return AnimatedBuilder(
-      animation: widget.authSync,
+      animation: Listenable.merge([widget.authSync, widget.store]),
       builder: (context, _) {
         final user = widget.authSync.user;
         final busy = widget.authSync.isBusy || widget.authSync.isSyncing;
         final err = widget.authSync.lastError;
-        final hasPro = ProAccess.hasPro(user);
+        final isAdmin = ProAccess.isAdmin(user);
+        final hasPro = ProAccess.hasPro(
+          user,
+          adminForceFree: widget.store.adminForceFree,
+        );
 
         return Padding(
           padding: EdgeInsets.only(bottom: bottomInset),
@@ -315,6 +333,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                             context: context,
                             user: user,
                             hasPro: hasPro,
+                            store: widget.store,
                           );
                         },
                         icon: const SlideNotesLogoMark(size: 20, isPro: true),
@@ -424,6 +443,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                                 context: context,
                                 user: user,
                                 hasPro: hasPro,
+                                store: widget.store,
                               );
                             },
                             icon: SlideNotesLogoMark(
@@ -431,8 +451,8 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                               isPro: hasPro,
                             ),
                             label: Text(
-                              ProAccess.isAdmin(user)
-                                  ? 'Admin Pro • Active'
+                              isAdmin
+                                  ? (hasPro ? 'Admin Pro • Active' : 'Admin (Unpro Preview)')
                                   : 'Go Unlimited',
                               style: const TextStyle(
                                 fontSize: 12.5,
@@ -442,6 +462,52 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                           ),
                         ],
                       ),
+                      if (isAdmin) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: softBg,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(color: borderSubtle),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                hasPro
+                                    ? Icons.admin_panel_settings_rounded
+                                    : Icons.visibility_outlined,
+                                size: 18,
+                                color: hasPro
+                                    ? AppColors.vaultIndigo
+                                    : inkSecondary,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  hasPro
+                                      ? 'Admin Pro Mode Active'
+                                      : 'Admin Previewing Free Mode',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: inkPrimary,
+                                  ),
+                                ),
+                              ),
+                              Switch(
+                                key: const Key('account_admin_pro_switch'),
+                                value: !widget.store.adminForceFree,
+                                onChanged: (v) =>
+                                    widget.store.setAdminForceFree(!v),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 16),
                       Container(
                         width: double.infinity,

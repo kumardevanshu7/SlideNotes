@@ -1366,12 +1366,17 @@ void main() {
       await tester.tap(find.byKey(const Key('pro_plan_upgrade_card')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('pro_pricing_modal')), findsOneWidget);
-      expect(find.text('\$72.00'), findsOneWidget);
-      expect(find.text('\$8.00'), findsOneWidget);
+      expect(find.text('₹269'), findsOneWidget);
+      expect(find.text('₹199'), findsOneWidget);
+      expect(find.text('₹9'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('pricing_quarterly_card')));
+      await tester.pumpAndSettle();
+      expect(find.text('Continue (₹199 / quarter)'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('pricing_monthly_card')));
       await tester.pumpAndSettle();
-      expect(find.text('Continue (\$8.00 / mo)'), findsOneWidget);
+      expect(find.text('Continue (₹9 / 30 days)'), findsOneWidget);
 
       // Dismiss modal and Pro Plan sheet
       await tester.tapAt(const Offset(20, 40));
@@ -1407,7 +1412,21 @@ void main() {
         isTrue,
       );
 
-      // 4. Admin opens Pro Plan screen -> sees Already Subscribed + Pro logo!
+      // Pin checklist 'seed_3' to lock screen -> card shows icon-only lock badge (no text inside badge!)
+      store.setPinnedToLockScreen('seed_3', true);
+      await tester.pumpAndSettle();
+      final lockBadge = find.byKey(const Key('lockscreen_pin_icon_seed_3'));
+      expect(lockBadge, findsOneWidget);
+      expect(
+        find.descendant(of: lockBadge, matching: find.byType(Icon)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: lockBadge, matching: find.byType(Text)),
+        findsNothing,
+      );
+
+      // 4. Admin opens Pro Plan screen -> sees Already Subscribed + Pro logo + Admin Pro/Unpro switch!
       await tester.tap(find.byKey(const Key('header_pro_plan_btn')));
       await tester.pumpAndSettle();
       expect(
@@ -1424,8 +1443,50 @@ void main() {
             .isPro,
         isTrue,
       );
+
+      // Admin toggles from Pro -> Unpro preview mode!
+      await tester.ensureVisible(
+          find.byKey(const Key('admin_pro_mode_switch')));
+      await tester.tap(find.byKey(const Key('admin_pro_mode_switch')));
+      await tester.pumpAndSettle();
+      expect(store.adminForceFree, isTrue);
+      expect(find.text('UNPRO PREVIEW MODE'), findsOneWidget);
+      expect(find.byKey(const Key('pro_plan_upgrade_card')), findsOneWidget);
+
       await tester.tap(find.byKey(const Key('pro_plan_close_btn')));
       await tester.pumpAndSettle();
+      // Header logo & lock-screen badge reflect Unpro mode immediately!
+      expect(
+        tester
+            .widget<SlideNotesLogoMark>(find.byKey(const Key('header_logo_mark')))
+            .isPro,
+        isFalse,
+      );
+      expect(find.byKey(const Key('lockscreen_pin_icon_seed_3')), findsNothing);
+
+      // Admin toggles back from Unpro -> Pro!
+      await tester.tap(find.byKey(const Key('header_pro_plan_btn')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+          find.byKey(const Key('admin_pro_mode_switch')));
+      await tester.tap(find.byKey(const Key('admin_pro_mode_switch')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(store.adminForceFree, isFalse);
+      expect(find.text('ALREADY SUBSCRIBED'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('pro_plan_close_btn')));
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<SlideNotesLogoMark>(find.byKey(const Key('header_logo_mark')))
+            .isPro,
+        isTrue,
+      );
+      expect(
+        find.byKey(const Key('lockscreen_pin_icon_seed_3')),
+        findsOneWidget,
+      );
     });
   });
 }

@@ -9,11 +9,11 @@
 **Tactile sticky notes that move with you.**  
 *Swipe to sort what matters, level up your best ideas, and keep private secrets locked away.*
 
-[![Latest Version](https://img.shields.io/badge/Latest_Version-v1.2.2-22C55E?style=for-the-badge&logo=android&logoColor=white)](public/apk/SlideNotes.apk)
+[![Latest Version](https://img.shields.io/badge/Latest_Version-v1.2.3-22C55E?style=for-the-badge&logo=android&logoColor=white)](public/apk/SlideNotes.apk)
 [![Theme](https://img.shields.io/badge/Theme-Light_%26_Obsidian_Dark-14151C?style=for-the-badge)](#)
 [![Updates](https://img.shields.io/badge/Updates-Automatic_In--App-10B981?style=for-the-badge)](#)
 
-[Download Latest APK (v1.2.2)](public/apk/SlideNotes.apk) &nbsp;•&nbsp; [See All Releases](#release-history--whats-new)
+[Download Latest APK (v1.2.3)](public/apk/SlideNotes.apk) &nbsp;•&nbsp; [See All Releases](#release-history--whats-new)
 
 </div>
 
@@ -55,17 +55,22 @@ Most note apps become messy graveyards of forgotten thoughts. **Slide Notes** fe
 
 Every version added something new — written simply so you can see how Slide Notes grew step by step.
 
-### `v1.2.2` — Crowned Pro Logo, Go Unlimited & Smarter Fixes *(Latest)*
+### `v1.2.3` — Lock Screen Visibility Fix, Lock Icon Badge, INR Plans & Admin Toggle *(Latest)*
+- **Lock Screen Checklists Show Clearly:** Upgraded lock screen notification visibility so pinned checklists show cleanly below the clock on Android (including a quick 1-tap OS Settings button if your phone needs lock-screen notifications turned on).
+- **Lock Icon on Pinned Notes:** Any sticky note currently pinned to your lock screen now shows a clean Lock icon badge (without cluttering text).
+- **Updated Pro Pricing Plans:** Clean 3-tier Indian Rupee pricing UI — **30 Days (₹9)**, **Quarterly (₹199)**, and **Annual (₹269)**.
+- **Admin Pro ↔ Free Switch:** Developer Admin can now switch freely between **Pro** and **Unpro (Starter)** mode anytime from the Account sheet or Go Unlimited screen to preview both experiences.
+
+<details>
+<summary><b>See Older Releases (v1.2.2 → v1.0.0)</b></summary>
+
+#### `v1.2.2` — Crowned Pro Logo, Go Unlimited & Smarter Fixes
 - **Crowned Purple Pro Icon:** When you have the Pro plan, both the app logo inside Slide Notes and your phone's home screen app icon smoothly transform into the new purple Crowned mascot.
 - **Smooth Animations:** Switching between Light & Dark modes, and watching the header logo convert from Starter to Pro, now animates smoothly.
-- **Go Unlimited Plan Screen:** Clean plan comparison page (`Starter` vs `Unlimited`) with monthly & yearly preview cards, plus an instant **"Already Subscribed • Developer Admin"** badge for the Admin account.
-- **Lock Screen Checklists (Pro):** Pin any checklist onto your phone's lock screen so you can see what tasks are left without unlocking your phone.
+- **Go Unlimited Plan Screen:** Clean plan comparison page (`Starter` vs `Unlimited`) plus an instant **"Already Subscribed • Developer Admin"** badge for the Admin account.
 - **Cleaner Icons & Fixed Checkmarks:** Zoomed-out app icon so Android never cuts the corners, fixed overlapping checkmarks on Profile chips, and added the **Rainbow Ring + King Crown** around Pro profile avatars.
 - **Deleted Collections Stay Gone:** Fixed the issue where deleted collections came back after a few seconds of syncing.
 - **Better Insights Cards:** Added overall inbox progress, checklist completion %, and top collections bar chart in Insights.
-
-<details>
-<summary><b>See Older Releases (v1.2.1 → v1.0.0)</b></summary>
 
 #### `v1.2.1` — New Mascot Brand & Shimmer Loading
 - **Brand New App Logo:** Added the Slide Notes sticky-eating mascot across the launcher icon, launch screen, top header, and login cards.
@@ -94,7 +99,7 @@ Every version added something new — written simply so you can see how Slide No
 
 ### Install Once, Stay Updated Forever
 
-Grab **[SlideNotes.apk](public/apk/SlideNotes.apk)** (`v1.2.2`) to get started — every future upgrade arrives directly inside the app.
+Grab **[SlideNotes.apk](public/apk/SlideNotes.apk)** (`v1.2.3`) to get started — every future upgrade arrives directly inside the app.
 
 Made with care by **[Kumar Devanshu](https://github.com/kumardevanshu7)**
 

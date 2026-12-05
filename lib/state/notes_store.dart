@@ -51,6 +51,7 @@ class NotesStore extends ChangeNotifier {
 
   // Preferences & backup tracking
   bool _isDarkMode = true;
+  bool _adminForceFree = false;
   NotesViewMode _viewMode = NotesViewMode.grid2;
   DateTime? _lastBackupAt;
   int _firstLaunchMs = 0;
@@ -517,6 +518,7 @@ class NotesStore extends ChangeNotifier {
       try {
         final m = jsonDecode(raw) as Map<String, dynamic>;
         _isDarkMode = m['isDarkMode'] as bool? ?? true;
+        _adminForceFree = m['adminForceFree'] as bool? ?? false;
         final modeStr = m['viewMode']?.toString();
         _viewMode = NotesViewMode.values.firstWhere(
           (v) => v.name == modeStr,
@@ -800,6 +802,7 @@ class NotesStore extends ChangeNotifier {
     if (_prefs == null) return;
     final payload = jsonEncode({
       'isDarkMode': _isDarkMode,
+      'adminForceFree': _adminForceFree,
       'viewMode': _viewMode.name,
       'firstLaunchMs': _firstLaunchMs,
       'lastPromptMs': _lastPromptMs,
@@ -857,6 +860,17 @@ class NotesStore extends ChangeNotifier {
     }
     return minOrder - 1.0;
   }
+
+  bool get adminForceFree => _adminForceFree;
+
+  void setAdminForceFree(bool value) {
+    if (_adminForceFree == value) return;
+    _adminForceFree = value;
+    unawaited(_writeSettingsNow());
+    notifyListeners();
+  }
+
+  void toggleAdminForceFree() => setAdminForceFree(!_adminForceFree);
 
   void toggleDarkMode([bool? value]) {
     _isDarkMode = value ?? !_isDarkMode;

@@ -125,6 +125,7 @@ class StickyNoteCard extends StatelessWidget {
   final int maxVisiblePoints;
   final bool isSelectionMode;
   final bool isSelected;
+  final bool showLockScreenIcon;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onMenuTap;
@@ -140,6 +141,7 @@ class StickyNoteCard extends StatelessWidget {
     this.maxVisiblePoints = 4,
     this.isSelectionMode = false,
     this.isSelected = false,
+    this.showLockScreenIcon = false,
     this.onTap,
     this.onLongPress,
     this.onMenuTap,
@@ -240,56 +242,73 @@ class StickyNoteCard extends StatelessWidget {
                             color: AppColors.vaultIndigo,
                           ),
                         )
-                      else if (note.importance == NoteImportance.important)
-                        Container(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: compact ? 4.5 : 6,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: palette.foldColor.withOpacity(0.22),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.star_rounded,
-                                size: compact ? 9.5 : 10.5,
-                                color: palette.textColor,
-                              ),
-                              if (!compact) ...[
-                                const SizedBox(width: 2),
-                                Text(
-                                  impLevel > 1 ? 'IMP $impLevel×' : 'IMP',
-                                  style: TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w800,
-                                    color: palette.textColor,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        )
-                      else if (!compact &&
-                          note.importance == NoteImportance.unimportant)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: inkPrimary.withOpacity(0.06),
-                            borderRadius: BorderRadius.circular(20),
-                          ),
-                          child: Text(
-                            'Later',
-                            style: TextStyle(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w600,
-                              color: palette.mutedColor,
+                      else ...[
+                        if (showLockScreenIcon)
+                          Container(
+                            key: Key('lockscreen_pin_icon_${note.id}'),
+                            margin: const EdgeInsets.only(right: 4),
+                            padding: EdgeInsets.all(compact ? 3 : 3.5),
+                            decoration: BoxDecoration(
+                              color: palette.foldColor.withOpacity(0.24),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Icon(
+                              Icons.lock_rounded,
+                              size: compact ? 10 : 11.5,
+                              color: palette.textColor,
                             ),
                           ),
-                        ),
+                        if (note.importance == NoteImportance.important)
+                          Container(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: compact ? 4.5 : 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: palette.foldColor.withOpacity(0.22),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.star_rounded,
+                                  size: compact ? 9.5 : 10.5,
+                                  color: palette.textColor,
+                                ),
+                                if (!compact) ...[
+                                  const SizedBox(width: 2),
+                                  Text(
+                                    impLevel > 1 ? 'IMP $impLevel×' : 'IMP',
+                                    style: TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w800,
+                                      color: palette.textColor,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          )
+                        else if (!compact &&
+                            note.importance == NoteImportance.unimportant)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 2),
+                            decoration: BoxDecoration(
+                              color: inkPrimary.withOpacity(0.06),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              'Later',
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w600,
+                                color: palette.mutedColor,
+                              ),
+                            ),
+                          ),
+                      ],
                       if (onMenuTap != null)
                         Semantics(
                           label: 'Note options',
@@ -473,6 +492,7 @@ class StickyNoteListTile extends StatelessWidget {
   final bool isDragging;
   final bool isSelectionMode;
   final bool isSelected;
+  final bool showLockScreenIcon;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onMenuTap;
@@ -485,6 +505,7 @@ class StickyNoteListTile extends StatelessWidget {
     this.isDragging = false,
     this.isSelectionMode = false,
     this.isSelected = false,
+    this.showLockScreenIcon = false,
     this.onTap,
     this.onLongPress,
     this.onMenuTap,
@@ -581,6 +602,21 @@ class StickyNoteListTile extends StatelessWidget {
                                   : null,
                             )
                           else ...[
+                            if (!note.inVault && showLockScreenIcon)
+                              Container(
+                                key: Key('lockscreen_pin_icon_${note.id}'),
+                                margin: const EdgeInsets.only(right: 6),
+                                padding: const EdgeInsets.all(4),
+                                decoration: BoxDecoration(
+                                  color: palette.foldColor.withOpacity(0.24),
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  Icons.lock_rounded,
+                                  size: 12,
+                                  color: palette.textColor,
+                                ),
+                              ),
                             if (isPoints)
                               Container(
                                 margin: const EdgeInsets.only(right: 6),

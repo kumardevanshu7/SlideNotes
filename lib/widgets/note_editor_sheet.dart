@@ -254,6 +254,7 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
         onViewPlans: () => showProPlanSheet(
           context: context,
           hasPro: widget.hasPro,
+          store: widget.store,
           onOpenLogin: widget.onOpenLogin,
         ),
       );
@@ -787,6 +788,24 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                               ],
                             ),
                           ),
+                          if (_pinnedToLockScreen && widget.hasPro)
+                            IconButton(
+                              key: const Key('editor_lockscreen_settings_btn'),
+                              tooltip: 'OS Lock Screen Notification Settings',
+                              constraints: const BoxConstraints(
+                                minWidth: 32,
+                                minHeight: 32,
+                              ),
+                              padding: EdgeInsets.zero,
+                              visualDensity: VisualDensity.compact,
+                              onPressed:
+                                  LockScreenService.openNotificationSettings,
+                              icon: Icon(
+                                Icons.tune_rounded,
+                                size: 17,
+                                color: inkSecondary,
+                              ),
+                            ),
                           Switch(
                             value: _pinnedToLockScreen && widget.hasPro,
                             onChanged: _toggleLockScreenPin,

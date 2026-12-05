@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -32,7 +33,8 @@ class MainActivity : FlutterActivity() {
         private const val OTA_EVENTS_CHANNEL = "com.arigatolabs.slide_notes/ota_events"
         private const val LOCKSCREEN_CHANNEL = "com.arigatolabs.slide_notes/lockscreen"
         private const val BRANDING_CHANNEL = "com.arigatolabs.slide_notes/branding"
-        private const val LOCKSCREEN_CHANNEL_ID = "slide_notes_lockscreen"
+        private const val LOCKSCREEN_CHANNEL_ID_LEGACY = "slide_notes_lockscreen"
+        private const val LOCKSCREEN_CHANNEL_ID = "slide_notes_lockscreen_v2"
         private const val LOCKSCREEN_NOTIFICATION_ID = 4401
         private const val NOTIF_PERM_REQ_CODE = 4402
         private const val KEY_ALIAS = "slide_notes_hw_key_v1"
@@ -196,6 +198,10 @@ class MainActivity : FlutterActivity() {
                             )
                         }
                     }
+                    "openNotificationSettings" -> {
+                        openLockScreenNotificationSettings()
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -287,26 +293,37 @@ class MainActivity : FlutterActivity() {
 
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            // Remove old IMPORTANCE_LOW channel (hidden on lock screen on OxygenOS/ColorOS/OneUI)
+            if (manager.getNotificationChannel(LOCKSCREEN_CHANNEL_ID_LEGACY) != null) {
+                manager.deleteNotificationChannel(LOCKSCREEN_CHANNEL_ID_LEGACY)
+            }
             val existing = manager.getNotificationChannel(LOCKSCREEN_CHANNEL_ID)
-            if (existing == null) {
+            if (existing == null || existing.importance < NotificationManager.IMPORTANCE_DEFAULT) {
+                if (existing != null) {
+                    manager.deleteNotificationChannel(LOCKSCREEN_CHANNEL_ID)
+                }
                 val channel = NotificationChannel(
                     LOCKSCREEN_CHANNEL_ID,
-                    "Lock Screen Checklist Preview",
-                    NotificationManager.IMPORTANCE_LOW
+                    "Lock Screen Checklists",
+                    NotificationManager.IMPORTANCE_DEFAULT
                 ).apply {
-                    description = "Shows your pinned checklist on the lock screen."
+                    description = "Shows your pinned checklist clearly on the Android lock screen."
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    setSound(null, null)
+                    enableVibration(false)
                     setShowBadge(false)
                 }
                 manager.createNotificationChannel(channel)
             }
         }
 
+        val firstPending = items.firstOrNull { it["checked"] != true }?.get("text")?.toString()?.trim()
         val remaining = (totalCount - doneCount).coerceAtLeast(0)
-        val summaryLine = if (remaining == 0 && totalCount > 0) {
-            "All $totalCount tasks completed ✓"
-        } else {
-            "$doneCount/$totalCount completed • $remaining left"
+        val summaryLine = when {
+            remaining == 0 && totalCount > 0 -> "All $totalCount tasks completed ✓"
+            !firstPending.isNullOrEmpty() && remaining > 1 -> "☐ $firstPending  (+${remaining - 1} more)"
+            !firstPending.isNullOrEmpty() -> "☐ $firstPending"
+            else -> "$doneCount/$totalCount completed • $remaining left"
         }
 
         val launchIntent = Intent(this, MainActivity::class.java).apply {
@@ -324,11 +341,13 @@ class MainActivity : FlutterActivity() {
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
+                .setPriority(Notification.PRIORITY_DEFAULT)
+                .setSound(null)
         }
 
         val inbox = Notification.InboxStyle()
             .setBigContentTitle("$title ($doneCount/$totalCount)")
-            .setSummaryText("Slide Notes • Tap to edit")
+            .setSummaryText("Slide Notes • Pinned Checklist")
         for (item in items) {
             val text = (item["text"] as? String)?.trim().orEmpty()
             val checked = item["checked"] == true
@@ -343,15 +362,31 @@ class MainActivity : FlutterActivity() {
             .setContentTitle("$title ($doneCount/$totalCount)")
             .setContentText(summaryLine)
             .setStyle(inbox)
-            .setOngoing(true)
+            .setOngoing(false)
+            .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .setCategory(Notification.CATEGORY_STATUS)
+            .setCategory(Notification.CATEGORY_REMINDER)
             .setContentIntent(pendingIntent)
             .build()
 
         manager.notify(LOCKSCREEN_NOTIFICATION_ID, notification)
         return "UPDATED"
+    }
+
+    private fun openLockScreenNotificationSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                putExtra(Settings.EXTRA_CHANNEL_ID, LOCKSCREEN_CHANNEL_ID)
+            }
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.fromParts("package", packageName, null)
+            }
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(intent)
     }
 
     private fun clearLockScreenChecklist() {

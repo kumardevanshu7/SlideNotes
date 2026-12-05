@@ -22,6 +22,7 @@ class DraggableNotesGrid extends StatefulWidget {
   final bool showStackBackOnFirst;
   final bool isReorderMode;
   final bool isSelectionMode;
+  final bool hasPro;
   final Set<String> selectedNoteIds;
   final ValueChanged<StickyNote> onTapNote;
   final ValueChanged<StickyNote>? onLongPressNote;
@@ -35,6 +36,7 @@ class DraggableNotesGrid extends StatefulWidget {
     this.showStackBackOnFirst = false,
     this.isReorderMode = false,
     this.isSelectionMode = false,
+    this.hasPro = false,
     this.selectedNoteIds = const {},
     required this.onTapNote,
     this.onLongPressNote,
@@ -172,6 +174,7 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
             maxVisiblePoints: maxPoints,
             isSelectionMode: widget.isSelectionMode,
             isSelected: isSelected,
+            showLockScreenIcon: widget.hasPro && note.pinnedToLockScreen,
             onTap: () => widget.onTapNote(note),
             onLongPress: widget.isReorderMode
                 ? null
@@ -237,6 +240,7 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
             collectionLabel: colLabel,
             isSelectionMode: widget.isSelectionMode,
             isSelected: isSelected,
+            showLockScreenIcon: widget.hasPro && note.pinnedToLockScreen,
             onTap: () => widget.onTapNote(note),
             onLongPress: widget.isReorderMode
                 ? null
@@ -333,6 +337,7 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
                   maxVisiblePoints: 6,
                   isSelectionMode: widget.isSelectionMode,
                   isSelected: isSelected,
+                  showLockScreenIcon: widget.hasPro && note.pinnedToLockScreen,
                   onTap: () => widget.onTapNote(note),
                   onLongPress: widget.isReorderMode
                       ? null

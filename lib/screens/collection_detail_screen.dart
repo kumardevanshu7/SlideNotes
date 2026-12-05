@@ -48,6 +48,7 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
       onViewPlans: () => showProPlanSheet(
         context: context,
         hasPro: widget.hasPro,
+        store: widget.store,
         onOpenLogin: widget.onOpenLogin,
       ),
       isSignedIn: widget.isSignedIn,
@@ -567,6 +568,7 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                             showStackBackOnFirst: true,
                             isReorderMode: _isReorderMode,
                             isSelectionMode: _selectedNoteIds.isNotEmpty,
+                            hasPro: widget.hasPro,
                             selectedNoteIds: _selectedNoteIds,
                             onTapNote: _handleTapNote,
                             onLongPressNote: _handleLongPressNote,
