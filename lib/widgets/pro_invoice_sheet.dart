@@ -236,6 +236,9 @@ class _ProInvoiceModalState extends State<_ProInvoiceModal> {
     } else if (_refundReq?.status == 'accepted') {
       badgeText = 'REFUND ACCEPTED';
       badgeColor = const Color(0xFFD97706);
+    } else if (_refundReq?.status == 'declined') {
+      badgeText = 'REFUND UPDATE';
+      badgeColor = AppColors.unimpCoral;
     } else if (_refundReq?.status == 'requested') {
       badgeText = 'REFUND REQUESTED';
       badgeColor = AppColors.vaultIndigo;
@@ -699,6 +702,15 @@ class _RefundLogCard extends StatelessWidget {
               inkPrimary: inkPrimary,
               inkSecondary: inkSecondary,
             ),
+          if (status == 'declined')
+            _LogStep(
+              done: true,
+              isWarning: true,
+              title: 'Refund Request Reviewed',
+              subtitle: formatShortDate(refundReq?.acceptedAt),
+              inkPrimary: inkPrimary,
+              inkSecondary: inkSecondary,
+            ),
           if (isRefunded || status == 'refunded')
             _LogStep(
               done: true,
@@ -720,13 +732,27 @@ class _RefundLogCard extends StatelessWidget {
                 color: AppColors.vaultIndigo.withOpacity(0.10),
                 borderRadius: BorderRadius.circular(10),
               ),
-              child: Text(
-                adminMsg,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: inkPrimary,
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Reply from Slide Notes Support',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.vaultIndigo,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    adminMsg,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: inkPrimary,
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
