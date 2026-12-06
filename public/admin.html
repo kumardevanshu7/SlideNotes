@@ -529,6 +529,62 @@
     }
     .detail-row:last-child { border-bottom: none; }
 
+    /* Branded Confirmation & Alert Dialog */
+    #actionConfirmModal { z-index: 70; }
+    .confirm-box {
+      width: 100%;
+      max-width: 440px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 22px;
+      box-shadow: var(--shadow);
+      animation: popIn 0.16s ease-out;
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.96) translateY(6px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .confirm-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .confirm-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 13px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      font-size: 18px;
+      font-weight: 900;
+    }
+    .confirm-icon.danger { background: var(--red-soft); color: var(--red); }
+    .confirm-icon.purple { background: var(--purple-soft); color: var(--purple); }
+    .confirm-icon.amber { background: var(--amber-soft); color: var(--amber); }
+    .confirm-meta {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 11px 13px;
+      margin: 12px 0 18px;
+      display: grid;
+      gap: 5px;
+      font-size: 12.5px;
+    }
+    .confirm-meta-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .confirm-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+    }
+
     .toast {
       position: fixed;
       bottom: 24px;
@@ -747,6 +803,25 @@
         <textarea id="modalReplyInput" class="reply-box" placeholder="Write a short message for the user..."></textarea>
       </div>
       <div id="detailActions" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;"></div>
+    </div>
+  </div>
+
+  <!-- Branded Confirmation / Alert Modal -->
+  <div class="modal-backdrop" id="actionConfirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="confirm-box">
+      <div class="confirm-head">
+        <div class="confirm-icon danger" id="confirmIcon">!</div>
+        <div>
+          <h3 id="confirmTitle" style="font-size:17px; font-weight:900; line-height:1.25;">Confirm Action</h3>
+          <div id="confirmSubtitle" style="font-size:12px; color:var(--muted); margin-top:2px;">Slide Notes Admin Console</div>
+        </div>
+      </div>
+      <p id="confirmBody" style="font-size:13.5px; color:var(--ink); line-height:1.5;"></p>
+      <div class="confirm-meta hidden" id="confirmMeta"></div>
+      <div class="confirm-actions">
+        <button type="button" class="btn" id="confirmCancelBtn">Cancel</button>
+        <button type="button" class="btn btn-danger" id="confirmOkBtn">Confirm</button>
+      </div>
     </div>
   </div>
 
@@ -1391,8 +1466,82 @@
       await loadAdminDashboard(false);
     };
 
+    const actionConfirmModal = document.getElementById("actionConfirmModal");
+    const confirmIcon = document.getElementById("confirmIcon");
+    const confirmTitle = document.getElementById("confirmTitle");
+    const confirmSubtitle = document.getElementById("confirmSubtitle");
+    const confirmBody = document.getElementById("confirmBody");
+    const confirmMeta = document.getElementById("confirmMeta");
+    const confirmCancelBtn = document.getElementById("confirmCancelBtn");
+    const confirmOkBtn = document.getElementById("confirmOkBtn");
+
+    function showActionDialog({
+      title,
+      subtitle = "Slide Notes Admin Action",
+      body,
+      meta = [],
+      confirmLabel = "Confirm",
+      tone = "danger",
+      iconText = "!",
+      alertOnly = false,
+    }) {
+      return new Promise((resolve) => {
+        confirmTitle.textContent = title;
+        confirmSubtitle.textContent = subtitle;
+        confirmBody.textContent = body;
+        confirmIcon.className = `confirm-icon ${tone}`;
+        confirmIcon.textContent = iconText;
+        confirmOkBtn.textContent = confirmLabel;
+        confirmOkBtn.className = `btn ${tone === "purple" ? "btn-purple" : tone === "amber" ? "btn-amber" : "btn-danger"}`;
+        confirmCancelBtn.classList.toggle("hidden", alertOnly);
+
+        if (meta.length > 0) {
+          confirmMeta.innerHTML = meta
+            .map(([k, v]) => `<div class="confirm-meta-row"><span style="color:var(--muted);">${escapeHtml(k)}</span><strong class="mono" style="color:var(--ink); font-size:12px;">${escapeHtml(v)}</strong></div>`)
+            .join("");
+          confirmMeta.classList.remove("hidden");
+        } else {
+          confirmMeta.innerHTML = "";
+          confirmMeta.classList.add("hidden");
+        }
+
+        const cleanup = (result) => {
+          actionConfirmModal.classList.remove("open");
+          confirmOkBtn.onclick = null;
+          confirmCancelBtn.onclick = null;
+          actionConfirmModal.onclick = null;
+          document.removeEventListener("keydown", onKey);
+          resolve(result);
+        };
+        const onKey = (e) => {
+          if (e.key === "Escape") cleanup(false);
+        };
+        confirmOkBtn.onclick = () => cleanup(true);
+        confirmCancelBtn.onclick = () => cleanup(false);
+        actionConfirmModal.onclick = (e) => {
+          if (e.target === actionConfirmModal) cleanup(false);
+        };
+        document.addEventListener("keydown", onKey);
+        actionConfirmModal.classList.add("open");
+        confirmOkBtn.focus();
+      });
+    }
+
     window.__autoCashfreeRefund = async (orderId, email, amountInr, inputId) => {
-      if (!confirm(`Trigger LIVE ₹${amountInr} Cashfree PG Refund for ${orderId} (${email}) and revoke Pro?`)) return;
+      const ok = await showActionDialog({
+        title: "Trigger Live Cashfree Refund?",
+        subtitle: "Instant Gateway Refund + Pro Revocation",
+        body: "This will initiate a live refund via Cashfree PG back to the user's UPI/payment method and immediately revoke their Pro access.",
+        meta: [
+          ["Order ID", orderId],
+          ["Customer", email],
+          ["Refund Amount", `₹${amountInr}`],
+        ],
+        confirmLabel: `Refund ₹${amountInr} Now`,
+        tone: "purple",
+        iconText: "₹",
+      });
+      if (!ok) return;
       const msg = getInputValue(inputId);
       try {
         await callAdminApi("/api/admin-payments", {
@@ -1403,31 +1552,86 @@
         showToast("Cashfree refund triggered & Pro revoked!");
         await loadAdminDashboard(false);
       } catch (err) {
-        alert("Cashfree Refund error: " + err.message);
+        await showActionDialog({
+          title: "Cashfree Refund Failed",
+          subtitle: "Gateway returned an error",
+          body: err.message || "Could not process refund via Cashfree PG.",
+          meta: [["Order ID", orderId]],
+          confirmLabel: "Close",
+          tone: "danger",
+          iconText: "!",
+          alertOnly: true,
+        });
       }
     };
 
     window.__markRefunded = async (orderId, email, amountInr, inputId) => {
-      if (!confirm(`Mark ${orderId} (${email}) as Refunded and revoke Pro access immediately?`)) return;
-      const msg = getInputValue(inputId);
-      await callAdminApi("/api/admin-payments", {
-        method: "POST",
-        body: JSON.stringify({ action: "mark_refunded", orderId, email, amountInr, adminMessage: msg }),
+      const ok = await showActionDialog({
+        title: "Mark Order as Refunded?",
+        subtitle: "Updates records & revokes Pro access",
+        body: "Use this when you have already refunded via Cashfree Dashboard. Pro access will be revoked immediately.",
+        meta: [
+          ["Order ID", orderId],
+          ["Customer", email],
+          ["Amount", `₹${amountInr || 0}`],
+        ],
+        confirmLabel: "Mark Refunded & Revoke",
+        tone: "danger",
+        iconText: "!",
       });
-      window.__closeDetailModal();
-      showToast("Marked Refunded & Pro Revoked!");
-      await loadAdminDashboard(false);
+      if (!ok) return;
+      const msg = getInputValue(inputId);
+      try {
+        await callAdminApi("/api/admin-payments", {
+          method: "POST",
+          body: JSON.stringify({ action: "mark_refunded", orderId, email, amountInr, adminMessage: msg }),
+        });
+        window.__closeDetailModal();
+        showToast("Marked Refunded & Pro Revoked!");
+        await loadAdminDashboard(false);
+      } catch (err) {
+        await showActionDialog({
+          title: "Action Failed",
+          subtitle: "Could not mark order as refunded",
+          body: err.message || "Request failed.",
+          confirmLabel: "Close",
+          tone: "danger",
+          iconText: "!",
+          alertOnly: true,
+        });
+      }
     };
 
     window.__declineRefund = async (orderId, inputId) => {
       const msg = getInputValue(inputId);
-      if (!confirm(`Decline refund request ${orderId}?`)) return;
-      await callAdminApi("/api/admin-payments", {
-        method: "POST",
-        body: JSON.stringify({ action: "decline_refund", orderId, adminMessage: msg }),
+      const ok = await showActionDialog({
+        title: "Decline Refund Request?",
+        subtitle: "User keeps active Pro pass",
+        body: "The user will see your response message in their App Invoice and their Pro access will remain active.",
+        meta: [["Order ID", orderId]],
+        confirmLabel: "Decline Request",
+        tone: "amber",
+        iconText: "!",
       });
-      showToast("Refund request updated");
-      await loadAdminDashboard(false);
+      if (!ok) return;
+      try {
+        await callAdminApi("/api/admin-payments", {
+          method: "POST",
+          body: JSON.stringify({ action: "decline_refund", orderId, adminMessage: msg }),
+        });
+        showToast("Refund request updated");
+        await loadAdminDashboard(false);
+      } catch (err) {
+        await showActionDialog({
+          title: "Action Failed",
+          subtitle: "Could not decline refund request",
+          body: err.message || "Request failed.",
+          confirmLabel: "Close",
+          tone: "danger",
+          iconText: "!",
+          alertOnly: true,
+        });
+      }
     };
 
     document.getElementById("filterTabs").addEventListener("click", (e) => {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'screens/home_screen.dart';
+import 'services/auth_sync_service.dart';
 import 'state/notes_store.dart';
 import 'theme/app_theme.dart';
 import 'widgets/skeleton_loaders.dart';
@@ -19,6 +20,7 @@ class SlideNotesBootstrapApp extends StatefulWidget {
 
 class _SlideNotesBootstrapAppState extends State<SlideNotesBootstrapApp> {
   NotesStore? _store;
+  AuthSyncService? _authSync;
 
   @override
   void initState() {
@@ -27,21 +29,41 @@ class _SlideNotesBootstrapAppState extends State<SlideNotesBootstrapApp> {
   }
 
   Future<void> _initStore() async {
+    Future<({NotesStore store, AuthSyncService authSync})> initAll() async {
+      final store = await NotesStore.create();
+      final authSync = AuthSyncService(store: store);
+      await authSync.hydrateCachedSession();
+      return (store: store, authSync: authSync);
+    }
+
     final results = await Future.wait<dynamic>([
-      NotesStore.create(),
+      initAll(),
       Future<void>.delayed(const Duration(milliseconds: 520)),
     ]);
-    if (!mounted) return;
+    final loaded =
+        results.first as ({NotesStore store, AuthSyncService authSync});
+    if (!mounted) {
+      loaded.authSync.dispose();
+      return;
+    }
     setState(() {
-      _store = results.first as NotesStore;
+      _store = loaded.store;
+      _authSync = loaded.authSync;
     });
+  }
+
+  @override
+  void dispose() {
+    _authSync?.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final store = _store;
+    final authSync = _authSync;
     if (store != null) {
-      return SlideNotesApp(store: store);
+      return SlideNotesApp(store: store, authSync: authSync);
     }
 
     return MaterialApp(
@@ -57,8 +79,9 @@ class _SlideNotesBootstrapAppState extends State<SlideNotesBootstrapApp> {
 
 class SlideNotesApp extends StatelessWidget {
   final NotesStore store;
+  final AuthSyncService? authSync;
 
-  const SlideNotesApp({super.key, required this.store});
+  const SlideNotesApp({super.key, required this.store, this.authSync});
 
   @override
   Widget build(BuildContext context) {
@@ -84,7 +107,7 @@ class SlideNotesApp extends StatelessWidget {
             themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
             themeAnimationDuration: const Duration(milliseconds: 420),
             themeAnimationCurve: Curves.easeInOutCubic,
-            home: HomeScreen(store: store),
+            home: HomeScreen(store: store, authSync: authSync),
           ),
         );
       },

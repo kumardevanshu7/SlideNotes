@@ -1950,6 +1950,89 @@ void main() {
       expect(store.collections.any((c) => c.id == colA.id), isTrue);
       expect(store.hasVaultPin, isTrue);
     });
+
+    testWidgets(
+        'Cold launch hydrates cached Pro status on Frame 1 before Firebase initialization finishes',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      _usePhoneViewport(tester);
+      final store = await _createInMemoryStore();
+      final initGate = Completer<bool>();
+      const proUser = AuthUserProfile(
+        uid: 'uid_cached_pro',
+        email: 'pro@example.com',
+        displayName: 'Pro Member',
+        username: 'promember',
+        gender: 'Male',
+        profession: 'Creator',
+      );
+      final proEnt = ProEntitlement(
+        email: 'pro@example.com',
+        plan: 'monthly_30d',
+        status: 'active',
+        amountInr: 9,
+        lastOrderId: 'sn_cached_1',
+        grantedAt: DateTime.now().subtract(const Duration(days: 1)),
+        expiresAt: DateTime.now().add(const Duration(days: 29)),
+      );
+
+      final backend = _FakeAuthSyncBackend(initialUser: proUser)
+        ..initGate = initGate
+        ..remoteEntitlement = proEnt
+        ..cachedSessionOverride = CachedAuthSession(
+          user: proUser,
+          proEntitlement: proEnt,
+          latestEntitlement: proEnt,
+          invoiceHistory: [proEnt],
+        );
+
+      final authSync = AuthSyncService(store: store, backend: backend);
+      await tester.runAsync(() => authSync.hydrateCachedSession());
+
+      final otaBridge = _FakeOtaPlatformBridge()
+        ..nextCheckResult = OtaVersionInfo.fromManifestJson(
+          '{"versionCode":1,"versionName":"1.0.0","apkUrl":"https://example.com/a.apk","releases":[]}',
+          currentVersionCode: 1,
+          currentVersionName: '1.0.0',
+        );
+      final otaController = OtaUpdateController(bridge: otaBridge);
+      addTearDown(() async {
+        if (!initGate.isCompleted) initGate.complete(true);
+        authSync.dispose();
+        otaController.dispose();
+        await otaBridge.dispose();
+        await backend.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          home: HomeScreen(
+            store: store,
+            authSync: authSync,
+            otaController: otaController,
+          ),
+        ),
+      );
+      // Very first frame — Firebase initGate has NOT completed yet!
+      await tester.pump();
+      expect(authSync.hasPaidPlan, isTrue);
+      expect(
+        tester
+            .widget<SlideNotesLogoMark>(
+              find.byKey(const Key('header_logo_mark')),
+            )
+            .isPro,
+        isTrue,
+      );
+      expect(find.byKey(const Key('pro_rainbow_ring')), findsOneWidget);
+
+      initGate.complete(true);
+      await tester.pumpAndSettle();
+      expect(authSync.hasPaidPlan, isTrue);
+    });
   });
 }
 
@@ -2047,6 +2130,8 @@ class _FakeAuthSyncBackend implements AuthSyncBackend {
   List<NoteCollection> remoteCollections = [];
   ProEntitlement? remoteEntitlement;
   List<ProEntitlement> remoteInvoices = [];
+  CachedAuthSession? cachedSessionOverride;
+  Completer<bool>? initGate;
 
   _FakeAuthSyncBackend({
     AuthUserProfile? initialUser,
@@ -2062,7 +2147,11 @@ class _FakeAuthSyncBackend implements AuthSyncBackend {
   Future<void> dispose() => _authCtrl.close();
 
   @override
-  Future<bool> initialize() async => true;
+  Future<bool> initialize() =>
+      initGate != null ? initGate!.future : Future<bool>.value(true);
+
+  @override
+  Future<CachedAuthSession?> loadCachedSession() async => cachedSessionOverride;
 
   @override
   Stream<AuthUserProfile?> get authStateChanges => _authCtrl.stream;

@@ -2,17 +2,17 @@
     "versionCode":  16,
     "versionName":  "1.3.3",
     "apkUrl":  "https://slidenotes.vercel.app/apk/SlideNotes.apk",
-    "notes":  "Account isolation, fast OTA checks \u0026 UPI checkout fixes",
-    "updatedAt":  "2026-12-06T19:37:52Z",
+    "notes":  "Account isolation, instant Pro cold launch \u0026 fast OTA checks",
+    "updatedAt":  "2026-12-06T20:02:25Z",
     "releases":  [
                      {
                          "versionCode":  16,
                          "versionName":  "1.3.3",
-                         "updatedAt":  "2026-12-06T19:37:52Z",
+                         "updatedAt":  "2026-12-06T20:02:25Z",
                          "points":  [
+                                        "Instant Frame-1 Pro restore from local cache on cold app launch (no 10s Unpro delay)",
                                         "Strict per-account workspace \u0026 Vault isolation when switching Google accounts",
-                                        "Faster OTA update fetching via uncached Vercel \u0026 GitHub Raw mirrors",
-                                        "Removed 1.4MB manifest bloat and improved Cashfree UPI app visibility"
+                                        "Faster OTA update fetching via uncached Vercel \u0026 GitHub Raw mirrors"
                                     ]
                      },
                      {

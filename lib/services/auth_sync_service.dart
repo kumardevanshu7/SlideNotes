@@ -71,6 +71,24 @@ class AuthUserProfile {
     };
   }
 
+  factory AuthUserProfile.fromJson(Map<String, dynamic> json) {
+    final email = json['email']?.toString().trim() ?? '';
+    final name = json['displayName']?.toString().trim() ?? '';
+    return AuthUserProfile(
+      uid: json['uid']?.toString().trim() ?? '',
+      email: email,
+      displayName: name.isNotEmpty
+          ? name
+          : (email.contains('@') ? email.split('@').first : 'Slide Notes User'),
+      provider: json['provider']?.toString().trim().isNotEmpty == true
+          ? json['provider'].toString().trim()
+          : 'google',
+      username: json['username']?.toString().trim() ?? '',
+      gender: json['gender']?.toString().trim() ?? '',
+      profession: json['profession']?.toString().trim() ?? '',
+    );
+  }
+
   String get initials {
     final source =
         displayName.trim().isNotEmpty ? displayName.trim() : email.trim();
@@ -293,8 +311,23 @@ class AdminDashboardSnapshot {
       .fold<int>(0, (acc, p) => acc + p.amountInr);
 }
 
+class CachedAuthSession {
+  final AuthUserProfile user;
+  final ProEntitlement? proEntitlement;
+  final ProEntitlement? latestEntitlement;
+  final List<ProEntitlement> invoiceHistory;
+
+  const CachedAuthSession({
+    required this.user,
+    this.proEntitlement,
+    this.latestEntitlement,
+    this.invoiceHistory = const [],
+  });
+}
+
 abstract class AuthSyncBackend {
   Future<bool> initialize();
+  Future<CachedAuthSession?> loadCachedSession();
   Stream<AuthUserProfile?> get authStateChanges;
   AuthUserProfile? get currentUser;
   Future<AuthUserProfile> signInWithGoogle();
@@ -347,6 +380,8 @@ class AuthFriendlyException implements Exception {
 class FirebaseAuthSyncBackend implements AuthSyncBackend {
   static const String _profileCachePrefix = 'slide_notes_user_profile_';
   static const String _proCachePrefix = 'slide_notes_pro_entitlement_';
+  static const String _lastSignedInUserKey =
+      'slide_notes_last_signed_in_user_v1';
   bool _initialized = false;
 
   @override
@@ -384,7 +419,15 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
   @override
   Stream<AuthUserProfile?> get authStateChanges {
     if (!_initialized) return const Stream<AuthUserProfile?>.empty();
-    return FirebaseAuth.instance.authStateChanges().map(_fromFirebaseUser);
+    return FirebaseAuth.instance.authStateChanges().map((u) {
+      final profile = _fromFirebaseUser(u);
+      if (profile == null) {
+        unawaited(_persistLastSignedInUser(null));
+      } else {
+        unawaited(_persistLastSignedInUser(profile));
+      }
+      return profile;
+    });
   }
 
   @override
@@ -399,6 +442,46 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
       throw const AuthFriendlyException(
         'Google login is unavailable on this build (missing Firebase config).',
       );
+    }
+  }
+
+  Future<void> _persistLastSignedInUser(AuthUserProfile? profile) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (profile == null || profile.uid.trim().isEmpty) {
+        await prefs.remove(_lastSignedInUserKey);
+      } else {
+        await prefs.setString(
+          _lastSignedInUserKey,
+          jsonEncode(profile.toJson()),
+        );
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Future<CachedAuthSession?> loadCachedSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final rawUser = prefs.getString(_lastSignedInUserKey);
+      if (rawUser == null || rawUser.isEmpty) return null;
+      final decoded = jsonDecode(rawUser);
+      if (decoded is! Map<String, dynamic>) return null;
+      final base = AuthUserProfile.fromJson(decoded);
+      if (base.uid.isEmpty) return null;
+      final hydrated = await _hydrateLocalProfile(base);
+      final emailLower = hydrated.email.trim().toLowerCase();
+      final pro = await _hydrateLocalPro(emailLower);
+      final logs = await _hydrateLocalInvoiceLogs(emailLower);
+      final latest = pro ?? (logs.isNotEmpty ? logs.first : null);
+      return CachedAuthSession(
+        user: hydrated,
+        proEntitlement: pro,
+        latestEntitlement: latest,
+        invoiceHistory: logs,
+      );
+    } catch (_) {
+      return null;
     }
   }
 
@@ -457,9 +540,11 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
               : local.profession,
         );
         await _persistLocalProfile(merged);
+        await _persistLastSignedInUser(merged);
         return merged;
       }
     } catch (_) {}
+    await _persistLastSignedInUser(local);
     return local;
   }
 
@@ -505,16 +590,6 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
       if (snap.exists && snap.data() != null) {
         final ent = ProEntitlement.fromMap(snap.data()!, email: emailLower);
         if (ent.isActive) {
-          // Cross-check Cashfree order status on open/resume so refunded users lose Pro immediately
-          if (ent.source.toLowerCase() == 'cashfree' &&
-              (ent.lastOrderId?.isNotEmpty ?? false)) {
-            final res = await CashfreePaymentService.backend
-                .verifyOrder(orderId: ent.lastOrderId!);
-            if (res.refunded) {
-              await _persistLocalPro(emailLower, null);
-              return null;
-            }
-          }
           await _persistLocalPro(emailLower, ent);
           return ent;
         }
@@ -750,6 +825,7 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
   @override
   Future<AuthUserProfile> saveProfileDetails(AuthUserProfile profile) async {
     await _persistLocalProfile(profile);
+    await _persistLastSignedInUser(profile);
     try {
       await _ensureInitialized();
       final nowIso = DateTime.now().toIso8601String();
@@ -803,7 +879,9 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
         throw const AuthFriendlyException(
             'Google Sign-In returned an empty user.');
       }
-      return (await fetchProfileDetails(base)) ?? base;
+      final resolved = (await fetchProfileDetails(base)) ?? base;
+      await _persistLastSignedInUser(resolved);
+      return resolved;
     } on PlatformException catch (e) {
       final details = '${e.code} ${e.message ?? ''}'.toLowerCase();
       if (details.contains('10') ||
@@ -825,6 +903,7 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
 
   @override
   Future<void> signOut() async {
+    await _persistLastSignedInUser(null);
     if (!_initialized) return;
     try {
       await GoogleSignIn().signOut();
@@ -1145,6 +1224,8 @@ class AuthSyncService extends ChangeNotifier {
   StreamSubscription<AuthUserProfile?>? _authSub;
   Timer? _syncDebounce;
   bool _initialized = false;
+  bool _hydratedCache = false;
+  bool _disposed = false;
   bool _firebaseReady = false;
   bool _hasResolvedInitialPro = false;
   bool _isBusy = false;
@@ -1188,26 +1269,73 @@ class AuthSyncService extends ChangeNotifier {
   DateTime? get lastSyncAt => _lastSyncAt;
   String? get lastError => _lastError;
 
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  /// Hydrates locally cached signed-in user + Pro entitlement in ~2-5ms
+  /// (pure SharedPreferences, zero network) so cold startup shows Pro on Frame 1.
+  Future<void> hydrateCachedSession() async {
+    if (_hydratedCache || _disposed) return;
+    _hydratedCache = true;
+    final cached = await _backend.loadCachedSession();
+    if (cached == null || _disposed || _user != null) return;
+    await _store.switchAccountWorkspace(cached.user.uid);
+    if (_disposed || _user != null) return;
+    _user = cached.user;
+    _proEntitlement = cached.proEntitlement;
+    _latestEntitlement = cached.latestEntitlement ?? cached.proEntitlement;
+    _invoiceHistory = cached.invoiceHistory;
+    _safeNotify();
+  }
+
   Future<void> initializeInBackground() async {
     if (_initialized) return;
     _initialized = true;
+    await hydrateCachedSession();
+    if (_disposed) return;
+
     _firebaseReady = await _backend.initialize();
+    if (_disposed) return;
+
     if (_firebaseReady) {
       final base = _backend.currentUser;
       if (base != null) {
         final initEpoch = ++_authEpoch;
         await _store.switchAccountWorkspace(base.uid);
-        final fetched = (await _backend.fetchProfileDetails(base)) ?? base;
-        if (initEpoch == _authEpoch) {
-          _user = fetched;
-          _proEntitlement = await _backend.fetchProEntitlement(_user!);
-          _latestEntitlement =
-              await _backend.fetchLatestEntitlement(_user!) ?? _proEntitlement;
-          _invoiceHistory = await _backend.fetchInvoiceHistory(_user!);
+        if (_disposed || initEpoch != _authEpoch) return;
+        if (_user == null || _user!.uid != base.uid) {
+          _user = base;
+          _safeNotify();
+        }
+        final results = await Future.wait<dynamic>([
+          _backend.fetchProfileDetails(base),
+          _backend.fetchProEntitlement(base),
+          _backend.fetchLatestEntitlement(base),
+          _backend.fetchInvoiceHistory(base),
+        ]);
+        if (_disposed || initEpoch != _authEpoch) return;
+        final fetched = (results[0] as AuthUserProfile?) ?? base;
+        final ent = results[1] as ProEntitlement?;
+        final latest = (results[2] as ProEntitlement?) ?? ent;
+        final logs = results[3] as List<ProEntitlement>;
+        _user = fetched;
+        _proEntitlement = ent;
+        _latestEntitlement = latest;
+        _invoiceHistory = logs;
+        if (ent != null) {
+          unawaited(_verifyCashfreeRefundInBackground(fetched, ent));
         }
       } else {
+        _user = null;
+        _proEntitlement = null;
+        _latestEntitlement = null;
+        _invoiceHistory = const [];
         await _store.switchAccountWorkspace(null);
       }
+      if (_disposed) return;
       _authSub = _backend.authStateChanges.listen((u) async {
         _syncDebounce?.cancel();
         final epoch = ++_authEpoch;
@@ -1217,17 +1345,23 @@ class AuthSyncService extends ChangeNotifier {
           _latestEntitlement = null;
           _invoiceHistory = const [];
           await _store.switchAccountWorkspace(null);
-          if (epoch != _authEpoch) return;
-          notifyListeners();
+          if (_disposed || epoch != _authEpoch) return;
+          _safeNotify();
           return;
         }
         final becameSignedIn = _user?.uid != u.uid;
         if (becameSignedIn) {
           await _store.switchAccountWorkspace(u.uid);
-          if (epoch != _authEpoch) return;
+          if (_disposed || epoch != _authEpoch) return;
         }
-        var fetched = (await _backend.fetchProfileDetails(u)) ?? u;
-        if (epoch != _authEpoch) return;
+        final results = await Future.wait<dynamic>([
+          _backend.fetchProfileDetails(u),
+          _backend.fetchProEntitlement(u),
+          _backend.fetchLatestEntitlement(u),
+          _backend.fetchInvoiceHistory(u),
+        ]);
+        if (_disposed || epoch != _authEpoch) return;
+        var fetched = (results[0] as AuthUserProfile?) ?? u;
         if (_user != null &&
             _user!.uid == u.uid &&
             _user!.isProfileComplete &&
@@ -1239,15 +1373,17 @@ class AuthSyncService extends ChangeNotifier {
             profession: _user!.profession,
           );
         }
+        final ent = results[1] as ProEntitlement?;
+        final latest = (results[2] as ProEntitlement?) ?? ent;
+        final logs = results[3] as List<ProEntitlement>;
         _user = fetched;
-        _proEntitlement = await _backend.fetchProEntitlement(_user!);
-        if (epoch != _authEpoch) return;
-        _latestEntitlement =
-            await _backend.fetchLatestEntitlement(_user!) ?? _proEntitlement;
-        if (epoch != _authEpoch) return;
-        _invoiceHistory = await _backend.fetchInvoiceHistory(_user!);
-        if (epoch != _authEpoch) return;
-        notifyListeners();
+        _proEntitlement = ent;
+        _latestEntitlement = latest;
+        _invoiceHistory = logs;
+        _safeNotify();
+        if (ent != null) {
+          unawaited(_verifyCashfreeRefundInBackground(fetched, ent));
+        }
         if (becameSignedIn) {
           unawaited(syncNow(silent: true));
         }
@@ -1257,7 +1393,25 @@ class AuthSyncService extends ChangeNotifier {
       }
     }
     _hasResolvedInitialPro = true;
-    notifyListeners();
+    _safeNotify();
+  }
+
+  Future<void> _verifyCashfreeRefundInBackground(
+    AuthUserProfile user,
+    ProEntitlement ent,
+  ) async {
+    if (ent.source.toLowerCase() != 'cashfree' ||
+        (ent.lastOrderId?.isEmpty ?? true)) {
+      return;
+    }
+    try {
+      final res = await CashfreePaymentService.backend
+          .verifyOrder(orderId: ent.lastOrderId!);
+      if (_disposed || _user?.uid != user.uid) return;
+      if (res.refunded) {
+        await refreshProEntitlement(silent: true);
+      }
+    } catch (_) {}
   }
 
   Future<bool> refreshProEntitlement({bool silent = false}) async {
@@ -1265,13 +1419,45 @@ class AuthSyncService extends ChangeNotifier {
     if (current == null) {
       _proEntitlement = null;
       _latestEntitlement = null;
-      notifyListeners();
+      _safeNotify();
       return false;
     }
     try {
-      final ent = await _backend.fetchProEntitlement(current);
-      final latest = await _backend.fetchLatestEntitlement(current) ?? ent;
-      final logs = await _backend.fetchInvoiceHistory(current);
+      final results = await Future.wait<dynamic>([
+        _backend.fetchProEntitlement(current),
+        _backend.fetchLatestEntitlement(current),
+        _backend.fetchInvoiceHistory(current),
+      ]);
+      if (_disposed || _user?.uid != current.uid) {
+        return _proEntitlement?.isActive ?? false;
+      }
+      var ent = results[0] as ProEntitlement?;
+      var latest = (results[1] as ProEntitlement?) ?? ent;
+      final logs = results[2] as List<ProEntitlement>;
+
+      if (ent != null &&
+          ent.source.toLowerCase() == 'cashfree' &&
+          (ent.lastOrderId?.isNotEmpty ?? false)) {
+        if (!silent) {
+          try {
+            final res = await CashfreePaymentService.backend
+                .verifyOrder(orderId: ent.lastOrderId!);
+            if (res.refunded) {
+              ent = null;
+              latest = ProEntitlement(
+                email: current.email,
+                plan: latest?.plan ?? 'monthly_30d',
+                status: 'refunded',
+                source: 'cashfree',
+                lastOrderId: ent?.lastOrderId,
+              );
+            }
+          } catch (_) {}
+        } else {
+          unawaited(_verifyCashfreeRefundInBackground(current, ent));
+        }
+      }
+
       final changed = ent?.isActive != _proEntitlement?.isActive ||
           ent?.plan != _proEntitlement?.plan ||
           ent?.expiresAt != _proEntitlement?.expiresAt ||
@@ -1281,7 +1467,7 @@ class AuthSyncService extends ChangeNotifier {
       _latestEntitlement = latest;
       _invoiceHistory = logs;
       if (changed || !silent) {
-        notifyListeners();
+        _safeNotify();
       }
       return _proEntitlement?.isActive ?? false;
     } catch (_) {
@@ -1303,13 +1489,16 @@ class AuthSyncService extends ChangeNotifier {
       final signedIn = await _backend.signInWithGoogle();
       await _store.switchAccountWorkspace(signedIn.uid);
       _user = signedIn;
-      _proEntitlement = await _backend.fetchProEntitlement(signedIn);
+      final results = await Future.wait<dynamic>([
+        _backend.fetchProEntitlement(signedIn),
+        _backend.fetchLatestEntitlement(signedIn),
+        _backend.fetchInvoiceHistory(signedIn),
+      ]);
       if (_user?.uid != signedIn.uid) return;
+      _proEntitlement = results[0] as ProEntitlement?;
       _latestEntitlement =
-          await _backend.fetchLatestEntitlement(signedIn) ?? _proEntitlement;
-      if (_user?.uid != signedIn.uid) return;
-      _invoiceHistory = await _backend.fetchInvoiceHistory(signedIn);
-      if (_user?.uid != signedIn.uid) return;
+          (results[1] as ProEntitlement?) ?? _proEntitlement;
+      _invoiceHistory = results[2] as List<ProEntitlement>;
       await syncNow(silent: true);
     });
   }
@@ -1486,6 +1675,7 @@ class AuthSyncService extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _syncDebounce?.cancel();
     _authSub?.cancel();
     if (_store.onPublicDataChanged == _handleLocalPublicChange) {
