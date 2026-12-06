@@ -4,7 +4,7 @@ param(
     [string]$Notes = "",
     [string[]]$Points = @(),
     [string]$GithubRepo = "kumardevanshu7/SlideNotes",
-    [string]$LiveSiteBaseUrl = "",
+    [string]$LiveSiteBaseUrl = "https://slidenotes.vercel.app",
     [switch]$SkipIncrement
 )
 
@@ -154,7 +154,7 @@ $existingReleases = @()
 $seedManifest = if (Test-Path $publicManifestPath) { $publicManifestPath } elseif (Test-Path $mirrorManifestPath) { $mirrorManifestPath } else { $null }
 if ($seedManifest) {
     try {
-        $parsedExisting = Get-Content -Path $seedManifest -Raw | ConvertFrom-Json
+        $parsedExisting = [System.IO.File]::ReadAllText($seedManifest, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
         if ($parsedExisting.releases) {
             foreach ($item in $parsedExisting.releases) {
                 if ([int]$item.versionCode -ne $newVersionCode) {

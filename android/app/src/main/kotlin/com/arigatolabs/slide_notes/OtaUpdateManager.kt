@@ -64,7 +64,7 @@ class OtaUpdateManager(private val context: Context) {
         const val GITHUB_OWNER = "kumardevanshu7"
         const val GITHUB_REPO = "SlideNotes"
         const val GITHUB_BRANCH = "main"
-        const val LIVE_SITE_BASE_URL = "" // Optional mirror, e.g. "https://slidenotes.vercel.app"
+        const val LIVE_SITE_BASE_URL = "https://slidenotes.vercel.app"
         const val APK_FILE_NAME = "SlideNotes.apk"
 
         private const val PREFS_NAME = "slide_notes_ota_prefs"
@@ -140,10 +140,6 @@ class OtaUpdateManager(private val context: Context) {
                 val cb = System.currentTimeMillis()
 
                 val mirrors = mutableListOf<Pair<String, String>>()
-                mirrors.add(
-                    "GitHub API" to
-                        "https://api.github.com/repos/$repo/contents/public/apk/version.json?ref=$GITHUB_BRANCH&cb=$cb"
-                )
                 if (liveBase.isNotEmpty() && liveBase.startsWith("https://")) {
                     mirrors.add("Live Site" to "$liveBase/apk/version.json?cb=$cb")
                 }
@@ -154,6 +150,10 @@ class OtaUpdateManager(private val context: Context) {
                 mirrors.add(
                     "jsDelivr CDN" to
                         "https://cdn.jsdelivr.net/gh/$repo@$GITHUB_BRANCH/public/apk/version.json?cb=$cb"
+                )
+                mirrors.add(
+                    "GitHub API" to
+                        "https://api.github.com/repos/$repo/contents/public/apk/version.json?ref=$GITHUB_BRANCH&cb=$cb"
                 )
                 mirrors.add(
                     "GitHub Raw (apk/)" to
@@ -196,7 +196,7 @@ class OtaUpdateManager(private val context: Context) {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 7000
-            readTimeout = 8000
+            readTimeout = 10000
             useCaches = false
             setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
             setRequestProperty("Pragma", "no-cache")

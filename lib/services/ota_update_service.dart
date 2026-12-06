@@ -329,7 +329,7 @@ class OtaUpdateController extends ChangeNotifier {
   );
   static const String defaultLiveSiteUrl = String.fromEnvironment(
     'LIVE_SITE_URL',
-    defaultValue: '',
+    defaultValue: 'https://slidenotes.vercel.app',
   );
 
   final OtaPlatformBridge _bridge;
