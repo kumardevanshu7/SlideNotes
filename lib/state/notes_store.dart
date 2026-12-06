@@ -7,7 +7,18 @@ import '../models/note_models.dart';
 import '../services/security_bridge.dart';
 import '../services/vault_crypto.dart';
 
+enum PinToggleStatus {
+  pinned,
+  unpinned,
+  limitReached,
+  proRequired,
+  notFound,
+}
+
 class NotesStore extends ChangeNotifier {
+  static const int maxFreeHomePins = 2;
+  static const int maxProHomePins = 5;
+  static const int maxProCollectionPins = 5;
   // v2 keys (single atomic public document + encrypted vault blob + PBKDF2 PIN meta)
   static const String _publicDocKey = 'slide_notes_public_v2';
   static const String _vaultBlobKey = 'slide_notes_vault_blob_v2';
@@ -84,35 +95,52 @@ class NotesStore extends ChangeNotifier {
   }
 
   /// All active (non-deleted) public notes + unlocked vault notes (primarily for tests/backup).
-  List<StickyNote> get allNotesRaw => List.unmodifiable([
-        ..._publicNotes.where((n) => !n.isDeleted),
-        if (_vaultUnlocked) ..._vaultNotes.where((n) => !n.isDeleted),
-      ]);
+  List<StickyNote> get allNotesRaw {
+    final vaultIds = _vaultNotes.map((v) => v.id).toSet();
+    return List.unmodifiable([
+      ..._publicNotes
+          .where((n) => !n.isDeleted && !n.inVault && !vaultIds.contains(n.id)),
+      if (_vaultUnlocked) ..._vaultNotes.where((n) => !n.isDeleted),
+    ]);
+  }
+
+  Iterable<StickyNote> get _activePublicIterable {
+    if (_vaultNotes.isEmpty) {
+      return _publicNotes.where((n) => !n.isDeleted && !n.inVault);
+    }
+    final vaultIds = _vaultNotes.map((v) => v.id).toSet();
+    return _publicNotes
+        .where((n) => !n.isDeleted && !n.inVault && !vaultIds.contains(n.id));
+  }
 
   List<StickyNote> get publicNotes => _sorted(
-        _publicNotes.where((n) => !n.isDeleted),
+        _activePublicIterable,
+        pinByHome: true,
       );
 
   List<StickyNote> get importantNotes => _sorted(
-        _publicNotes.where(
-          (n) => !n.isDeleted && n.importance == NoteImportance.important,
+        _activePublicIterable.where(
+          (n) => n.importance == NoteImportance.important,
         ),
+        pinByHome: true,
       );
 
   List<StickyNote> get unreviewedNotes => _sorted(
-        _publicNotes.where(
-          (n) => !n.isDeleted && n.importance == NoteImportance.unreviewed,
+        _activePublicIterable.where(
+          (n) => n.importance == NoteImportance.unreviewed,
         ),
+        pinByHome: true,
       );
 
   List<StickyNote> get unimportantNotes => _sorted(
-        _publicNotes.where(
-          (n) => !n.isDeleted && n.importance == NoteImportance.unimportant,
+        _activePublicIterable.where(
+          (n) => n.importance == NoteImportance.unimportant,
         ),
+        pinByHome: true,
       );
 
   List<StickyNote> get trashedNotes {
-    final list = _publicNotes.where((n) => n.isDeleted).toList();
+    final list = _publicNotes.where((n) => n.isDeleted && !n.inVault).toList();
     list.sort((a, b) =>
         (b.deletedAt ?? b.updatedAt).compareTo(a.deletedAt ?? a.updatedAt));
     return List.unmodifiable(list);
@@ -222,8 +250,7 @@ class NotesStore extends ChangeNotifier {
         backupReminderInterval.inMilliseconds;
   }
 
-  int get totalPublicCount =>
-      _publicNotes.where((n) => !n.isDeleted).length;
+  int get totalPublicCount => _activePublicIterable.length;
   int get impCount => importantNotes.length;
   int get unreviewedCount => unreviewedNotes.length;
   int get unimportantCount => unimportantNotes.length;
@@ -252,9 +279,21 @@ class NotesStore extends ChangeNotifier {
     return collectionById(id)?.name ?? 'General';
   }
 
-  List<StickyNote> _sorted(Iterable<StickyNote> source) {
+  List<StickyNote> _sorted(
+    Iterable<StickyNote> source, {
+    bool pinByHome = false,
+    bool pinByCollection = false,
+  }) {
     final list = source.toList();
-    list.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    list.sort((a, b) {
+      if (pinByHome && a.pinnedHome != b.pinnedHome) {
+        return a.pinnedHome ? -1 : 1;
+      }
+      if (pinByCollection && a.pinnedInCollection != b.pinnedInCollection) {
+        return a.pinnedInCollection ? -1 : 1;
+      }
+      return a.sortOrder.compareTo(b.sortOrder);
+    });
     return List.unmodifiable(list);
   }
 
@@ -263,13 +302,78 @@ class NotesStore extends ChangeNotifier {
     bool includeUnimportant = true,
   }) {
     return _sorted(
-      _publicNotes.where(
+      _activePublicIterable.where(
         (n) =>
-            !n.isDeleted &&
             n.collectionId == collectionId &&
             (includeUnimportant || n.importance != NoteImportance.unimportant),
       ),
+      pinByCollection: true,
     );
+  }
+
+  int pinnedHomeCount() =>
+      _activePublicIterable.where((n) => n.pinnedHome).length;
+
+  int pinnedCollectionCount(String collectionId) => _activePublicIterable
+      .where((n) => n.collectionId == collectionId && n.pinnedInCollection)
+      .length;
+
+  PinToggleStatus toggleHomePin(String noteId, {required bool hasPro}) {
+    final idx = _publicNotes.indexWhere(
+      (n) => n.id == noteId && !n.isDeleted && !n.inVault,
+    );
+    if (idx == -1) return PinToggleStatus.notFound;
+    final current = _publicNotes[idx];
+    if (current.pinnedHome) {
+      _publicNotes[idx] = current.copyWith(
+        pinnedHome: false,
+        updatedAt: DateTime.now(),
+      );
+      _schedulePersistPublic();
+      notifyListeners();
+      return PinToggleStatus.unpinned;
+    }
+    final cap = hasPro ? maxProHomePins : maxFreeHomePins;
+    if (pinnedHomeCount() >= cap) {
+      return hasPro ? PinToggleStatus.limitReached : PinToggleStatus.proRequired;
+    }
+    _publicNotes[idx] = current.copyWith(
+      pinnedHome: true,
+      sortOrder: _nextTopSortOrder(_publicNotes),
+      updatedAt: DateTime.now(),
+    );
+    _schedulePersistPublic();
+    notifyListeners();
+    return PinToggleStatus.pinned;
+  }
+
+  PinToggleStatus toggleCollectionPin(String noteId, {required bool hasPro}) {
+    if (!hasPro) return PinToggleStatus.proRequired;
+    final idx = _publicNotes.indexWhere(
+      (n) => n.id == noteId && !n.isDeleted && !n.inVault,
+    );
+    if (idx == -1) return PinToggleStatus.notFound;
+    final current = _publicNotes[idx];
+    if (current.pinnedInCollection) {
+      _publicNotes[idx] = current.copyWith(
+        pinnedInCollection: false,
+        updatedAt: DateTime.now(),
+      );
+      _schedulePersistPublic();
+      notifyListeners();
+      return PinToggleStatus.unpinned;
+    }
+    if (pinnedCollectionCount(current.collectionId) >= maxProCollectionPins) {
+      return PinToggleStatus.limitReached;
+    }
+    _publicNotes[idx] = current.copyWith(
+      pinnedInCollection: true,
+      sortOrder: _nextTopSortOrder(_publicNotes),
+      updatedAt: DateTime.now(),
+    );
+    _schedulePersistPublic();
+    notifyListeners();
+    return PinToggleStatus.pinned;
   }
 
   static String dayKeyFor(DateTime dt) {
@@ -906,8 +1010,13 @@ class NotesStore extends ChangeNotifier {
       for (var i = 0; i < _publicNotes.length; i++) _publicNotes[i].id: i,
     };
 
+    final vaultIds = _vaultNotes.map((v) => v.id).toSet();
     for (final rn in remoteNotes) {
-      if (rn.inVault || _deletedNoteIds.contains(rn.id)) continue;
+      if (rn.inVault ||
+          _deletedNoteIds.contains(rn.id) ||
+          vaultIds.contains(rn.id)) {
+        continue;
+      }
       final safeColId = ensureValidCollection(rn.collectionId);
       final idx = localNoteIdx[rn.id];
       if (idx == null) {
@@ -986,9 +1095,11 @@ class NotesStore extends ChangeNotifier {
     );
     recordAction();
     if (inVault) {
+      _deletedNoteIds.add(note.id);
       _vaultNotes.insert(0, note);
       unawaited(_writeVaultEncryptedNow());
     } else {
+      _deletedNoteIds.remove(note.id);
       _publicNotes.insert(0, note);
       _schedulePersistPublic();
     }
@@ -1031,6 +1142,7 @@ class NotesStore extends ChangeNotifier {
       if (_publicNotes[pubIdx].isDeleted) return false;
       if (cleaned.inVault) {
         _publicNotes.removeAt(pubIdx);
+        _deletedNoteIds.add(cleaned.id);
         _vaultNotes.insert(
           0,
           cleaned.copyWith(
@@ -1041,6 +1153,7 @@ class NotesStore extends ChangeNotifier {
         _schedulePersistPublic();
         unawaited(_writeVaultEncryptedNow());
       } else {
+        _deletedNoteIds.remove(cleaned.id);
         _publicNotes[pubIdx] = cleaned;
         _schedulePersistPublic();
       }
@@ -1053,6 +1166,7 @@ class NotesStore extends ChangeNotifier {
       if (vIdx != -1) {
         if (!cleaned.inVault) {
           _vaultNotes.removeAt(vIdx);
+          _deletedNoteIds.remove(cleaned.id);
           _publicNotes.insert(
             0,
             cleaned.copyWith(sortOrder: _nextTopSortOrder(_publicNotes)),
@@ -1316,6 +1430,7 @@ class NotesStore extends ChangeNotifier {
         return false;
       });
       for (final n in toMove) {
+        _deletedNoteIds.add(n.id);
         _vaultNotes.insert(
           0,
           n.copyWith(
@@ -1372,6 +1487,7 @@ class NotesStore extends ChangeNotifier {
       final pubIdx = _publicNotes.indexWhere((n) => n.id == noteId);
       if (pubIdx == -1) return;
       final note = _publicNotes.removeAt(pubIdx);
+      _deletedNoteIds.add(note.id);
       _vaultNotes.insert(
         0,
         note.copyWith(
@@ -1387,6 +1503,7 @@ class NotesStore extends ChangeNotifier {
       final vIdx = _vaultNotes.indexWhere((n) => n.id == noteId);
       if (vIdx == -1) return;
       final note = _vaultNotes.removeAt(vIdx);
+      _deletedNoteIds.remove(note.id);
       _publicNotes.insert(
         0,
         note.copyWith(
@@ -1571,6 +1688,15 @@ class NotesStore extends ChangeNotifier {
     final jsonStr = await VaultCrypto.decryptString(encrypted, masterKey);
     final decoded = jsonDecode(jsonStr) as Map<String, dynamic>;
     _vaultNotes = _parseNotesTolerant(decoded['notes'], inVaultDefault: true);
+    if (_vaultNotes.isNotEmpty) {
+      final vaultIds = _vaultNotes.map((v) => v.id).toSet();
+      final beforePub = _publicNotes.length;
+      _publicNotes.removeWhere((n) => vaultIds.contains(n.id));
+      _deletedNoteIds.addAll(vaultIds);
+      if (_publicNotes.length != beforePub) {
+        _schedulePersistPublic();
+      }
+    }
     final rawPwds = decoded['passwords'];
     final pwds = <VaultPasswordEntry>[];
     if (rawPwds is List) {

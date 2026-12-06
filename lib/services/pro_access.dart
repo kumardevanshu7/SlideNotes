@@ -10,6 +10,7 @@ enum ProFeature {
   cloudEncryptedBackup,
   extraViewLayouts,
   lockScreenChecklist,
+  pinNotes,
 }
 
 extension ProFeatureInfo on ProFeature {
@@ -29,6 +30,8 @@ extension ProFeatureInfo on ProFeature {
         return 'Horizontal & 3-Column Views';
       case ProFeature.lockScreenChecklist:
         return 'Lock Screen Checklist Preview';
+      case ProFeature.pinNotes:
+        return 'Pin Notes (Home & Collections)';
     }
   }
 
@@ -48,6 +51,8 @@ extension ProFeatureInfo on ProFeature {
         return 'Browse notes in Horizontal swipe carousel or compact 3-Column overview.';
       case ProFeature.lockScreenChecklist:
         return 'Pin any checklist note directly onto your Android lock screen for instant daily tracking.';
+      case ProFeature.pinNotes:
+        return 'Free includes 2 Home pins. Upgrade to Pro to pin up to 5 notes on Home and 5 notes inside every Collection folder!';
     }
   }
 }

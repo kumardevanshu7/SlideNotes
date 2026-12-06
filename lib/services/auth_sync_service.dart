@@ -303,6 +303,7 @@ abstract class AuthSyncBackend {
   Future<AuthUserProfile?> fetchProfileDetails(AuthUserProfile baseUser);
   Future<ProEntitlement?> fetchProEntitlement(AuthUserProfile user);
   Future<ProEntitlement?> fetchLatestEntitlement(AuthUserProfile user);
+  Future<List<ProEntitlement>> fetchInvoiceHistory(AuthUserProfile user);
   Future<RefundRequestRecord?> fetchMyRefundRequest(String orderId);
   Future<RefundRequestRecord> submitRefundRequest({
     required AuthUserProfile user,
@@ -545,6 +546,106 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
     return _hydrateLocalPro(emailLower);
   }
 
+  static const _invoiceLogsPrefix = 'slide_notes_invoice_logs_v1_';
+
+  Future<List<ProEntitlement>> _hydrateLocalInvoiceLogs(
+      String emailLower) async {
+    if (emailLower.isEmpty) return const [];
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('$_invoiceLogsPrefix$emailLower');
+      if (raw == null || raw.isEmpty) return const [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const [];
+      return decoded
+          .whereType<Map>()
+          .map((m) => ProEntitlement.fromMap(
+                Map<String, dynamic>.from(m),
+                email: emailLower,
+              ))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _persistLocalInvoiceLogs(
+    String emailLower,
+    List<ProEntitlement> logs,
+  ) async {
+    if (emailLower.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        '$_invoiceLogsPrefix$emailLower',
+        jsonEncode(logs.map((e) => e.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+
+  @override
+  Future<List<ProEntitlement>> fetchInvoiceHistory(AuthUserProfile user) async {
+    final emailLower = user.email.trim().toLowerCase();
+    if (emailLower.isEmpty) return const [];
+    final cached = await _hydrateLocalInvoiceLogs(emailLower);
+    try {
+      await _ensureInitialized();
+      final byKey = <String, ProEntitlement>{};
+
+      void putLog(ProEntitlement ent) {
+        final key = (ent.lastOrderId?.trim().isNotEmpty ?? false)
+            ? ent.lastOrderId!.trim()
+            : '${ent.plan}_${ent.grantedAt?.toIso8601String() ?? ent.email}';
+        byKey[key] = ent;
+      }
+
+      for (final c in cached) {
+        putLog(c);
+      }
+
+      final txSnap = await FirebaseFirestore.instance
+          .collection('payment_transactions')
+          .where('email', isEqualTo: emailLower)
+          .get();
+      for (final d in txSnap.docs) {
+        final m = d.data();
+        final rawStatus =
+            (m['status']?.toString().trim().toLowerCase() ?? 'paid');
+        final normalizedStatus =
+            rawStatus == 'paid' ? 'active' : rawStatus;
+        final ent = ProEntitlement.fromMap(
+          {
+            ...m,
+            'status': normalizedStatus,
+            'lastOrderId': m['orderId'] ?? d.id,
+            'grantedAt': m['paidAt'] ?? m['updatedAt'],
+          },
+          email: emailLower,
+        );
+        putLog(ent);
+      }
+
+      final latestSnap = await FirebaseFirestore.instance
+          .collection('pro_entitlements')
+          .doc(emailLower)
+          .get();
+      if (latestSnap.exists && latestSnap.data() != null) {
+        putLog(ProEntitlement.fromMap(latestSnap.data()!, email: emailLower));
+      }
+
+      final result = byKey.values.toList()
+        ..sort((a, b) {
+          final da = a.grantedAt ?? a.expiresAt ?? DateTime(2000);
+          final db = b.grantedAt ?? b.expiresAt ?? DateTime(2000);
+          return db.compareTo(da);
+        });
+      await _persistLocalInvoiceLogs(emailLower, result);
+      return result;
+    } catch (_) {
+      return cached;
+    }
+  }
+
   @override
   Future<RefundRequestRecord?> fetchMyRefundRequest(String orderId) async {
     if (orderId.trim().isEmpty) return null;
@@ -774,51 +875,65 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
       remoteNotes: remoteNotes,
     );
 
-    final batch = db.batch();
     final delColsToSync = store.deletedCollectionIds.toList();
-    for (final delColId in delColsToSync) {
-      batch.delete(userDoc.collection('collections').doc(delColId));
-    }
     final delNotesToSync = store.deletedNoteIds.toList();
-    for (final delNoteId in delNotesToSync) {
-      batch.delete(userDoc.collection('notes').doc(delNoteId));
+
+    Future<int> commitSync({required bool includePinFields}) async {
+      final batch = db.batch();
+      for (final delColId in delColsToSync) {
+        batch.delete(userDoc.collection('collections').doc(delColId));
+      }
+      for (final delNoteId in delNotesToSync) {
+        batch.delete(userDoc.collection('notes').doc(delNoteId));
+      }
+
+      for (final c in store.collections) {
+        final safeName = c.name.trim().isEmpty ? 'Notes' : c.name.trim();
+        batch.set(userDoc.collection('collections').doc(c.id), {
+          'id': _cap(c.id, 128),
+          'name': _cap(safeName, 80),
+          'emoji': _cap(c.emoji, 16),
+          'colorId': _cap(c.colorId, 32),
+          'createdAt': _cap(c.createdAt.toIso8601String(), 64),
+        });
+      }
+
+      var pushedNotes = 0;
+      for (final n in store.allPublicNotesIncludingDeleted) {
+        if (n.inVault || delNotesToSync.contains(n.id)) continue;
+        batch.set(userDoc.collection('notes').doc(n.id), {
+          'id': _cap(n.id, 128),
+          'title': _cap(n.title, 300),
+          'content': _cap(n.content, 50000),
+          'collectionId': _cap(n.collectionId, 128),
+          'colorId': _cap(n.colorId, 32),
+          'importance': n.importance.name,
+          'inVault': false,
+          if (includePinFields) 'pinnedHome': n.pinnedHome,
+          if (includePinFields) 'pinnedInCollection': n.pinnedInCollection,
+          'sortOrder': n.sortOrder,
+          'createdAt': _cap(n.createdAt.toIso8601String(), 64),
+          'updatedAt': _cap(n.updatedAt.toIso8601String(), 64),
+          'swipedAt': n.swipedAt != null
+              ? _cap(n.swipedAt!.toIso8601String(), 64)
+              : null,
+          'deletedAt': n.deletedAt != null
+              ? _cap(n.deletedAt!.toIso8601String(), 64)
+              : null,
+        });
+        pushedNotes++;
+      }
+
+      await batch.commit();
+      return pushedNotes;
     }
 
-    for (final c in store.collections) {
-      final safeName = c.name.trim().isEmpty ? 'Notes' : c.name.trim();
-      batch.set(userDoc.collection('collections').doc(c.id), {
-        'id': _cap(c.id, 128),
-        'name': _cap(safeName, 80),
-        'emoji': _cap(c.emoji, 16),
-        'colorId': _cap(c.colorId, 32),
-        'createdAt': _cap(c.createdAt.toIso8601String(), 64),
-      });
+    int pushedNotes;
+    try {
+      pushedNotes = await commitSync(includePinFields: true);
+    } catch (_) {
+      pushedNotes = await commitSync(includePinFields: false);
     }
-
-    var pushedNotes = 0;
-    for (final n in store.allPublicNotesIncludingDeleted) {
-      if (n.inVault) continue;
-      batch.set(userDoc.collection('notes').doc(n.id), {
-        'id': _cap(n.id, 128),
-        'title': _cap(n.title, 300),
-        'content': _cap(n.content, 50000),
-        'collectionId': _cap(n.collectionId, 128),
-        'colorId': _cap(n.colorId, 32),
-        'importance': n.importance.name,
-        'inVault': false,
-        'sortOrder': n.sortOrder,
-        'createdAt': _cap(n.createdAt.toIso8601String(), 64),
-        'updatedAt': _cap(n.updatedAt.toIso8601String(), 64),
-        'swipedAt':
-            n.swipedAt != null ? _cap(n.swipedAt!.toIso8601String(), 64) : null,
-        'deletedAt': n.deletedAt != null
-            ? _cap(n.deletedAt!.toIso8601String(), 64)
-            : null,
-      });
-      pushedNotes++;
-    }
-
-    await batch.commit();
     store.clearSyncedDeletionTombstones(
       collections: delColsToSync,
       notes: delNotesToSync,
@@ -1024,6 +1139,7 @@ class AuthSyncService extends ChangeNotifier {
   AuthUserProfile? _user;
   ProEntitlement? _proEntitlement;
   ProEntitlement? _latestEntitlement;
+  List<ProEntitlement> _invoiceHistory = const [];
   DateTime? _lastSyncAt;
   String? _lastError;
 
@@ -1041,10 +1157,19 @@ class AuthSyncService extends ChangeNotifier {
   bool get isBusy => _isBusy;
   bool get isSyncing => _isSyncing;
   bool get isSignedIn => _user != null;
-  bool get needsOnboarding => _user != null && !_user!.isProfileComplete;
+  final Set<String> _completedOnboardingUids = <String>{};
+  bool get needsOnboarding =>
+      _user != null &&
+      !_user!.isProfileComplete &&
+      !_completedOnboardingUids.contains(_user!.uid);
   AuthUserProfile? get user => _user;
   ProEntitlement? get proEntitlement => _proEntitlement;
   ProEntitlement? get latestEntitlement => _latestEntitlement ?? _proEntitlement;
+  List<ProEntitlement> get invoiceHistory {
+    if (_invoiceHistory.isNotEmpty) return _invoiceHistory;
+    final latest = latestEntitlement;
+    return latest != null ? [latest] : const [];
+  }
   bool get hasPaidPlan => _proEntitlement?.isActive ?? false;
   DateTime? get lastSyncAt => _lastSyncAt;
   String? get lastError => _lastError;
@@ -1060,20 +1185,35 @@ class AuthSyncService extends ChangeNotifier {
         _proEntitlement = await _backend.fetchProEntitlement(_user!);
         _latestEntitlement =
             await _backend.fetchLatestEntitlement(_user!) ?? _proEntitlement;
+        _invoiceHistory = await _backend.fetchInvoiceHistory(_user!);
       }
       _authSub = _backend.authStateChanges.listen((u) async {
         if (u == null) {
           _user = null;
           _proEntitlement = null;
           _latestEntitlement = null;
+          _invoiceHistory = const [];
           notifyListeners();
           return;
         }
         final becameSignedIn = _user?.uid != u.uid;
-        _user = (await _backend.fetchProfileDetails(u)) ?? u;
+        var fetched = (await _backend.fetchProfileDetails(u)) ?? u;
+        if (_user != null &&
+            _user!.uid == u.uid &&
+            _user!.isProfileComplete &&
+            !fetched.isProfileComplete) {
+          fetched = fetched.copyWith(
+            displayName: _user!.displayName,
+            username: _user!.username,
+            gender: _user!.gender,
+            profession: _user!.profession,
+          );
+        }
+        _user = fetched;
         _proEntitlement = await _backend.fetchProEntitlement(_user!);
         _latestEntitlement =
             await _backend.fetchLatestEntitlement(_user!) ?? _proEntitlement;
+        _invoiceHistory = await _backend.fetchInvoiceHistory(_user!);
         notifyListeners();
         if (becameSignedIn) {
           unawaited(syncNow(silent: true));
@@ -1098,12 +1238,15 @@ class AuthSyncService extends ChangeNotifier {
     try {
       final ent = await _backend.fetchProEntitlement(current);
       final latest = await _backend.fetchLatestEntitlement(current) ?? ent;
+      final logs = await _backend.fetchInvoiceHistory(current);
       final changed = ent?.isActive != _proEntitlement?.isActive ||
           ent?.plan != _proEntitlement?.plan ||
           ent?.expiresAt != _proEntitlement?.expiresAt ||
-          latest?.status != _latestEntitlement?.status;
+          latest?.status != _latestEntitlement?.status ||
+          logs.length != _invoiceHistory.length;
       _proEntitlement = ent;
       _latestEntitlement = latest;
+      _invoiceHistory = logs;
       if (changed || !silent) {
         notifyListeners();
       }
@@ -1128,6 +1271,7 @@ class AuthSyncService extends ChangeNotifier {
         _proEntitlement = await _backend.fetchProEntitlement(_user!);
         _latestEntitlement =
             await _backend.fetchLatestEntitlement(_user!) ?? _proEntitlement;
+        _invoiceHistory = await _backend.fetchInvoiceHistory(_user!);
       }
       await syncNow(silent: true);
     });
@@ -1148,6 +1292,8 @@ class AuthSyncService extends ChangeNotifier {
         gender: gender.trim(),
         profession: profession.trim(),
       );
+      _completedOnboardingUids.add(updated.uid);
+      _user = updated;
       _user = await _backend.saveProfileDetails(updated);
     });
   }
@@ -1157,6 +1303,8 @@ class AuthSyncService extends ChangeNotifier {
     await _backend.signOut();
     _user = null;
     _proEntitlement = null;
+    _latestEntitlement = null;
+    _invoiceHistory = const [];
     _lastError = null;
     notifyListeners();
   }

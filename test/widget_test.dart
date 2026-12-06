@@ -337,9 +337,22 @@ void main() {
       expect(find.text('Thrift Store Fashion'), findsOneWidget);
       expect(find.text('LIST'), findsWidgets);
 
+      expect(find.byKey(const Key('theme_toggle_btn')), findsNothing);
+      expect(find.byKey(const Key('ota_header_btn')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('nav_stats_btn')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('theme_toggle_btn')));
+      await tester.pumpAndSettle();
+
       await tester.tap(find.byKey(const Key('theme_toggle_btn')));
       await tester.pumpAndSettle();
       expect(store.isDarkMode, isFalse);
+
+      // System back from Insights returns to Notes Home instead of exiting app
+      await Navigator.of(tester.element(find.byType(HomeScreen))).maybePop();
+      await tester.pumpAndSettle();
+      expect(find.text('Collections'), findsOneWidget);
     });
 
     testWidgets('36h backup reminder renders in proper English and opens backup sheet',
@@ -421,6 +434,9 @@ void main() {
       await tester.tap(find.byKey(const Key('editor_fullpage_btn')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('fullpage_delete_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('confirm_delete_dialog')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('confirm_delete_btn')));
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('editor_save_btn')), findsNothing);
@@ -580,12 +596,17 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Top-bar update dot is visible without auto-popping modal on silent check
+      // Header stays clean; OTA check tile & green dot live inside Insights
+      expect(find.byKey(const Key('ota_header_btn')), findsNothing);
+      await tester.tap(find.byKey(const Key('nav_stats_btn')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('ota_header_btn')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const Key('ota_header_btn')), findsOneWidget);
       expect(find.byKey(const Key('ota_update_dot')), findsOneWidget);
       expect(find.text('Update Available · v1.2.0'), findsNothing);
 
-      // Tap toolbar OTA icon -> shows UpdateAvailable with LATEST & missed updates
+      // Tap Insights OTA tile -> shows UpdateAvailable with LATEST & missed updates
       await tester.tap(find.byKey(const Key('ota_header_btn')));
       await tester.pumpAndSettle();
 
@@ -1622,6 +1643,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('invoice_refund_log_card')), findsOneWidget);
       expect(find.text('REFUND REQUESTED'), findsOneWidget);
+      await tester.ensureVisible(find.text('Close'));
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
 
@@ -1636,6 +1658,162 @@ void main() {
         isTrue,
       );
       expect(find.byKey(const Key('pro_rainbow_ring')), findsOneWidget);
+    });
+
+    testWidgets(
+        'Pinning limits (Free 2 Home / Pro 5 Home + 5/Col), All Invoice Logs, Icon Sign Out, Direct Drag Reorder, Delete Confirm & Vault Sync Fix',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      _usePhoneViewport(tester);
+      final store = await _createInMemoryStore();
+      final col1 = store.collections.first.id;
+      final col2 = store.addCollection(name: 'Study', emoji: '📚', colorId: 'mint').id;
+      for (var i = 0; i < 6; i++) {
+        store.addNote(
+          title: 'Extra Note $i',
+          content: 'Body $i',
+          collectionId: i < 4 ? col1 : col2,
+          colorId: 'butter',
+        );
+      }
+
+      // 1. Free user: up to 2 Home pins; 3rd requires Pro; Collection pin requires Pro
+      final pub = store.publicNotes;
+      expect(store.toggleHomePin(pub[0].id, hasPro: false), PinToggleStatus.pinned);
+      expect(store.toggleHomePin(pub[1].id, hasPro: false), PinToggleStatus.pinned);
+      expect(store.toggleHomePin(pub[2].id, hasPro: false), PinToggleStatus.proRequired);
+      expect(
+        store.toggleCollectionPin(pub[3].id, hasPro: false),
+        PinToggleStatus.proRequired,
+      );
+
+      // 2. Pro user: up to 5 Home pins & independent 5 Collection pins per folder
+      expect(store.toggleHomePin(pub[2].id, hasPro: true), PinToggleStatus.pinned);
+      expect(store.toggleHomePin(pub[3].id, hasPro: true), PinToggleStatus.pinned);
+      expect(store.toggleHomePin(pub[4].id, hasPro: true), PinToggleStatus.pinned);
+      expect(store.toggleHomePin(pub[5].id, hasPro: true), PinToggleStatus.limitReached);
+      expect(
+        store.toggleCollectionPin(pub[2].id, hasPro: true),
+        PinToggleStatus.pinned,
+      );
+      expect(store.notesForCollection(col1).first.pinnedInCollection, isTrue);
+      final col2Notes = store.notesForCollection(col2);
+      expect(
+        store.toggleCollectionPin(col2Notes.first.id, hasPro: true),
+        PinToggleStatus.pinned,
+      );
+      expect(store.notesForCollection(col2).first.pinnedInCollection, isTrue);
+
+      // 3. Moving note to Vault adds ID to deletedNoteIds so cloud sync prunes stale public doc
+      await tester.runAsync(() async {
+        await store.setVaultPin('1234');
+        await store.toggleVault(pub[6].id, true);
+      });
+      expect(store.deletedNoteIds.contains(pub[6].id), isTrue);
+      expect(store.publicNotes.any((n) => n.id == pub[6].id), isFalse);
+
+      // 4. All Invoice Logs + Icon-only Sign Out + Direct Drag Reorder + Delete Confirm Dialog
+      final backend = _FakeAuthSyncBackend(
+        initialUser: const AuthUserProfile(
+          uid: 'u_multi_inv',
+          email: 'buyer@example.com',
+          displayName: 'Multi Buyer',
+          username: 'multibuyer',
+          gender: 'Male',
+          profession: 'Student',
+        ),
+      );
+      backend.remoteEntitlement = ProEntitlement(
+        email: 'buyer@example.com',
+        plan: 'annual',
+        status: 'active',
+        amountInr: 269,
+        lastOrderId: 'sn_ord_new',
+        grantedAt: DateTime.now(),
+        expiresAt: DateTime.now().add(const Duration(days: 365)),
+      );
+      backend.remoteInvoices = [
+        backend.remoteEntitlement!,
+        ProEntitlement(
+          email: 'buyer@example.com',
+          plan: 'monthly_30d',
+          status: 'refunded',
+          amountInr: 9,
+          lastOrderId: 'sn_ord_old_ref',
+          grantedAt: DateTime.now().subtract(const Duration(days: 10)),
+          expiresAt: DateTime.now().subtract(const Duration(days: 9)),
+        ),
+      ];
+      final authSync = AuthSyncService(store: store, backend: backend);
+      await tester.runAsync(() => authSync.initializeInBackground());
+      final otaBridge = _FakeOtaPlatformBridge()
+        ..nextCheckResult = OtaVersionInfo.fromManifestJson(
+          '{"versionCode":1,"versionName":"1.0.0","apkUrl":"https://example.com/a.apk","releases":[]}',
+          currentVersionCode: 1,
+          currentVersionName: '1.0.0',
+        );
+      final otaController = OtaUpdateController(bridge: otaBridge);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          darkTheme: AppTheme.darkTheme,
+          themeMode: ThemeMode.dark,
+          home: HomeScreen(
+            store: store,
+            authSync: authSync,
+            otaController: otaController,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify Direct Hold-to-Drag reorders without opening View -> Reorder!
+      final firstId = store.publicNotes[0].id;
+      final secondId = store.publicNotes[1].id;
+      final start = tester.getCenter(find.byKey(Key('draggable_$firstId')));
+      final end = tester.getCenter(find.byKey(Key('drag_target_$secondId')));
+      final g = await tester.startGesture(start);
+      await tester.pump(const Duration(milliseconds: 260));
+      await g.moveTo(Offset.lerp(start, end, 0.5)!);
+      await tester.pump();
+      await g.moveTo(end);
+      await tester.pump();
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(store.publicNotes[0].id, secondId);
+
+      // Account sheet: Sign Out is icon-only, All Logs shows 2 invoices (Active + Refunded)
+      await tester.tap(find.byKey(const Key('account_header_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('account_signout_btn')), findsOneWidget);
+      expect(find.text('Sign Out'), findsNothing);
+      await tester.tap(find.byKey(const Key('account_view_invoice_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('all_invoice_logs_card')), findsOneWidget);
+      expect(find.text('All Invoice Logs (2)'), findsOneWidget);
+      expect(find.text('REFUNDED'), findsOneWidget);
+      expect(find.text('ACTIVE'), findsOneWidget);
+      await tester.ensureVisible(find.text('Close'));
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      // Dismiss Account sheet -> open Bunch Select -> Delete shows confirm popup!
+      Navigator.of(tester.element(find.byKey(const Key('account_signout_btn'))))
+          .pop();
+      await tester.pumpAndSettle();
+      await tester.longPress(find.byKey(Key('note_card_$firstId')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('bunch_delete_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('confirm_delete_dialog')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('cancel_delete_btn')));
+      await tester.pumpAndSettle();
+      expect(store.publicNotes.any((n) => n.id == firstId), isTrue);
+
+      otaController.dispose();
+      await otaBridge.dispose();
+      await backend.dispose();
     });
   });
 }
@@ -1686,6 +1864,7 @@ class _FakeAuthSyncBackend implements AuthSyncBackend {
   List<StickyNote> remoteNotes = [];
   List<NoteCollection> remoteCollections = [];
   ProEntitlement? remoteEntitlement;
+  List<ProEntitlement> remoteInvoices = [];
 
   _FakeAuthSyncBackend({
     AuthUserProfile? initialUser,
@@ -1739,6 +1918,12 @@ class _FakeAuthSyncBackend implements AuthSyncBackend {
   @override
   Future<ProEntitlement?> fetchProEntitlement(AuthUserProfile user) async {
     return remoteEntitlement;
+  }
+
+  @override
+  Future<List<ProEntitlement>> fetchInvoiceHistory(AuthUserProfile user) async {
+    if (remoteInvoices.isNotEmpty) return remoteInvoices;
+    return remoteEntitlement != null ? [remoteEntitlement!] : const [];
   }
 
   @override

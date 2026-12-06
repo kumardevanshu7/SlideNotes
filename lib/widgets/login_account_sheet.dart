@@ -399,18 +399,15 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                               ],
                             ),
                           ),
-                          TextButton.icon(
+                          IconButton(
                             key: const Key('account_signout_btn'),
+                            tooltip: 'Sign Out',
                             onPressed:
                                 busy ? null : () => widget.authSync.signOut(),
                             icon: const Icon(
                               Icons.logout_rounded,
-                              size: 18,
+                              size: 20,
                               color: AppColors.unimpCoral,
-                            ),
-                            label: const Text(
-                              'Sign Out',
-                              style: TextStyle(color: AppColors.unimpCoral),
                             ),
                           ),
                         ],
@@ -543,12 +540,15 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                                   context: context,
                                   entitlement:
                                       widget.authSync.latestEntitlement!,
+                                  allInvoices: widget.authSync.invoiceHistory,
                                   userName: user.displayName,
                                   authSync: widget.authSync,
                                 ),
-                                child: const Text(
-                                  'View Invoice',
-                                  style: TextStyle(
+                                child: Text(
+                                  widget.authSync.invoiceHistory.length > 1
+                                      ? 'All Logs (${widget.authSync.invoiceHistory.length})'
+                                      : 'View Invoice',
+                                  style: const TextStyle(
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
@@ -872,6 +872,69 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                         ),
                       ),
                     ),
+                    const SizedBox(height: 12),
+                    Divider(
+                      height: 1,
+                      color: AppColors.borderSubtleOf(context),
+                    ),
+                    const SizedBox(height: 14),
+                    Center(
+                      child: InkWell(
+                        key: const Key('arigato_labs_footer_btn'),
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => _showArigatoLabsDialog(context),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          child: Column(
+                            children: [
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Image.asset(
+                                    'assets/branding/arigato-single-logo.png',
+                                    width: 18,
+                                    height: 18,
+                                    fit: BoxFit.contain,
+                                    errorBuilder: (_, __, ___) => Icon(
+                                      Icons.auto_awesome_rounded,
+                                      size: 16,
+                                      color: inkSecondary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Text(
+                                    'Arigato Labs',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800,
+                                      color: inkPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    size: 14,
+                                    color: inkSecondary,
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Copyright © 2026 Arigato Labs. All Rights Reserved.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: inkSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -879,6 +942,100 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
           ),
         );
       },
+    );
+  }
+
+  Future<void> _showArigatoLabsDialog(BuildContext context) async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkSecondary = AppColors.inkSecondaryOf(context);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: isDark ? const Color(0xFF1A1B20) : Colors.white,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        contentPadding: const EdgeInsets.fromLTRB(22, 22, 22, 16),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? Colors.white.withOpacity(0.06)
+                    : const Color(0xFFF6F6F9),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Image.asset(
+                'assets/branding/arigato-labs-logo.png',
+                height: 36,
+                fit: BoxFit.contain,
+                errorBuilder: (_, __, ___) => Text(
+                  'ARIGATO LABS',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    color: inkPrimary,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'Slide Notes is crafted by Arigato Labs — focused on fast, private, and joyful productivity apps.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 13,
+                height: 1.45,
+                color: inkSecondary,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? Colors.white.withOpacity(0.04)
+                    : const Color(0xFFF8F9FB),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: AppColors.borderSubtleOf(context),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Built by Kumar Devanshu',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: inkPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Support: kumardevanshu3001@gmail.com',
+                    style: TextStyle(fontSize: 11.5, color: inkSecondary),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Copyright © 2026 Arigato Labs. All Rights Reserved.',
+                    style: TextStyle(fontSize: 11, color: inkSecondary),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
     );
   }
 

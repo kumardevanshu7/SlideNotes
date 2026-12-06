@@ -6,6 +6,7 @@ import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import 'checklist_items_editor.dart';
+import 'delete_confirm_dialog.dart';
 import 'pro_plan_sheet.dart';
 import 'sticky_note_card.dart';
 import 'vault_pin_dialog.dart';
@@ -329,9 +330,16 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
     }
   }
 
-  void _deleteNote() {
+  Future<void> _deleteNote() async {
     if (!_isEditing) return;
     final target = widget.existingNote!;
+    final confirmed = await showDeleteNoteConfirmDialog(
+      context: context,
+      noteTitle: target.title,
+      count: 1,
+      inVault: target.inVault,
+    );
+    if (!confirmed || !mounted) return;
     widget.store.deleteNote(target.id);
     Navigator.of(context).pop(
       NoteEditorResult(action: NoteEditorAction.deleted, note: target),

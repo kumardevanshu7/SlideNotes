@@ -3,6 +3,7 @@ import '../models/note_models.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/checklist_items_editor.dart';
+import '../widgets/delete_confirm_dialog.dart';
 import '../widgets/vault_pin_dialog.dart';
 
 class FullPageNoteScreen extends StatefulWidget {
@@ -301,9 +302,16 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
     }
   }
 
-  void _deleteNote() {
+  Future<void> _deleteNote() async {
     if (!_isEditing) return;
     final target = widget.existingNote!;
+    final confirmed = await showDeleteNoteConfirmDialog(
+      context: context,
+      noteTitle: target.title,
+      count: 1,
+      inVault: target.inVault,
+    );
+    if (!confirmed || !mounted) return;
     widget.store.deleteNote(target.id);
     Navigator.of(context).pop(
       NoteEditorResult(action: NoteEditorAction.deleted, note: target),

@@ -15,6 +15,7 @@ import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bunch_edit_sheet.dart';
 import '../widgets/category_pill_bar.dart';
+import '../widgets/delete_confirm_dialog.dart';
 import '../widgets/draggable_notes_grid.dart';
 import '../widgets/insights_analytics_widgets.dart';
 import '../widgets/login_account_sheet.dart';
@@ -86,6 +87,62 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _showProCelebration = false;
   bool _checkedCelebration = false;
   Timer? _logoMorphTimer;
+  final List<(_BottomView, HomeCategoryTab)> _navHistory = [];
+
+  void _navigateToSection({
+    _BottomView? bottomView,
+    HomeCategoryTab? topTab,
+  }) {
+    final nextBottom = bottomView ?? _bottomView;
+    final nextTop = topTab ?? _selectedTopTab;
+    if (nextBottom == _bottomView && nextTop == _selectedTopTab) return;
+    if (nextBottom == _BottomView.stats) {
+      _flushActiveUsage();
+    }
+    setState(() {
+      _navHistory.add((_bottomView, _selectedTopTab));
+      if (_navHistory.length > 20) {
+        _navHistory.removeAt(0);
+      }
+      _selectedNoteIds.clear();
+      _bottomView = nextBottom;
+      _selectedTopTab = nextTop;
+    });
+  }
+
+  Future<bool> _handleSystemBack() async {
+    if (_isSearching) {
+      setState(() {
+        _isSearching = false;
+        _searchController.clear();
+        _searchQuery = '';
+      });
+      return false;
+    }
+    if (_selectedNoteIds.isNotEmpty) {
+      setState(() => _selectedNoteIds.clear());
+      return false;
+    }
+    if (_navHistory.isNotEmpty) {
+      final prev = _navHistory.removeLast();
+      setState(() {
+        _bottomView = prev.$1;
+        _selectedTopTab = prev.$2;
+        _selectedNoteIds.clear();
+      });
+      return false;
+    }
+    if (_bottomView != _BottomView.notesHome ||
+        _selectedTopTab != HomeCategoryTab.allNotes) {
+      setState(() {
+        _bottomView = _BottomView.notesHome;
+        _selectedTopTab = HomeCategoryTab.allNotes;
+        _selectedNoteIds.clear();
+      });
+      return false;
+    }
+    return true;
+  }
 
   bool get _hasPro => ProAccess.hasPro(
         _authSync.user,
@@ -490,7 +547,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  void _softDeleteWithUndo(StickyNote note) {
+  Future<void> _softDeleteWithUndo(StickyNote note) async {
+    final confirmed = await showDeleteNoteConfirmDialog(
+      context: context,
+      noteTitle: note.title,
+      count: 1,
+      inVault: note.inVault,
+    );
+    if (!confirmed || !mounted) return;
     final deleted = widget.store.deleteNote(note.id);
     if (!deleted || !mounted) return;
     if (!note.inVault) {
@@ -505,6 +569,85 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             action: SnackBarAction(
               label: 'UNDO',
               onPressed: () => widget.store.restoreFromTrash(note.id),
+            ),
+          ),
+        );
+    }
+  }
+
+  void _handleHomePinStatus(PinToggleStatus status) {
+    if (!mounted) return;
+    switch (status) {
+      case PinToggleStatus.pinned:
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(content: Text('Pinned note to top of Home')),
+          );
+        break;
+      case PinToggleStatus.unpinned:
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(content: Text('Unpinned from Home')),
+          );
+        break;
+      case PinToggleStatus.proRequired:
+        _showProDialog(ProFeature.pinNotes);
+        break;
+      case PinToggleStatus.limitReached:
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'You can pin up to 5 notes on Home. Unpin one first.',
+              ),
+            ),
+          );
+        break;
+      case PinToggleStatus.notFound:
+        break;
+    }
+  }
+
+  void _pinSelectedBunch(List<StickyNote> visibleNotes) {
+    if (_selectedNoteIds.isEmpty) return;
+    final selected = visibleNotes
+        .where((n) => _selectedNoteIds.contains(n.id) && !n.inVault)
+        .toList();
+    if (selected.isEmpty) return;
+    final allPinned = selected.every((n) => n.pinnedHome);
+    var changed = 0;
+    PinToggleStatus? stopStatus;
+    for (final n in selected) {
+      if (allPinned) {
+        if (n.pinnedHome) {
+          widget.store.toggleHomePin(n.id, hasPro: _hasPro);
+          changed++;
+        }
+      } else if (!n.pinnedHome) {
+        final st = widget.store.toggleHomePin(n.id, hasPro: _hasPro);
+        if (st == PinToggleStatus.pinned) {
+          changed++;
+        } else {
+          stopStatus = st;
+          break;
+        }
+      }
+    }
+    setState(() => _selectedNoteIds.clear());
+    if (stopStatus != null) {
+      _handleHomePinStatus(stopStatus);
+    } else if (changed > 0 && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              allPinned
+                  ? 'Unpinned $changed note(s) from Home'
+                  : 'Pinned $changed note(s) to top of Home',
             ),
           ),
         );
@@ -549,6 +692,39 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                 ),
                 const SizedBox(height: 8),
+                if (!note.inVault)
+                  ListTile(
+                    key: const Key('quick_pin_home_tile'),
+                    leading: Icon(
+                      note.pinnedHome
+                          ? Icons.push_pin_rounded
+                          : Icons.push_pin_outlined,
+                      color: note.pinnedHome ? AppColors.vaultIndigo : null,
+                    ),
+                    title: Text(
+                      note.pinnedHome
+                          ? 'Unpin from Home'
+                          : 'Pin to Top of Home (${widget.store.pinnedHomeCount()}/${_hasPro ? NotesStore.maxProHomePins : NotesStore.maxFreeHomePins})',
+                    ),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      final status = widget.store.toggleHomePin(
+                        note.id,
+                        hasPro: _hasPro,
+                      );
+                      _handleHomePinStatus(status);
+                    },
+                  ),
+                if (!note.inVault)
+                  ListTile(
+                    key: const Key('quick_select_multiple_tile'),
+                    leading: const Icon(Icons.checklist_rtl_rounded),
+                    title: const Text('Select Multiple Notes'),
+                    onTap: () {
+                      Navigator.pop(ctx);
+                      _handleLongPressNote(note);
+                    },
+                  ),
                 if (!note.inVault)
                   ListTile(
                     leading: const Icon(Icons.style_rounded),
@@ -1040,9 +1216,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  void _deleteSelectedBunch() {
+  Future<void> _deleteSelectedBunch() async {
     if (_selectedNoteIds.isEmpty) return;
     final ids = _selectedNoteIds.toList(growable: false);
+    final confirmed = await showDeleteNoteConfirmDialog(
+      context: context,
+      count: ids.length,
+    );
+    if (!confirmed || !mounted) return;
     final count = widget.store.batchDeleteNotes(ids);
     setState(() => _selectedNoteIds.clear());
     if (count > 0 && mounted) {
@@ -1124,6 +1305,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
             ),
             IconButton(
+              key: const Key('bunch_pin_btn'),
+              tooltip: 'Pin / Unpin on Home',
+              onPressed: () => _pinSelectedBunch(visibleNotes),
+              icon: const Icon(
+                Icons.push_pin_rounded,
+                size: 19,
+                color: AppColors.vaultIndigo,
+              ),
+            ),
+            IconButton(
               key: const Key('bunch_edit_btn'),
               tooltip: 'Bunch Edit',
               onPressed: _openBunchEdit,
@@ -1162,9 +1353,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 _selectedTopTab != HomeCategoryTab.vault ||
                 widget.store.isVaultUnlocked);
 
-        return Stack(
-          children: [
-            Scaffold(
+        return WillPopScope(
+          onWillPop: _handleSystemBack,
+          child: Stack(
+            children: [
+              Scaffold(
               backgroundColor: canvasBg,
               floatingActionButton: showFab
                   ? StickyFabButton(
@@ -1189,6 +1382,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ),
           ],
+        ),
         );
       },
     );
@@ -1273,63 +1467,6 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               ),
               tooltip: 'Search notes',
             ),
-            const SizedBox(width: 4),
-            IconButton(
-              key: const Key('theme_toggle_btn'),
-              constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
-              padding: EdgeInsets.zero,
-              visualDensity: VisualDensity.compact,
-              onPressed: () => widget.store.toggleDarkMode(),
-              icon: Icon(
-                widget.store.isDarkMode
-                    ? Icons.light_mode_outlined
-                    : Icons.dark_mode_outlined,
-                size: 21,
-                color: inkPrimary,
-              ),
-              tooltip: widget.store.isDarkMode
-                  ? 'Switch to Light Mode'
-                  : 'Switch to Dark Mode',
-            ),
-            const SizedBox(width: 4),
-            IconButton(
-              key: const Key('ota_header_btn'),
-              constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
-              padding: EdgeInsets.zero,
-              visualDensity: VisualDensity.compact,
-              onPressed: _checkForOtaUpdate,
-              icon: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Icon(
-                    _otaController.hasAvailableUpdate
-                        ? Icons.system_update_rounded
-                        : Icons.system_update_outlined,
-                    size: 21,
-                    color: _otaController.hasAvailableUpdate
-                        ? AppColors.impGreen
-                        : inkPrimary,
-                  ),
-                  if (_otaController.hasAvailableUpdate)
-                    Positioned(
-                      key: const Key('ota_update_dot'),
-                      right: -1,
-                      top: -1,
-                      child: Container(
-                        width: 7.5,
-                        height: 7.5,
-                        decoration: const BoxDecoration(
-                          color: AppColors.impGreen,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              tooltip: _otaController.hasAvailableUpdate
-                  ? 'Update available (v${_otaController.availableUpdate!.versionName})'
-                  : 'Check for App Updates',
-            ),
             const SizedBox(width: 8),
             Tooltip(
               message: signedInUser != null
@@ -1404,10 +1541,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
         CategoryPillBar(
           selectedTab: _selectedTopTab,
-          onSelect: (tab) => setState(() {
-            _selectedNoteIds.clear();
-            _selectedTopTab = tab;
-          }),
+          onSelect: (tab) => _navigateToSection(topTab: tab),
           allCount: widget.store.totalPublicCount,
           impCount: widget.store.impCount,
           collectionsCount: widget.store.collections.length,
@@ -2316,6 +2450,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
                 const SizedBox(height: 6),
                 SwitchListTile(
+                  key: const Key('theme_toggle_btn'),
                   contentPadding: EdgeInsets.zero,
                   secondary: Icon(
                     widget.store.isDarkMode
@@ -2348,14 +2483,34 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   onTap: _showTrashSheet,
                 ),
                 ListTile(
+                  key: const Key('ota_header_btn'),
                   contentPadding: EdgeInsets.zero,
-                  leading: Icon(
-                    _otaController.hasAvailableUpdate
-                        ? Icons.system_update_rounded
-                        : Icons.system_update_outlined,
-                    color: _otaController.hasAvailableUpdate
-                        ? AppColors.impGreen
-                        : null,
+                  leading: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Icon(
+                        _otaController.hasAvailableUpdate
+                            ? Icons.system_update_rounded
+                            : Icons.system_update_outlined,
+                        color: _otaController.hasAvailableUpdate
+                            ? AppColors.impGreen
+                            : null,
+                      ),
+                      if (_otaController.hasAvailableUpdate)
+                        Positioned(
+                          key: const Key('ota_update_dot'),
+                          right: -1,
+                          top: -1,
+                          child: Container(
+                            width: 7.5,
+                            height: 7.5,
+                            decoration: const BoxDecoration(
+                              color: AppColors.impGreen,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                   title: const Text('Check for App Updates (OTA)'),
                   subtitle: Text(
@@ -2509,7 +2664,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 activeIcon: Icons.sticky_note_2_rounded,
                 selected: _bottomView == _BottomView.notesHome,
                 tooltip: 'Notes',
-                onTap: () => setState(() => _bottomView = _BottomView.notesHome),
+                onTap: () => _navigateToSection(bottomView: _BottomView.notesHome),
               ),
               _BottomNavIcon(
                 key: const Key('nav_slide_btn'),
@@ -2526,7 +2681,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 selected: _bottomView == _BottomView.triageBoard,
                 tooltip: 'Triage Board',
                 onTap: () =>
-                    setState(() => _bottomView = _BottomView.triageBoard),
+                    _navigateToSection(bottomView: _BottomView.triageBoard),
               ),
               _BottomNavIcon(
                 key: const Key('nav_imp_btn'),
@@ -2535,12 +2690,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 selected: _bottomView == _BottomView.notesHome &&
                     _selectedTopTab == HomeCategoryTab.impNotes,
                 tooltip: 'IMP Notes',
-                onTap: () {
-                  setState(() {
-                    _bottomView = _BottomView.notesHome;
-                    _selectedTopTab = HomeCategoryTab.impNotes;
-                  });
-                },
+                onTap: () => _navigateToSection(
+                  bottomView: _BottomView.notesHome,
+                  topTab: HomeCategoryTab.impNotes,
+                ),
               ),
               _BottomNavIcon(
                 key: const Key('nav_stats_btn'),
@@ -2548,10 +2701,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 activeIcon: Icons.bar_chart_rounded,
                 selected: _bottomView == _BottomView.stats,
                 tooltip: 'Insights',
-                onTap: () {
-                  _flushActiveUsage();
-                  setState(() => _bottomView = _BottomView.stats);
-                },
+                onTap: () => _navigateToSection(bottomView: _BottomView.stats),
               ),
             ],
           ),

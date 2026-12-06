@@ -23,6 +23,7 @@ class DraggableNotesGrid extends StatefulWidget {
   final bool isReorderMode;
   final bool isSelectionMode;
   final bool hasPro;
+  final bool pinByCollection;
   final Set<String> selectedNoteIds;
   final ValueChanged<StickyNote> onTapNote;
   final ValueChanged<StickyNote>? onLongPressNote;
@@ -37,6 +38,7 @@ class DraggableNotesGrid extends StatefulWidget {
     this.isReorderMode = false,
     this.isSelectionMode = false,
     this.hasPro = false,
+    this.pinByCollection = false,
     this.selectedNoteIds = const {},
     required this.onTapNote,
     this.onLongPressNote,
@@ -51,6 +53,9 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
   final ScrollController _scrollController = ScrollController();
   Timer? _autoScrollTimer;
   double _scrollVelocity = 0.0;
+  Offset? _pointerDownPos;
+  Offset? _dragStartPos;
+  bool _dragMoved = false;
 
   @override
   void dispose() {
@@ -144,6 +149,16 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
     final cardHeight = cardWidth / aspectRatio;
 
     return Listener(
+      onPointerDown: (e) {
+        _pointerDownPos = e.position;
+        _dragMoved = false;
+      },
+      onPointerMove: (e) {
+        if (_dragStartPos != null &&
+            (e.position - _dragStartPos!).distance > 18.0) {
+          _dragMoved = true;
+        }
+      },
       onPointerUp: (_) => _stopAutoScroll(),
       onPointerCancel: (_) => _stopAutoScroll(),
       child: GridView.builder(
@@ -161,12 +176,14 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
           final note = widget.notes[index];
           final colLabel = widget.store.collectionName(note.collectionId);
           final isSelected = widget.selectedNoteIds.contains(note.id);
+          final dragEnabled = !widget.isSelectionMode;
 
           final card = StickyNoteCard(
             key: Key('note_card_${note.id}'),
             note: note,
             collectionLabel: colLabel,
             showStackBack: widget.showStackBackOnFirst &&
+                widget.notes.length > 1 &&
                 index == 0 &&
                 !compact &&
                 !widget.isSelectionMode,
@@ -175,8 +192,12 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
             isSelectionMode: widget.isSelectionMode,
             isSelected: isSelected,
             showLockScreenIcon: widget.hasPro && note.pinnedToLockScreen,
+            showPinnedBadge: !note.inVault &&
+                (widget.pinByCollection
+                    ? note.pinnedInCollection
+                    : note.pinnedHome),
             onTap: () => widget.onTapNote(note),
-            onLongPress: widget.isReorderMode
+            onLongPress: dragEnabled
                 ? null
                 : () {
                     HapticFeedback.mediumImpact();
@@ -186,7 +207,7 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
             onToggleChecklistLine: (idx) => _toggleChecklist(note, idx),
           );
 
-          if (!widget.isReorderMode) return card;
+          if (!dragEnabled) return card;
 
           return _wrapWithDragTarget(
             note: note,
@@ -221,6 +242,16 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
 
   Widget _buildListView(BoxConstraints constraints) {
     return Listener(
+      onPointerDown: (e) {
+        _pointerDownPos = e.position;
+        _dragMoved = false;
+      },
+      onPointerMove: (e) {
+        if (_dragStartPos != null &&
+            (e.position - _dragStartPos!).distance > 18.0) {
+          _dragMoved = true;
+        }
+      },
       onPointerUp: (_) => _stopAutoScroll(),
       onPointerCancel: (_) => _stopAutoScroll(),
       child: ListView.separated(
@@ -233,6 +264,7 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
           final note = widget.notes[index];
           final colLabel = widget.store.collectionName(note.collectionId);
           final isSelected = widget.selectedNoteIds.contains(note.id);
+          final dragEnabled = !widget.isSelectionMode;
 
           final tile = StickyNoteListTile(
             key: Key('note_list_${note.id}'),
@@ -241,8 +273,12 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
             isSelectionMode: widget.isSelectionMode,
             isSelected: isSelected,
             showLockScreenIcon: widget.hasPro && note.pinnedToLockScreen,
+            showPinnedBadge: !note.inVault &&
+                (widget.pinByCollection
+                    ? note.pinnedInCollection
+                    : note.pinnedHome),
             onTap: () => widget.onTapNote(note),
-            onLongPress: widget.isReorderMode
+            onLongPress: dragEnabled
                 ? null
                 : () {
                     HapticFeedback.mediumImpact();
@@ -252,7 +288,7 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
             onToggleChecklistLine: (idx) => _toggleChecklist(note, idx),
           );
 
-          if (!widget.isReorderMode) return tile;
+          if (!dragEnabled) return tile;
 
           return _wrapWithDragTarget(
             note: note,
@@ -314,8 +350,21 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
         ),
         SizedBox(
           height: deckHeight,
-          child: ListView.separated(
-            key: const Key('notes_horizontal_view'),
+          child: Listener(
+            onPointerDown: (e) {
+              _pointerDownPos = e.position;
+              _dragMoved = false;
+            },
+            onPointerMove: (e) {
+              if (_dragStartPos != null &&
+                  (e.position - _dragStartPos!).distance > 18.0) {
+                _dragMoved = true;
+              }
+            },
+            onPointerUp: (_) => _stopAutoScroll(),
+            onPointerCancel: (_) => _stopAutoScroll(),
+            child: ListView.separated(
+              key: const Key('notes_horizontal_view'),
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.only(left: 4, top: 6, right: 24, bottom: 10),
             itemCount: widget.notes.length,
@@ -324,6 +373,7 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
               final note = widget.notes[index];
               final colLabel = widget.store.collectionName(note.collectionId);
               final isSelected = widget.selectedNoteIds.contains(note.id);
+              final dragEnabled = !widget.isSelectionMode;
 
               final card = SizedBox(
                 width: cardWidth,
@@ -332,14 +382,19 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
                   note: note,
                   collectionLabel: colLabel,
                   showStackBack: widget.showStackBackOnFirst &&
+                      widget.notes.length > 1 &&
                       index == 0 &&
                       !widget.isSelectionMode,
                   maxVisiblePoints: 6,
                   isSelectionMode: widget.isSelectionMode,
                   isSelected: isSelected,
                   showLockScreenIcon: widget.hasPro && note.pinnedToLockScreen,
+            showPinnedBadge: !note.inVault &&
+                (widget.pinByCollection
+                    ? note.pinnedInCollection
+                    : note.pinnedHome),
                   onTap: () => widget.onTapNote(note),
-                  onLongPress: widget.isReorderMode
+                  onLongPress: dragEnabled
                       ? null
                       : () {
                           HapticFeedback.mediumImpact();
@@ -350,7 +405,7 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
                 ),
               );
 
-              if (!widget.isReorderMode) return card;
+              if (!dragEnabled) return card;
 
               return _wrapWithDragTarget(
                 note: note,
@@ -380,6 +435,7 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
                 ),
               );
             },
+            ),
           ),
         ),
       ],
@@ -414,29 +470,48 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
           child: LongPressDraggable<String>(
             key: Key('draggable_${note.id}'),
             data: note.id,
-            delay: const Duration(milliseconds: 180),
-            onDragStarted: () => HapticFeedback.mediumImpact(),
-            onDragEnd: (_) => _stopAutoScroll(),
-            onDragUpdate: !enableEdgeAutoScroll
-                ? null
-                : (details) {
-                    if (!_scrollController.hasClients) return;
-                    final renderBox =
-                        context.findRenderObject() as RenderBox?;
-                    if (renderBox == null) return;
-                    final localY =
-                        renderBox.globalToLocal(details.globalPosition).dy;
-                    const edgeZone = 64.0;
-                    if (localY < edgeZone) {
-                      _scrollVelocity = -8.0;
-                      _ensureAutoScrollTimer();
-                    } else if (localY > constraints.maxHeight - edgeZone) {
-                      _scrollVelocity = 8.0;
-                      _ensureAutoScrollTimer();
-                    } else {
-                      _stopAutoScroll();
-                    }
-                  },
+            delay: const Duration(milliseconds: 200),
+            onDragStarted: () {
+              _dragStartPos = _pointerDownPos;
+              _dragMoved = false;
+              HapticFeedback.mediumImpact();
+            },
+            onDragEnd: (details) {
+              _stopAutoScroll();
+              final moved = _dragMoved;
+              _dragStartPos = null;
+              _dragMoved = false;
+              // Hold in place without dragging triggers Bunch Select naturally!
+              if (!details.wasAccepted &&
+                  !moved &&
+                  !widget.isReorderMode &&
+                  widget.onLongPressNote != null) {
+                widget.onLongPressNote!(note);
+              }
+            },
+            onDragUpdate: (details) {
+              if (_dragStartPos != null &&
+                  (details.globalPosition - _dragStartPos!).distance > 18.0) {
+                _dragMoved = true;
+              }
+              if (!enableEdgeAutoScroll || !_scrollController.hasClients) {
+                return;
+              }
+              final renderBox = context.findRenderObject() as RenderBox?;
+              if (renderBox == null) return;
+              final localY =
+                  renderBox.globalToLocal(details.globalPosition).dy;
+              const edgeZone = 64.0;
+              if (localY < edgeZone) {
+                _scrollVelocity = -8.0;
+                _ensureAutoScrollTimer();
+              } else if (localY > constraints.maxHeight - edgeZone) {
+                _scrollVelocity = 8.0;
+                _ensureAutoScrollTimer();
+              } else {
+                _stopAutoScroll();
+              }
+            },
             feedback: Material(
               color: Colors.transparent,
               child: Transform.rotate(

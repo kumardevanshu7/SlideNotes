@@ -9,11 +9,11 @@
 **Tactile sticky notes that move with you.**  
 *Swipe to sort what matters, level up your best ideas, and keep private secrets locked away.*
 
-[![Latest Version](https://img.shields.io/badge/Latest_Version-v1.3.1-22C55E?style=for-the-badge&logo=android&logoColor=white)](public/apk/SlideNotes.apk)
+[![Latest Version](https://img.shields.io/badge/Latest_Version-v1.3.2-22C55E?style=for-the-badge&logo=android&logoColor=white)](public/apk/SlideNotes.apk)
 [![Theme](https://img.shields.io/badge/Theme-Light_%26_Obsidian_Dark-14151C?style=for-the-badge)](#)
 [![Updates](https://img.shields.io/badge/Updates-Automatic_In--App-10B981?style=for-the-badge)](#)
 
-[Download Latest APK (v1.3.1)](public/apk/SlideNotes.apk) &nbsp;•&nbsp; [See All Releases](#release-history--whats-new)
+[Download Latest APK (v1.3.2)](public/apk/SlideNotes.apk) &nbsp;•&nbsp; [See All Releases](#release-history--whats-new)
 
 </div>
 
@@ -55,12 +55,20 @@ Most note apps become messy graveyards of forgotten thoughts. **Slide Notes** fe
 
 Every version added something new — written simply so you can see how Slide Notes grew step by step.
 
-### `v1.3.1` — Smooth Icon Switch Fix & 2.5s Pro Welcome Morph Animation *(Latest)*
-- **Zero Icon-Flip Crash Loop:** Fixed the bug where switching between Starter and Pro icons restarted the app in a loop. Icon updates now happen cleanly in the background after account sync finishes.
-- **2.5s Pro Welcome Animation:** Reopening Slide Notes after upgrading to Pro plays a smooth **2.5-second Blue Starter → Crowned Purple Pro** morph animation.
+### `v1.3.2` — Smart Back-Swipe, Direct Drag Reorder, Pin Notes, All Invoice Logs & Arigato Labs *(Latest)*
+- **Direct Hold-to-Drag Reordering:** Hold any sticky note card and drag it straight to the top or anywhere in your grid or list — no arrows or extra mode toggles needed.
+- **Note Pinning (Free 2 Home • Pro 5 Home + 5/Collection):** Pin important notes to the top of Home (`2` free / `5` Pro) or independently inside every Collection folder (`5` per folder for Pro).
+- **All Invoice Logs & Icon-Only Account UI:** Account now keeps every purchase & refund receipt permanently in **All Invoice Logs** (so re-purchasing never hides older refunded invoices) and uses a clean Sign Out icon.
+- **Vault Cloud Sync Fix & Delete Confirmation Popup:** Notes moved into Vault are pruned cleanly so they never reappear in **All Notes**, and deleting notes asks for quick confirmation first.
+- **Cleaner Header & Smart Back-Swipe:** Removed duplicate Dark Mode & OTA icons from the Home header (kept inside **Insights**) and fixed Android system back-swipe to step back through sections.
+- **UI Fixes, Onboarding Lock & Arigato Labs:** Fixed the ₹9 card corner clipping, aligned **IMP 1× / 2× / 3×+** cards cleanly, fixed Profile Onboarding re-opening after save, and added **Arigato Labs** branding + Play Store legal pages & a 3-step UPI Payment guide.
 
 <details>
-<summary><b>See Older Releases (v1.3.0 → v1.0.0)</b></summary>
+<summary><b>See Older Releases (v1.3.1 → v1.0.0)</b></summary>
+
+#### `v1.3.1` — Smooth Icon Switch Fix & 2.5s Pro Welcome Morph Animation
+- **Zero Icon-Flip Crash Loop:** Fixed the bug where switching between Starter and Pro icons restarted the app in a loop. Icon updates now happen cleanly in the background after account sync finishes.
+- **2.5s Pro Welcome Animation:** Reopening Slide Notes after upgrading to Pro plays a smooth **2.5-second Blue Starter → Crowned Purple Pro** morph animation.
 
 #### `v1.3.0` — 7-Day In-App Refund Request, Invoice Status Log & Admin Refunds Tab
 - **Simple 7-Day Refund Request:** Paid users can tap **Request Refund** inside their Pro Invoice within 7 days of purchase and track live status updates (**Requested → Accepted (Wait 24h) → Refunded & Pro Revoked**).
@@ -133,7 +141,7 @@ Every version added something new — written simply so you can see how Slide No
 
 ### Install Once, Stay Updated Forever
 
-Grab **[SlideNotes.apk](public/apk/SlideNotes.apk)** (`v1.3.1`) to get started — every future upgrade arrives directly inside the app.
+Grab **[SlideNotes.apk](public/apk/SlideNotes.apk)** (`v1.3.2`) to get started — every future upgrade arrives directly inside the app.
 
 Made with care by **[Kumar Devanshu](https://github.com/kumardevanshu7)**
 

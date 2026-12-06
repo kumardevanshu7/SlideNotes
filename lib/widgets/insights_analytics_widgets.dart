@@ -287,21 +287,30 @@ class InsightsAnalyticsPanel extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
+              Row(
                 children: [
-                  _MiniStatTag(
-                    label: 'IMP 1×: $lvl1',
-                    color: const Color(0xFF34D378),
+                  Expanded(
+                    child: _MiniStatTag(
+                      label: 'IMP 1×',
+                      count: '$lvl1',
+                      color: const Color(0xFF34D378),
+                    ),
                   ),
-                  _MiniStatTag(
-                    label: 'IMP 2×: $lvl2',
-                    color: const Color(0xFF16A34A),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _MiniStatTag(
+                      label: 'IMP 2×',
+                      count: '$lvl2',
+                      color: const Color(0xFF16A34A),
+                    ),
                   ),
-                  _MiniStatTag(
-                    label: 'IMP 3×+: $lvl3',
-                    color: const Color(0xFF059669),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _MiniStatTag(
+                      label: 'IMP 3×+',
+                      count: '$lvl3',
+                      color: const Color(0xFF059669),
+                    ),
                   ),
                 ],
               ),
@@ -690,25 +699,51 @@ class _ActivityHeatmapGrid extends StatelessWidget {
 
 class _MiniStatTag extends StatelessWidget {
   final String label;
+  final String count;
   final Color color;
 
-  const _MiniStatTag({required this.label, required this.color});
+  const _MiniStatTag({
+    required this.label,
+    required this.count,
+    required this.color,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
       decoration: BoxDecoration(
-        color: color.withOpacity(0.16),
-        borderRadius: BorderRadius.circular(10),
+        color: color.withOpacity(0.14),
+        borderRadius: BorderRadius.circular(12),
       ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: color,
-        ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            count,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+              color: color,
+            ),
+          ),
+        ],
       ),
     );
   }

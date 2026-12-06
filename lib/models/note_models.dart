@@ -121,6 +121,8 @@ class StickyNote {
   final int impLevel;
   final bool inVault;
   final bool pinnedToLockScreen;
+  final bool pinnedHome;
+  final bool pinnedInCollection;
   final double sortOrder;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -137,6 +139,8 @@ class StickyNote {
     this.impLevel = 0,
     this.inVault = false,
     this.pinnedToLockScreen = false,
+    this.pinnedHome = false,
+    this.pinnedInCollection = false,
     this.sortOrder = 0.0,
     required this.createdAt,
     required this.updatedAt,
@@ -168,6 +172,8 @@ class StickyNote {
     int? impLevel,
     bool? inVault,
     bool? pinnedToLockScreen,
+    bool? pinnedHome,
+    bool? pinnedInCollection,
     double? sortOrder,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -176,18 +182,25 @@ class StickyNote {
     DateTime? deletedAt,
     bool clearDeletedAt = false,
   }) {
+    final nextInVault = inVault ?? this.inVault;
+    final nextColId = collectionId ?? this.collectionId;
+    final colChanged = nextColId != this.collectionId;
     return StickyNote(
       id: id ?? this.id,
       title: title ?? this.title,
       content: content ?? this.content,
-      collectionId: collectionId ?? this.collectionId,
+      collectionId: nextColId,
       colorId: colorId ?? this.colorId,
       importance: importance ?? this.importance,
       impLevel: impLevel ?? this.impLevel,
-      inVault: inVault ?? this.inVault,
-      pinnedToLockScreen: (inVault ?? this.inVault)
+      inVault: nextInVault,
+      pinnedToLockScreen:
+          nextInVault ? false : (pinnedToLockScreen ?? this.pinnedToLockScreen),
+      pinnedHome: nextInVault ? false : (pinnedHome ?? this.pinnedHome),
+      pinnedInCollection: nextInVault
           ? false
-          : (pinnedToLockScreen ?? this.pinnedToLockScreen),
+          : (pinnedInCollection ??
+              (colChanged ? false : this.pinnedInCollection)),
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -207,6 +220,8 @@ class StickyNote {
       'impLevel': effectiveImpLevel,
       'inVault': inVault,
       'pinnedToLockScreen': inVault ? false : pinnedToLockScreen,
+      'pinnedHome': inVault ? false : pinnedHome,
+      'pinnedInCollection': inVault ? false : pinnedInCollection,
       'sortOrder': sortOrder,
       'createdAt': createdAt.toIso8601String(),
       'updatedAt': updatedAt.toIso8601String(),
@@ -248,6 +263,9 @@ class StickyNote {
       inVault: json['inVault'] == true,
       pinnedToLockScreen:
           json['inVault'] != true && json['pinnedToLockScreen'] == true,
+      pinnedHome: json['inVault'] != true && json['pinnedHome'] == true,
+      pinnedInCollection:
+          json['inVault'] != true && json['pinnedInCollection'] == true,
       sortOrder: sortOrder,
       createdAt:
           DateTime.tryParse(json['createdAt']?.toString() ?? '') ??

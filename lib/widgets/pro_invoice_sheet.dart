@@ -26,10 +26,11 @@ String formatShortDate(DateTime? dt) {
   return '$d $m ${local.year}';
 }
 
-/// Official Pro Membership Receipt, Expiry & 7-Day Refund status modal.
+/// Official Pro Membership Receipt, Expiry, 7-Day Refund status & All Invoice Logs.
 Future<void> showProInvoiceSheet({
   required BuildContext context,
   required ProEntitlement entitlement,
+  List<ProEntitlement>? allInvoices,
   String? userName,
   AuthSyncService? authSync,
 }) {
@@ -40,6 +41,7 @@ Future<void> showProInvoiceSheet({
     backgroundColor: Colors.transparent,
     builder: (ctx) => _ProInvoiceModal(
       entitlement: entitlement,
+      allInvoices: allInvoices,
       userName: userName,
       authSync: authSync,
     ),
@@ -48,11 +50,13 @@ Future<void> showProInvoiceSheet({
 
 class _ProInvoiceModal extends StatefulWidget {
   final ProEntitlement entitlement;
+  final List<ProEntitlement>? allInvoices;
   final String? userName;
   final AuthSyncService? authSync;
 
   const _ProInvoiceModal({
     required this.entitlement,
+    this.allInvoices,
     this.userName,
     this.authSync,
   });
@@ -62,20 +66,48 @@ class _ProInvoiceModal extends StatefulWidget {
 }
 
 class _ProInvoiceModalState extends State<_ProInvoiceModal> {
+  late ProEntitlement _selectedEntitlement;
   RefundRequestRecord? _refundReq;
   bool _loadingRefund = false;
   bool _submittingRefund = false;
 
-  String get _orderId => (widget.entitlement.lastOrderId?.isNotEmpty ?? false)
-      ? widget.entitlement.lastOrderId!
-      : 'SN-PRO-${widget.entitlement.email.hashCode.abs()}';
+  List<ProEntitlement> get _allLogs {
+    final source = widget.allInvoices ??
+        widget.authSync?.invoiceHistory ??
+        [widget.entitlement];
+    if (source.isEmpty) return [_selectedEntitlement];
+    final byId = <String, ProEntitlement>{};
+    for (final e in source) {
+      final k = (e.lastOrderId?.trim().isNotEmpty ?? false)
+          ? e.lastOrderId!.trim()
+          : '${e.plan}_${e.grantedAt?.toIso8601String() ?? e.email}';
+      byId[k] = e;
+    }
+    final selKey = (_selectedEntitlement.lastOrderId?.trim().isNotEmpty ?? false)
+        ? _selectedEntitlement.lastOrderId!.trim()
+        : '${_selectedEntitlement.plan}_${_selectedEntitlement.grantedAt?.toIso8601String() ?? _selectedEntitlement.email}';
+    byId.putIfAbsent(selKey, () => _selectedEntitlement);
+    return byId.values.toList()
+      ..sort((a, b) {
+        final da = a.grantedAt ?? a.expiresAt ?? DateTime(2000);
+        final db = b.grantedAt ?? b.expiresAt ?? DateTime(2000);
+        return db.compareTo(da);
+      });
+  }
+
+  String _orderIdFor(ProEntitlement ent) =>
+      (ent.lastOrderId?.isNotEmpty ?? false)
+          ? ent.lastOrderId!
+          : 'SN-PRO-${ent.email.hashCode.abs()}';
+
+  String get _orderId => _orderIdFor(_selectedEntitlement);
 
   bool get _isRefunded =>
-      widget.entitlement.status.toLowerCase() == 'refunded' ||
+      _selectedEntitlement.status.toLowerCase() == 'refunded' ||
       _refundReq?.status == 'refunded';
 
   bool get _within7Days {
-    final bought = widget.entitlement.grantedAt;
+    final bought = _selectedEntitlement.grantedAt;
     if (bought == null) return true;
     return DateTime.now().difference(bought).inHours <= 7 * 24;
   }
@@ -83,6 +115,7 @@ class _ProInvoiceModalState extends State<_ProInvoiceModal> {
   @override
   void initState() {
     super.initState();
+    _selectedEntitlement = widget.entitlement;
     _loadRefundStatus();
   }
 
@@ -157,7 +190,7 @@ class _ProInvoiceModalState extends State<_ProInvoiceModal> {
     setState(() => _submittingRefund = true);
     try {
       final created = await widget.authSync!.submitRefundRequest(
-        entitlement: widget.entitlement,
+        entitlement: _selectedEntitlement,
         reason: confirmed,
       );
       if (!mounted) return;
@@ -191,8 +224,9 @@ class _ProInvoiceModalState extends State<_ProInvoiceModal> {
     final inkSecondary = AppColors.inkSecondaryOf(context);
     final borderSubtle = AppColors.borderSubtleOf(context);
 
-    final active = widget.entitlement.isActive && !_isRefunded;
-    final daysLeft = widget.entitlement.daysRemaining;
+    final active = _selectedEntitlement.isActive && !_isRefunded;
+    final daysLeft = _selectedEntitlement.daysRemaining;
+    final logs = _allLogs;
 
     String badgeText = 'EXPIRED';
     Color badgeColor = AppColors.unimpCoral;
@@ -297,7 +331,7 @@ class _ProInvoiceModalState extends State<_ProInvoiceModal> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                widget.entitlement.planTitle,
+                                _selectedEntitlement.planTitle,
                                 style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w800,
@@ -323,7 +357,7 @@ class _ProInvoiceModalState extends State<_ProInvoiceModal> {
                           ),
                         ),
                         Text(
-                          '₹${widget.entitlement.resolvedAmountInr}',
+                          '₹${_selectedEntitlement.resolvedAmountInr}',
                           style: TextStyle(
                             fontSize: 26,
                             fontWeight: FontWeight.w900,
@@ -348,28 +382,29 @@ class _ProInvoiceModalState extends State<_ProInvoiceModal> {
                       ),
                     _InvoiceRow(
                       label: 'Google Email',
-                      value: widget.entitlement.email,
+                      value: _selectedEntitlement.email,
                       inkPrimary: inkPrimary,
                       inkSecondary: inkSecondary,
                     ),
                     _InvoiceRow(
                       label: 'Purchased On',
-                      value: formatShortDate(widget.entitlement.grantedAt),
+                      value: formatShortDate(_selectedEntitlement.grantedAt),
                       inkPrimary: inkPrimary,
                       inkSecondary: inkSecondary,
                     ),
                     _InvoiceRow(
                       label: _isRefunded ? 'Closed On' : 'Expires On',
-                      value: formatShortDate(widget.entitlement.expiresAt),
+                      value: formatShortDate(_selectedEntitlement.expiresAt),
                       inkPrimary: inkPrimary,
                       inkSecondary: inkSecondary,
                       highlightValue: active,
                     ),
                     _InvoiceRow(
                       label: 'Payment Method',
-                      value: widget.entitlement.source.toLowerCase() == 'cashfree'
+                      value: _selectedEntitlement.source.toLowerCase() ==
+                              'cashfree'
                           ? 'UPI • Cashfree'
-                          : widget.entitlement.source.toUpperCase(),
+                          : _selectedEntitlement.source.toUpperCase(),
                       inkPrimary: inkPrimary,
                       inkSecondary: inkSecondary,
                     ),
@@ -386,13 +421,143 @@ class _ProInvoiceModalState extends State<_ProInvoiceModal> {
               if (_refundReq != null || _isRefunded) ...[
                 const SizedBox(height: 12),
                 _RefundLogCard(
-                  entitlement: widget.entitlement,
+                  entitlement: _selectedEntitlement,
                   refundReq: _refundReq,
                   isRefunded: _isRefunded,
                   softBg: softBg,
                   borderSubtle: borderSubtle,
                   inkPrimary: inkPrimary,
                   inkSecondary: inkSecondary,
+                ),
+              ],
+              if (logs.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  key: const Key('all_invoice_logs_card'),
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: softBg,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: borderSubtle),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'All Invoice Logs (${logs.length})',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: inkPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Every purchase and refund receipt stays recorded here.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: inkSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      ...logs.map((entry) {
+                        final entryOrderId = _orderIdFor(entry);
+                        final isSelected = entryOrderId == _orderId;
+                        final entryRefunded =
+                            entry.status.toLowerCase() == 'refunded';
+                        final entryActive = entry.isActive && !entryRefunded;
+                        final statusLabel = entryRefunded
+                            ? 'REFUNDED'
+                            : (entryActive ? 'ACTIVE' : 'EXPIRED');
+                        final statusColor = entryRefunded
+                            ? AppColors.unimpCoral
+                            : (entryActive
+                                ? const Color(0xFF16A34A)
+                                : inkSecondary);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: () {
+                              if (isSelected) return;
+                              setState(() {
+                                _selectedEntitlement = entry;
+                                _refundReq = null;
+                              });
+                              _loadRefundStatus();
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 9,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? canvasBg
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                  color: isSelected
+                                      ? AppColors.vaultIndigo
+                                      : borderSubtle,
+                                ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          '${entry.planTitle} • ₹${entry.resolvedAmountInr}',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: inkPrimary,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '${formatShortDate(entry.grantedAt)} • $entryOrderId',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            color: inkSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: statusColor.withOpacity(0.14),
+                                      borderRadius: BorderRadius.circular(12),
+                                    ),
+                                    child: Text(
+                                      statusLabel,
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
+                                        color: statusColor,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
                 ),
               ],
               if (!_loadingRefund &&

@@ -453,6 +453,13 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
                     proIncluded: true,
                   ),
                   const _PlanComparisonRow(
+                    icon: Icons.push_pin_rounded,
+                    title: 'Pin Important Notes to Top',
+                    subtitle: 'Free: 2 Home • Pro: 5 Home + 5 per Collection',
+                    freeIncluded: false,
+                    proIncluded: true,
+                  ),
+                  const _PlanComparisonRow(
                     icon: Icons.workspace_premium_outlined,
                     title: 'Crowned Pro App Icon & Badge',
                     subtitle: 'Purple crown logo, rainbow ring & layouts',
@@ -1623,9 +1630,10 @@ class _PricingCard extends StatelessWidget {
                     ]
                   : const [],
             ),
-            clipBehavior: Clip.antiAlias,
-            child: Column(
-              children: [
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(selected ? 16 : 17),
+              child: Column(
+                children: [
                 const SizedBox(height: 18),
                 Text(
                   durationLabel,
@@ -1676,6 +1684,7 @@ class _PricingCard extends StatelessWidget {
                   ),
                 ),
               ],
+            ),
             ),
           ),
           if (badgeText != null)

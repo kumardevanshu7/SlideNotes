@@ -126,6 +126,8 @@ service cloud.firestore {
             'impLevel',
             'inVault',
             'pinnedToLockScreen',
+            'pinnedHome',
+            'pinnedInCollection',
             'sortOrder',
             'createdAt',
             'updatedAt',
@@ -149,6 +151,10 @@ service cloud.firestore {
                   && request.resource.data.impLevel <= 10))
           && (!('pinnedToLockScreen' in request.resource.data)
               || request.resource.data.pinnedToLockScreen is bool)
+          && (!('pinnedHome' in request.resource.data)
+              || request.resource.data.pinnedHome is bool)
+          && (!('pinnedInCollection' in request.resource.data)
+              || request.resource.data.pinnedInCollection is bool)
           && (!('swipedAt' in request.resource.data)
               || isNullableStr(request.resource.data.swipedAt, 64))
           && (!('deletedAt' in request.resource.data)

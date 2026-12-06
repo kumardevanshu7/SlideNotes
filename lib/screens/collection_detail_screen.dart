@@ -4,6 +4,7 @@ import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/bunch_edit_sheet.dart';
+import '../widgets/delete_confirm_dialog.dart';
 import '../widgets/draggable_notes_grid.dart';
 import '../widgets/note_editor_sheet.dart';
 import '../widgets/notes_toolbar.dart';
@@ -99,9 +100,14 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
     }
   }
 
-  void _deleteSelectedBunch() {
+  Future<void> _deleteSelectedBunch() async {
     if (_selectedNoteIds.isEmpty) return;
     final ids = _selectedNoteIds.toList(growable: false);
+    final confirmed = await showDeleteNoteConfirmDialog(
+      context: context,
+      count: ids.length,
+    );
+    if (!confirmed || !mounted) return;
     final count = widget.store.batchDeleteNotes(ids);
     setState(() => _selectedNoteIds.clear());
     if (count > 0 && mounted) {
@@ -122,6 +128,213 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
           ),
         );
     }
+  }
+
+  void _handleCollectionPinStatus(
+    PinToggleStatus status,
+    String colName,
+  ) {
+    if (!mounted) return;
+    switch (status) {
+      case PinToggleStatus.pinned:
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text('Pinned to top of $colName')),
+          );
+        break;
+      case PinToggleStatus.unpinned:
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text('Unpinned from $colName')),
+          );
+        break;
+      case PinToggleStatus.proRequired:
+        _triggerPro(ProFeature.pinNotes);
+        break;
+      case PinToggleStatus.limitReached:
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                'You can pin up to 5 notes per collection. Unpin one first.',
+              ),
+            ),
+          );
+        break;
+      case PinToggleStatus.notFound:
+        break;
+    }
+  }
+
+  void _pinSelectedBunch(List<StickyNote> visibleNotes, String colName) {
+    if (_selectedNoteIds.isEmpty) return;
+    if (!widget.hasPro) {
+      _triggerPro(ProFeature.pinNotes);
+      return;
+    }
+    final selected = visibleNotes
+        .where((n) => _selectedNoteIds.contains(n.id) && !n.inVault)
+        .toList();
+    if (selected.isEmpty) return;
+    final allPinned = selected.every((n) => n.pinnedInCollection);
+    var changed = 0;
+    PinToggleStatus? stopStatus;
+    for (final n in selected) {
+      if (allPinned) {
+        if (n.pinnedInCollection) {
+          widget.store.toggleCollectionPin(n.id, hasPro: widget.hasPro);
+          changed++;
+        }
+      } else if (!n.pinnedInCollection) {
+        final st = widget.store.toggleCollectionPin(n.id, hasPro: widget.hasPro);
+        if (st == PinToggleStatus.pinned) {
+          changed++;
+        } else {
+          stopStatus = st;
+          break;
+        }
+      }
+    }
+    setState(() => _selectedNoteIds.clear());
+    if (stopStatus != null) {
+      _handleCollectionPinStatus(stopStatus, colName);
+    } else if (changed > 0 && mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              allPinned
+                  ? 'Unpinned $changed note(s) from $colName'
+                  : 'Pinned $changed note(s) in $colName',
+            ),
+          ),
+        );
+    }
+  }
+
+  void _showCollectionNoteActions(StickyNote note, NoteCollection activeCol) {
+    final canvasBg = AppColors.canvasOf(context);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final borderSubtle = AppColors.borderSubtleOf(context);
+    final colPinCount = widget.store.pinnedCollectionCount(activeCol.id);
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: canvasBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: borderSubtle,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                note.title.isEmpty ? 'Untitled Note' : note.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: inkPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                key: const Key('quick_pin_col_tile'),
+                leading: Icon(
+                  note.pinnedInCollection
+                      ? Icons.push_pin_rounded
+                      : Icons.push_pin_outlined,
+                  color: note.pinnedInCollection ? AppColors.vaultIndigo : null,
+                ),
+                title: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        note.pinnedInCollection
+                            ? 'Unpin from ${activeCol.name}'
+                            : 'Pin in Collection ($colPinCount/${NotesStore.maxProCollectionPins})',
+                      ),
+                    ),
+                    if (!widget.hasPro) ...[
+                      const SizedBox(width: 6),
+                      const ProBadgePill(compact: true),
+                    ],
+                  ],
+                ),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  final st = widget.store.toggleCollectionPin(
+                    note.id,
+                    hasPro: widget.hasPro,
+                  );
+                  _handleCollectionPinStatus(st, activeCol.name);
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: const Text('Edit Note'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  showNoteEditorSheet(
+                    context: context,
+                    store: widget.store,
+                    existingNote: note,
+                    hasPro: widget.hasPro,
+                    isSignedIn: widget.isSignedIn,
+                    onOpenLogin: widget.onOpenLogin,
+                  );
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.checklist_rtl_rounded),
+                title: const Text('Select Multiple Notes'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _handleLongPressNote(note);
+                },
+              ),
+              ListTile(
+                leading: const Icon(
+                  Icons.delete_outline_rounded,
+                  color: AppColors.unimpCoral,
+                ),
+                title: const Text(
+                  'Move to Trash',
+                  style: TextStyle(color: AppColors.unimpCoral),
+                ),
+                onTap: () async {
+                  Navigator.pop(ctx);
+                  final confirmed = await showDeleteNoteConfirmDialog(
+                    context: context,
+                    noteTitle: note.title,
+                    count: 1,
+                    inVault: note.inVault,
+                  );
+                  if (!confirmed || !mounted) return;
+                  widget.store.deleteNote(note.id);
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   void _showCollectionMenu(NoteCollection activeCol) {
@@ -485,6 +698,17 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                             ),
                           ),
                           IconButton(
+                            key: const Key('col_bunch_pin_btn'),
+                            tooltip: 'Pin / Unpin in Collection',
+                            onPressed: () =>
+                                _pinSelectedBunch(notes, activeCol.name),
+                            icon: const Icon(
+                              Icons.push_pin_rounded,
+                              size: 19,
+                              color: AppColors.vaultIndigo,
+                            ),
+                          ),
+                          IconButton(
                             tooltip: 'Bunch Edit',
                             onPressed: _openBunchEdit,
                             icon: const Icon(
@@ -569,17 +793,12 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                             isReorderMode: _isReorderMode,
                             isSelectionMode: _selectedNoteIds.isNotEmpty,
                             hasPro: widget.hasPro,
+                            pinByCollection: true,
                             selectedNoteIds: _selectedNoteIds,
                             onTapNote: _handleTapNote,
                             onLongPressNote: _handleLongPressNote,
-                            onMenuNote: (note) => showNoteEditorSheet(
-                              context: context,
-                              store: widget.store,
-                              existingNote: note,
-                              hasPro: widget.hasPro,
-                              isSignedIn: widget.isSignedIn,
-                              onOpenLogin: widget.onOpenLogin,
-                            ),
+                            onMenuNote: (note) =>
+                                _showCollectionNoteActions(note, activeCol),
                           ),
                         ),
                 ),

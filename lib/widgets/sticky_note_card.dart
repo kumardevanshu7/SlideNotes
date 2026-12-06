@@ -126,6 +126,7 @@ class StickyNoteCard extends StatelessWidget {
   final bool isSelectionMode;
   final bool isSelected;
   final bool showLockScreenIcon;
+  final bool showPinnedBadge;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onMenuTap;
@@ -142,6 +143,7 @@ class StickyNoteCard extends StatelessWidget {
     this.isSelectionMode = false,
     this.isSelected = false,
     this.showLockScreenIcon = false,
+    this.showPinnedBadge = false,
     this.onTap,
     this.onLongPress,
     this.onMenuTap,
@@ -243,6 +245,19 @@ class StickyNoteCard extends StatelessWidget {
                           ),
                         )
                       else ...[
+                        if (showPinnedBadge)
+                          Padding(
+                            key: Key('note_pin_icon_${note.id}'),
+                            padding: const EdgeInsets.only(right: 4),
+                            child: Transform.rotate(
+                              angle: 0.45,
+                              child: Icon(
+                                Icons.push_pin_rounded,
+                                size: compact ? 11.5 : 13,
+                                color: AppColors.vaultIndigo,
+                              ),
+                            ),
+                          ),
                         if (showLockScreenIcon)
                           Container(
                             key: Key('lockscreen_pin_icon_${note.id}'),
@@ -493,6 +508,7 @@ class StickyNoteListTile extends StatelessWidget {
   final bool isSelectionMode;
   final bool isSelected;
   final bool showLockScreenIcon;
+  final bool showPinnedBadge;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onMenuTap;
@@ -506,6 +522,7 @@ class StickyNoteListTile extends StatelessWidget {
     this.isSelectionMode = false,
     this.isSelected = false,
     this.showLockScreenIcon = false,
+    this.showPinnedBadge = false,
     this.onTap,
     this.onLongPress,
     this.onMenuTap,
@@ -599,6 +616,19 @@ class StickyNoteListTile extends StatelessWidget {
                                   : null,
                             )
                           else ...[
+                            if (!note.inVault && showPinnedBadge)
+                              Padding(
+                                key: Key('note_pin_icon_${note.id}'),
+                                padding: const EdgeInsets.only(right: 6),
+                                child: Transform.rotate(
+                                  angle: 0.45,
+                                  child: const Icon(
+                                    Icons.push_pin_rounded,
+                                    size: 14,
+                                    color: AppColors.vaultIndigo,
+                                  ),
+                                ),
+                              ),
                             if (!note.inVault && showLockScreenIcon)
                               Container(
                                 key: Key('lockscreen_pin_icon_${note.id}'),
