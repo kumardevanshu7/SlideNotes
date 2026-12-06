@@ -98,6 +98,10 @@ class CashfreeCheckoutActivity : Activity() {
             settings.loadsImagesAutomatically = true
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
+            // Strip "; wv" from WebView UA so Cashfree enables UPI App Intent buttons on every Android device
+            settings.userAgentString = settings.userAgentString
+                .replace("; wv)", ")")
+                .replace("; wv;", ";")
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     progressBar.progress = newProgress
