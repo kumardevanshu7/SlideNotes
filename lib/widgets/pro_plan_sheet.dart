@@ -1226,12 +1226,16 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
     });
 
     var unlocked = false;
+    String? verifyErr;
     if (_orderSession != null) {
       final res = await CashfreePaymentService.verifyOrderAndSync(
         orderId: _orderSession!.orderId,
         authSync: auth,
       );
       unlocked = res.paid;
+      if (!unlocked && (res.error?.trim().isNotEmpty ?? false)) {
+        verifyErr = res.error!.trim();
+      }
     }
     if (!unlocked && auth != null) {
       unlocked = await auth.refreshProEntitlement(silent: false);
@@ -1254,8 +1258,9 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
         );
     } else {
       setState(() {
-        _statusFeedback =
-            'Payment not confirmed yet. Finish paying in your UPI app, then tap Verify Payment again.';
+        _statusFeedback = verifyErr != null
+            ? 'Verification issue: $verifyErr'
+            : 'Payment not confirmed yet. Finish paying in your UPI app, then tap Verify Payment again.';
       });
     }
   }

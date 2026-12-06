@@ -84,9 +84,9 @@ module.exports = async function handler(req, res) {
   // Case A: Cashfree Server-to-Server Webhook event (PG Order, Refund, or Payment Link)
   const webhookRefund = body && body.data && body.data.refund;
   const webhookOrderId =
-    (body && body.data && body.data.order && body.data.order.order_id) ||
+    (body && body.data && body.data.link_id) ||
     (webhookRefund && webhookRefund.order_id) ||
-    (body && body.data && body.data.link_id);
+    (body && body.data && body.data.order && body.data.order.order_id);
   if (webhookOrderId) {
     const cfSig = req.headers['x-webhook-signature'];
     const cfTs = req.headers['x-webhook-timestamp'];
@@ -271,36 +271,9 @@ module.exports = async function handler(req, res) {
         hint: linkObj.link_purpose || '',
       });
 
-      if (linkStatus !== 'PAID') {
-        const mappedStatus = FAILED_ORDER_STATES.has(linkStatus)
-          ? 'FAILED'
-          : 'PENDING';
-        try {
-          await recordOrderAttempt({
-            orderId: linkObj.link_id || orderId,
-            email,
-            customerName:
-              linkObj.customer_details && linkObj.customer_details.customer_name,
-            customerPhone:
-              linkObj.customer_details && linkObj.customer_details.customer_phone,
-            plan: meta.plan,
-            productTitle: `Slide Notes ${meta.title}`,
-            amountInr: Number(linkObj.link_amount) || meta.amountInr,
-            durationDays: meta.durationDays,
-            status: mappedStatus,
-            failureReason:
-              mappedStatus === 'FAILED' ? `Link ${linkStatus}` : null,
-          });
-        } catch (_) {}
-        return res.status(200).json({
-          ok: true,
-          paid: false,
-          orderStatus: linkStatus,
-        });
-      }
-
       let linkPaymentMethod = 'UPI';
       let linkCfPaymentId = null;
+      let linkedPaidOrder = null;
       try {
         const loRes = await fetch(
           `${baseUrl}/links/${encodeURIComponent(orderId)}/orders`,
@@ -315,15 +288,16 @@ module.exports = async function handler(req, res) {
         );
         if (loRes.ok) {
           const loList = await loRes.json();
-          const paidOrder = Array.isArray(loList)
+          linkedPaidOrder = Array.isArray(loList)
             ? loList.find(
                 (o) => String(o.order_status || '').toUpperCase() === 'PAID'
-              ) || loList[0]
+              ) || null
             : null;
-          if (paidOrder && paidOrder.order_id) {
-            linkCfPaymentId = paidOrder.cf_order_id || paidOrder.order_id;
+          if (linkedPaidOrder && linkedPaidOrder.order_id) {
+            linkCfPaymentId =
+              linkedPaidOrder.cf_order_id || linkedPaidOrder.order_id;
             const pRes = await fetch(
-              `${baseUrl}/orders/${encodeURIComponent(paidOrder.order_id)}/payments`,
+              `${baseUrl}/orders/${encodeURIComponent(linkedPaidOrder.order_id)}/payments`,
               {
                 method: 'GET',
                 headers: {
@@ -352,6 +326,40 @@ module.exports = async function handler(req, res) {
         }
       } catch (_) {}
 
+      const linkIsPaid =
+        linkStatus === 'PAID' ||
+        linkedPaidOrder != null ||
+        (Number(linkObj.link_amount_paid || 0) >= Number(linkObj.link_amount || 1) &&
+          Number(linkObj.link_amount || 0) > 0);
+
+      if (!linkIsPaid) {
+        const mappedStatus = FAILED_ORDER_STATES.has(linkStatus)
+          ? 'FAILED'
+          : 'PENDING';
+        try {
+          await recordOrderAttempt({
+            orderId: linkObj.link_id || orderId,
+            email,
+            customerName:
+              linkObj.customer_details && linkObj.customer_details.customer_name,
+            customerPhone:
+              linkObj.customer_details && linkObj.customer_details.customer_phone,
+            plan: meta.plan,
+            productTitle: `Slide Notes ${meta.title}`,
+            amountInr: Number(linkObj.link_amount) || meta.amountInr,
+            durationDays: meta.durationDays,
+            status: mappedStatus,
+            failureReason:
+              mappedStatus === 'FAILED' ? `Link ${linkStatus}` : null,
+          });
+        } catch (_) {}
+        return res.status(200).json({
+          ok: true,
+          paid: false,
+          orderStatus: linkStatus,
+        });
+      }
+
       const granted = await grantProEntitlement({
         email,
         plan: meta.plan,
@@ -367,7 +375,7 @@ module.exports = async function handler(req, res) {
       return res.status(200).json({
         ok: true,
         paid: true,
-        orderStatus: linkStatus,
+        orderStatus: 'PAID',
         entitlement: granted,
       });
     }

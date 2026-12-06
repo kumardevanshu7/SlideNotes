@@ -108,14 +108,22 @@ async function grantProEntitlement({
   const db = getDb();
   const docRef = db.collection('pro_entitlements').doc(emailLower);
   const now = new Date();
+  const txDocId = String(orderId || `tx_${now.getTime()}`).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const txRef = db.collection('payment_transactions').doc(txDocId);
   let finalExpiryIso = null;
 
   await db.runTransaction(async (tx) => {
-    const snap = await tx.get(docRef);
+    // ALL Firestore transaction reads MUST come before any writes!
+    const [snap, prevTxSnap] = await Promise.all([
+      tx.get(docRef),
+      tx.get(txRef),
+    ]);
+    const prev = snap.exists ? snap.data() || {} : {};
+    const prevTx = prevTxSnap.exists ? prevTxSnap.data() || {} : {};
+
     let baseDate = now;
     if (snap.exists) {
-      const prev = snap.data() || {};
-      if (orderId && prev.lastOrderId === orderId) {
+      if (orderId && prev.lastOrderId === orderId && prevTx.status === 'PAID') {
         finalExpiryIso = prev.expiresAt || null;
         return;
       }
@@ -149,10 +157,6 @@ async function grantProEntitlement({
       { merge: true }
     );
 
-    const txDocId = String(orderId || `tx_${now.getTime()}`).replace(/[^a-zA-Z0-9_-]/g, '_');
-    const txRef = db.collection('payment_transactions').doc(txDocId);
-    const prevTxSnap = await tx.get(txRef);
-    const prevTx = prevTxSnap.exists ? prevTxSnap.data() || {} : {};
     tx.set(
       txRef,
       {
