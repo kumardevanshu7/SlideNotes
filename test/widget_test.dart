@@ -1081,7 +1081,21 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Return to Notes Home -> Admin can Bunch Select, Edit, & Delete
+      // Return to Notes Home -> Admin has an isolated workspace (no user_2 notes leaked) and can Bunch Select, Edit, & Delete
+      expect(store.publicNotes, isEmpty);
+      store.addNote(
+        title: 'Admin Note 1',
+        content: 'First admin note',
+        collectionId: 'weekly_ideas',
+        colorId: 'cloud',
+      );
+      store.addNote(
+        title: 'Admin Note 2',
+        content: 'Second admin note',
+        collectionId: 'weekly_ideas',
+        colorId: 'pink',
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('nav_notes_btn')));
       await tester.pumpAndSettle();
       final n0 = store.publicNotes[0];
@@ -1815,7 +1829,175 @@ void main() {
       await otaBridge.dispose();
       await backend.dispose();
     });
+
+    testWidgets(
+        'Switching Google accounts strictly isolates notes, collections, Vault PIN, and cloud sync per UID',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = NotesStore(prefs: prefs, useCryptoIsolate: false);
+      await store.load();
+
+      // Simulate real Firestore per-UID subcollections: users/{uid}/notes & /collections
+      final remoteNotesByUid = <String, List<StickyNote>>{
+        'uid_a': [],
+        'uid_b': [
+          StickyNote(
+            id: 'b_cloud_1',
+            title: 'User B Cloud Note',
+            content: 'Only belongs to User B',
+            collectionId: 'weekly_ideas',
+            colorId: 'mint',
+            importance: NoteImportance.important,
+            createdAt: DateTime(2026, 12, 1),
+            updatedAt: DateTime(2026, 12, 1),
+          ),
+        ],
+      };
+      final remoteColsByUid = <String, List<NoteCollection>>{
+        'uid_a': [],
+        'uid_b': [],
+      };
+
+      final backend = _PerUidSyncBackend(
+        remoteNotesByUid: remoteNotesByUid,
+        remoteCollectionsByUid: remoteColsByUid,
+      );
+      final authSync = AuthSyncService(store: store, backend: backend);
+      await tester.runAsync(() => authSync.initializeInBackground());
+      addTearDown(() async {
+        authSync.dispose();
+        await backend.dispose();
+      });
+
+      const userA = AuthUserProfile(
+        uid: 'uid_a',
+        email: 'usera@example.com',
+        displayName: 'User A',
+        username: 'usera',
+        gender: 'Male',
+        profession: 'Creator',
+      );
+      const userB = AuthUserProfile(
+        uid: 'uid_b',
+        email: 'userb@example.com',
+        displayName: 'User B',
+        username: 'userb',
+        gender: 'Female',
+        profession: 'Designer',
+      );
+
+      // 1. User A signs in, adds a private note, custom collection, and Vault PIN
+      await tester.runAsync(() async {
+        backend.emitUser(userA);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await authSync.syncNow(silent: true);
+      });
+      final colA = store.addCollection(
+        name: 'User A Folder',
+        emoji: 'ic_star',
+        colorId: 'pink',
+      );
+      final noteA = store.addNote(
+        title: 'Secret Note from A',
+        content: 'Do not leak to User B',
+        collectionId: colA.id,
+        colorId: 'butter',
+      );
+      await tester.runAsync(() async {
+        await store.setVaultPin('2468');
+        await store.flushPersist();
+        await authSync.syncNow(silent: true);
+      });
+      expect(
+        remoteNotesByUid['uid_a']!.any((n) => n.id == noteA.id),
+        isTrue,
+      );
+
+      // 2. User A signs out -> signed-out store hides User A's notes & Vault PIN
+      await tester.runAsync(() => authSync.signOut());
+      expect(store.publicNotes, isEmpty);
+      expect(store.hasVaultPin, isFalse);
+      expect(store.collections.any((c) => c.id == colA.id), isFalse);
+
+      // 3. User B signs in -> sees ONLY User B's cloud note, NEVER User A's notes/collections/PIN
+      await tester.runAsync(() async {
+        backend.emitUser(userB);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await authSync.syncNow(silent: true);
+      });
+      expect(store.publicNotes.map((n) => n.id), ['b_cloud_1']);
+      expect(store.publicNotes.any((n) => n.id == noteA.id), isFalse);
+      expect(store.collections.any((c) => c.id == colA.id), isFalse);
+      expect(store.hasVaultPin, isFalse);
+      expect(
+        remoteNotesByUid['uid_b']!.any((n) => n.id == noteA.id),
+        isFalse,
+      );
+      expect(
+        remoteColsByUid['uid_b']!.any((c) => c.id == colA.id),
+        isFalse,
+      );
+
+      // 4. User A signs back in -> User A's notes, collection, & Vault PIN are restored intact
+      await tester.runAsync(() async {
+        await authSync.signOut();
+        backend.emitUser(userA);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      });
+      expect(store.publicNotes.any((n) => n.id == noteA.id), isTrue);
+      expect(store.publicNotes.any((n) => n.id == 'b_cloud_1'), isFalse);
+      expect(store.collections.any((c) => c.id == colA.id), isTrue);
+      expect(store.hasVaultPin, isTrue);
+    });
   });
+}
+
+class _PerUidSyncBackend extends _FakeAuthSyncBackend {
+  final Map<String, List<StickyNote>> remoteNotesByUid;
+  final Map<String, List<NoteCollection>> remoteCollectionsByUid;
+
+  _PerUidSyncBackend({
+    required this.remoteNotesByUid,
+    required this.remoteCollectionsByUid,
+  });
+
+  @override
+  Future<int> syncNotesAndCollections({
+    required AuthUserProfile user,
+    required NotesStore store,
+  }) async {
+    final notesBucket = remoteNotesByUid.putIfAbsent(user.uid, () => []);
+    final colsBucket = remoteCollectionsByUid.putIfAbsent(user.uid, () => []);
+    final delCols = store.deletedCollectionIds.toList();
+    final delNotes = store.deletedNoteIds.toList();
+    colsBucket.removeWhere((c) => delCols.contains(c.id));
+    notesBucket.removeWhere((n) => delNotes.contains(n.id));
+    await store.mergeFromCloud(
+      remoteCollections: List<NoteCollection>.from(colsBucket),
+      remoteNotes: List<StickyNote>.from(notesBucket),
+      expectedAccountUid: user.uid,
+    );
+    for (final c in store.collections) {
+      final idx = colsBucket.indexWhere((x) => x.id == c.id);
+      if (idx == -1) {
+        colsBucket.add(c);
+      } else {
+        colsBucket[idx] = c;
+      }
+    }
+    for (final n in store.allPublicNotesIncludingDeleted) {
+      if (n.inVault || delNotes.contains(n.id)) continue;
+      final idx = notesBucket.indexWhere((x) => x.id == n.id);
+      if (idx == -1) {
+        notesBucket.add(n);
+      } else if (!notesBucket[idx].updatedAt.isAfter(n.updatedAt)) {
+        notesBucket[idx] = n;
+      }
+    }
+    store.clearSyncedDeletionTombstones(collections: delCols, notes: delNotes);
+    return store.publicNotes.length;
+  }
 }
 
 class _FakeCashfreeBackend implements CashfreePaymentBackend {

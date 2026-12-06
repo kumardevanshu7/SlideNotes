@@ -843,6 +843,9 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
     required NotesStore store,
   }) async {
     await _ensureInitialized();
+    if (store.activeAccountUid != null && store.activeAccountUid != user.uid) {
+      return 0;
+    }
     final db = FirebaseFirestore.instance;
     final userDoc = db.collection('users').doc(user.uid);
     final nowIso = DateTime.now().toIso8601String();
@@ -878,7 +881,12 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
     await store.mergeFromCloud(
       remoteCollections: remoteCols,
       remoteNotes: remoteNotes,
+      expectedAccountUid: user.uid,
     );
+
+    if (store.activeAccountUid != null && store.activeAccountUid != user.uid) {
+      return 0;
+    }
 
     final delColsToSync = store.deletedCollectionIds.toList();
     final delNotesToSync = store.deletedNoteIds.toList();
@@ -1141,6 +1149,7 @@ class AuthSyncService extends ChangeNotifier {
   bool _hasResolvedInitialPro = false;
   bool _isBusy = false;
   bool _isSyncing = false;
+  int _authEpoch = 0;
   AuthUserProfile? _user;
   ProEntitlement? _proEntitlement;
   ProEntitlement? _latestEntitlement;
@@ -1186,23 +1195,39 @@ class AuthSyncService extends ChangeNotifier {
     if (_firebaseReady) {
       final base = _backend.currentUser;
       if (base != null) {
-        _user = (await _backend.fetchProfileDetails(base)) ?? base;
-        _proEntitlement = await _backend.fetchProEntitlement(_user!);
-        _latestEntitlement =
-            await _backend.fetchLatestEntitlement(_user!) ?? _proEntitlement;
-        _invoiceHistory = await _backend.fetchInvoiceHistory(_user!);
+        final initEpoch = ++_authEpoch;
+        await _store.switchAccountWorkspace(base.uid);
+        final fetched = (await _backend.fetchProfileDetails(base)) ?? base;
+        if (initEpoch == _authEpoch) {
+          _user = fetched;
+          _proEntitlement = await _backend.fetchProEntitlement(_user!);
+          _latestEntitlement =
+              await _backend.fetchLatestEntitlement(_user!) ?? _proEntitlement;
+          _invoiceHistory = await _backend.fetchInvoiceHistory(_user!);
+        }
+      } else {
+        await _store.switchAccountWorkspace(null);
       }
       _authSub = _backend.authStateChanges.listen((u) async {
+        _syncDebounce?.cancel();
+        final epoch = ++_authEpoch;
         if (u == null) {
           _user = null;
           _proEntitlement = null;
           _latestEntitlement = null;
           _invoiceHistory = const [];
+          await _store.switchAccountWorkspace(null);
+          if (epoch != _authEpoch) return;
           notifyListeners();
           return;
         }
         final becameSignedIn = _user?.uid != u.uid;
+        if (becameSignedIn) {
+          await _store.switchAccountWorkspace(u.uid);
+          if (epoch != _authEpoch) return;
+        }
         var fetched = (await _backend.fetchProfileDetails(u)) ?? u;
+        if (epoch != _authEpoch) return;
         if (_user != null &&
             _user!.uid == u.uid &&
             _user!.isProfileComplete &&
@@ -1216,9 +1241,12 @@ class AuthSyncService extends ChangeNotifier {
         }
         _user = fetched;
         _proEntitlement = await _backend.fetchProEntitlement(_user!);
+        if (epoch != _authEpoch) return;
         _latestEntitlement =
             await _backend.fetchLatestEntitlement(_user!) ?? _proEntitlement;
+        if (epoch != _authEpoch) return;
         _invoiceHistory = await _backend.fetchInvoiceHistory(_user!);
+        if (epoch != _authEpoch) return;
         notifyListeners();
         if (becameSignedIn) {
           unawaited(syncNow(silent: true));
@@ -1271,13 +1299,17 @@ class AuthSyncService extends ChangeNotifier {
 
   Future<bool> signInWithGoogle() async {
     return _runAuthAction(() async {
-      _user = await _backend.signInWithGoogle();
-      if (_user != null) {
-        _proEntitlement = await _backend.fetchProEntitlement(_user!);
-        _latestEntitlement =
-            await _backend.fetchLatestEntitlement(_user!) ?? _proEntitlement;
-        _invoiceHistory = await _backend.fetchInvoiceHistory(_user!);
-      }
+      _syncDebounce?.cancel();
+      final signedIn = await _backend.signInWithGoogle();
+      await _store.switchAccountWorkspace(signedIn.uid);
+      _user = signedIn;
+      _proEntitlement = await _backend.fetchProEntitlement(signedIn);
+      if (_user?.uid != signedIn.uid) return;
+      _latestEntitlement =
+          await _backend.fetchLatestEntitlement(signedIn) ?? _proEntitlement;
+      if (_user?.uid != signedIn.uid) return;
+      _invoiceHistory = await _backend.fetchInvoiceHistory(signedIn);
+      if (_user?.uid != signedIn.uid) return;
       await syncNow(silent: true);
     });
   }
@@ -1305,12 +1337,14 @@ class AuthSyncService extends ChangeNotifier {
 
   Future<void> signOut() async {
     _syncDebounce?.cancel();
-    await _backend.signOut();
+    _authEpoch++;
     _user = null;
     _proEntitlement = null;
     _latestEntitlement = null;
     _invoiceHistory = const [];
     _lastError = null;
+    await _store.switchAccountWorkspace(null);
+    await _backend.signOut();
     notifyListeners();
   }
 
@@ -1321,8 +1355,17 @@ class AuthSyncService extends ChangeNotifier {
     if (!silent) _lastError = null;
     notifyListeners();
     try {
+      if (_store.activeAccountUid != current.uid) {
+        await _store.switchAccountWorkspace(current.uid);
+      }
+      if (_user?.uid != current.uid ||
+          _store.activeAccountUid != current.uid) {
+        return false;
+      }
       await _backend.syncNotesAndCollections(user: current, store: _store);
-      _lastSyncAt = DateTime.now();
+      if (_user?.uid == current.uid) {
+        _lastSyncAt = DateTime.now();
+      }
       return true;
     } catch (e) {
       if (!silent) {

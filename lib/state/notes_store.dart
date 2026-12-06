@@ -25,6 +25,8 @@ class NotesStore extends ChangeNotifier {
   static const String _pinMetaKey = 'slide_notes_pin_meta_v2';
   static const String _wrappedKeyKey = 'slide_notes_hw_wrapped_key_v2';
   static const String _settingsKey = 'slide_notes_settings_v2';
+  static const String _activeAccountKey = 'slide_notes_active_account_uid_v1';
+  static const String _guestClaimedKey = 'slide_notes_guest_claimed_by_v1';
 
   // Legacy v1 keys (read once for migration, then deleted)
   static const String _v1NotesKey = 'slide_notes_items_v1';
@@ -78,6 +80,25 @@ class NotesStore extends ChangeNotifier {
 
   Timer? _persistTimer;
   List<int>? _inMemoryMasterKey;
+  String? _activeAccountUid;
+  String? _inMemoryGuestClaimedBy;
+  final Map<String, _AccountWorkspaceSnapshot> _memoryWorkspaces = {};
+  Future<void>? _workspaceSwitchInFlight;
+
+  String? get activeAccountUid => _activeAccountUid;
+
+  static String _scopedKey(String baseKey, String? uid) {
+    final trimmed = uid?.trim();
+    if (trimmed == null || trimmed.isEmpty) return baseKey;
+    return '${baseKey}__uid_$trimmed';
+  }
+
+  String _k(String baseKey) => _scopedKey(baseKey, _activeAccountUid);
+
+  static String _bucketFor(String? uid) {
+    final trimmed = uid?.trim();
+    return (trimmed == null || trimmed.isEmpty) ? '__guest__' : trimmed;
+  }
 
   NotesStore({
     SharedPreferences? prefs,
@@ -594,19 +615,29 @@ class NotesStore extends ChangeNotifier {
       return;
     }
 
-    _loadSettings(nowMs);
+    final savedUid = _prefs!.getString(_activeAccountKey)?.trim();
+    _activeAccountUid =
+        (savedUid != null && savedUid.isNotEmpty) ? savedUid : null;
+
+    _loadSettings(nowMs, allowV1Fallback: _activeAccountUid == null);
     _loadPinMeta();
 
-    final hasV2Public = _prefs!.containsKey(_publicDocKey);
-    final hasV1Seeded = (_prefs!.getBool(_v1SeededKey) ?? false) &&
+    final hasV2Public = _prefs!.containsKey(_k(_publicDocKey));
+    final hasV1Seeded = _activeAccountUid == null &&
+        (_prefs!.getBool(_v1SeededKey) ?? false) &&
         _prefs!.containsKey(_v1NotesKey);
 
     if (hasV2Public) {
-      _loadPublicV2(_prefs!.getString(_publicDocKey)!);
+      _loadPublicV2(_prefs!.getString(_k(_publicDocKey))!);
     } else if (hasV1Seeded) {
       await _migrateFromV1();
-    } else {
+    } else if (_activeAccountUid == null &&
+        _prefs!.getString(_guestClaimedKey) == null) {
       _seedDefaults(includeSampleVault: false);
+      await _writePublicNow();
+      await _writeSettingsNow();
+    } else {
+      _resetWorkspaceToEmpty(preserveTheme: true);
       await _writePublicNow();
       await _writeSettingsNow();
     }
@@ -616,8 +647,8 @@ class NotesStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _loadSettings(int nowMs) {
-    final raw = _prefs!.getString(_settingsKey);
+  void _loadSettings(int nowMs, {bool allowV1Fallback = true}) {
+    final raw = _prefs!.getString(_k(_settingsKey));
     if (raw != null) {
       try {
         final m = jsonDecode(raw) as Map<String, dynamic>;
@@ -650,13 +681,15 @@ class NotesStore extends ChangeNotifier {
         // Fall through to defaults/v1
       }
     }
-    _isDarkMode = _prefs!.getBool(_v1DarkModeKey) ?? true;
-    _firstLaunchMs = _prefs!.getInt(_v1FirstLaunchKey) ?? nowMs;
-    _lastPromptMs = _prefs!.getInt(_v1LastPromptKey) ?? 0;
+    if (allowV1Fallback) {
+      _isDarkMode = _prefs!.getBool(_v1DarkModeKey) ?? true;
+      _firstLaunchMs = _prefs!.getInt(_v1FirstLaunchKey) ?? nowMs;
+      _lastPromptMs = _prefs!.getInt(_v1LastPromptKey) ?? 0;
+    }
   }
 
   void _loadPinMeta() {
-    final raw = _prefs!.getString(_pinMetaKey);
+    final raw = _prefs!.getString(_k(_pinMetaKey));
     if (raw == null) return;
     try {
       final m = jsonDecode(raw) as Map<String, dynamic>;
@@ -808,7 +841,7 @@ class NotesStore extends ChangeNotifier {
           'passwords': migratedPwds.map((p) => p.toJson()).toList(),
         });
         final encrypted = await VaultCrypto.encryptString(blobPayload, masterKey);
-        await _prefs!.setString(_vaultBlobKey, encrypted);
+        await _prefs!.setString(_k(_vaultBlobKey), encrypted);
         _cachedVaultCount = migratedVault.length + migratedPwds.length;
       }
 
@@ -860,7 +893,7 @@ class NotesStore extends ChangeNotifier {
       _inMemoryMasterKey = VaultCrypto.randomBytes(32);
       return _inMemoryMasterKey!;
     }
-    final wrapped = _prefs!.getString(_wrappedKeyKey);
+    final wrapped = _prefs!.getString(_k(_wrappedKeyKey));
     if (wrapped != null && wrapped.isNotEmpty) {
       final plainB64 = await _securityBridge.unwrapKey(wrapped);
       _inMemoryMasterKey = base64Decode(plainB64);
@@ -868,7 +901,7 @@ class NotesStore extends ChangeNotifier {
     }
     final fresh = VaultCrypto.randomBytes(32);
     final newWrapped = await _securityBridge.wrapKey(base64Encode(fresh));
-    await _prefs!.setString(_wrappedKeyKey, newWrapped);
+    await _prefs!.setString(_k(_wrappedKeyKey), newWrapped);
     _inMemoryMasterKey = fresh;
     return fresh;
   }
@@ -899,7 +932,7 @@ class NotesStore extends ChangeNotifier {
       'deletedCollectionIds': _deletedCollectionIds.toList(),
       'deletedNoteIds': _deletedNoteIds.toList(),
     });
-    await _prefs!.setString(_publicDocKey, payload);
+    await _prefs!.setString(_k(_publicDocKey), payload);
   }
 
   Future<void> _writeSettingsNow() async {
@@ -915,17 +948,17 @@ class NotesStore extends ChangeNotifier {
       'dailyActions': _dailyActions,
       'dailySeconds': _dailySeconds,
     });
-    await _prefs!.setString(_settingsKey, payload);
+    await _prefs!.setString(_k(_settingsKey), payload);
   }
 
   Future<void> _writePinMetaNow() async {
     if (_prefs == null) return;
     if (_pinHashB64 == null || _pinSaltB64 == null) {
-      await _prefs!.remove(_pinMetaKey);
+      await _prefs!.remove(_k(_pinMetaKey));
       return;
     }
     await _prefs!.setString(
-      _pinMetaKey,
+      _k(_pinMetaKey),
       jsonEncode({
         'hash': _pinHashB64,
         'salt': _pinSaltB64,
@@ -947,7 +980,7 @@ class NotesStore extends ChangeNotifier {
       'passwords': _vaultPasswords.map((p) => p.toJson()).toList(),
     });
     final encrypted = await VaultCrypto.encryptString(payload, masterKey);
-    await _prefs!.setString(_vaultBlobKey, encrypted);
+    await _prefs!.setString(_k(_vaultBlobKey), encrypted);
     await _writeSettingsNow();
   }
 
@@ -994,7 +1027,12 @@ class NotesStore extends ChangeNotifier {
   Future<void> mergeFromCloud({
     required List<NoteCollection> remoteCollections,
     required List<StickyNote> remoteNotes,
+    String? expectedAccountUid,
   }) async {
+    if (expectedAccountUid != null &&
+        expectedAccountUid.trim() != _activeAccountUid) {
+      return;
+    }
     final existingColMap = {for (final c in _collections) c.id: c};
     var changed = false;
 
@@ -1677,7 +1715,7 @@ class NotesStore extends ChangeNotifier {
       _vaultUnlocked = true;
       return;
     }
-    final encrypted = _prefs!.getString(_vaultBlobKey);
+    final encrypted = _prefs!.getString(_k(_vaultBlobKey));
     if (encrypted == null || encrypted.isEmpty) {
       _vaultNotes = [];
       _vaultPasswords = [];
@@ -1739,9 +1777,9 @@ class NotesStore extends ChangeNotifier {
     _lockedUntilMs = 0;
     _inMemoryMasterKey = null;
     if (_prefs != null) {
-      await _prefs!.remove(_vaultBlobKey);
-      await _prefs!.remove(_pinMetaKey);
-      await _prefs!.remove(_wrappedKeyKey);
+      await _prefs!.remove(_k(_vaultBlobKey));
+      await _prefs!.remove(_k(_pinMetaKey));
+      await _prefs!.remove(_k(_wrappedKeyKey));
       await _writeSettingsNow();
     }
     notifyListeners();
@@ -2022,4 +2060,314 @@ class NotesStore extends ChangeNotifier {
       _vaultPasswords = [];
     }
   }
+
+  /// Switches the active local workspace to [nextUid] (`null` = signed out).
+  /// Guarantees notes, collections, Vault items, PIN meta, and tombstones of
+  /// one Google account never leak into another account or persist after sign-out.
+  Future<void> switchAccountWorkspace(String? nextUid) async {
+    final trimmed = nextUid?.trim();
+    final normalizedNext =
+        (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    while (_workspaceSwitchInFlight != null) {
+      await _workspaceSwitchInFlight;
+    }
+    if (_activeAccountUid == normalizedNext) {
+      return;
+    }
+    final op = _applyWorkspaceSwitch(normalizedNext);
+    _workspaceSwitchInFlight = op;
+    try {
+      await op;
+    } finally {
+      if (identical(_workspaceSwitchInFlight, op)) {
+        _workspaceSwitchInFlight = null;
+      }
+    }
+  }
+
+  Future<void> _applyWorkspaceSwitch(String? nextUid) async {
+    final trimmed = nextUid?.trim();
+    final normalizedNext =
+        (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    if (_activeAccountUid == normalizedNext) return;
+
+    _persistTimer?.cancel();
+    _persistTimer = null;
+
+    final prevUid = _activeAccountUid;
+    final now = DateTime.now();
+    final nowMs = now.millisecondsSinceEpoch;
+
+    // 1. Flush / snapshot current account state before clearing memory.
+    if (_prefs == null) {
+      _memoryWorkspaces[_bucketFor(prevUid)] = _captureSnapshot();
+    } else {
+      await _writePublicNow();
+      await _writeSettingsNow();
+      await _writePinMetaNow();
+    }
+
+    // Lock Vault & scrub decrypted secrets immediately on any account switch.
+    _cachedVaultCount = _vaultUnlocked
+        ? (_vaultNotes.where((n) => !n.isDeleted).length +
+            _vaultPasswords.length)
+        : _cachedVaultCount;
+    _vaultUnlocked = false;
+    _vaultNotes = [];
+    _vaultPasswords = [];
+    _inMemoryMasterKey = null;
+
+    var guestClaimedBy = _prefs != null
+        ? _prefs!.getString(_guestClaimedKey)
+        : _inMemoryGuestClaimedBy;
+
+    // 2. Switching to signed-out guest view: wipe previous user's notes from UI.
+    if (normalizedNext == null) {
+      if (prevUid != null && guestClaimedBy == null) {
+        guestClaimedBy = prevUid;
+        _inMemoryGuestClaimedBy = prevUid;
+        if (_prefs != null) {
+          await _prefs!.setString(_guestClaimedKey, prevUid);
+        }
+      }
+      _activeAccountUid = null;
+      if (_prefs != null) {
+        await _prefs!.remove(_activeAccountKey);
+      }
+      _resetWorkspaceToEmpty(preserveTheme: true, nowMs: nowMs);
+      if (_prefs != null) {
+        await _writePublicNow();
+        await _writeSettingsNow();
+        await _writePinMetaNow();
+      } else {
+        _memoryWorkspaces[_bucketFor(null)] = _captureSnapshot();
+      }
+      notifyListeners();
+      return;
+    }
+
+    // 3. Signing in or switching to a signed-in Google UID.
+    final nextBucket = _bucketFor(normalizedNext);
+    final hasSavedForNext = _prefs != null
+        ? _prefs!.containsKey(_scopedKey(_publicDocKey, normalizedNext))
+        : _memoryWorkspaces.containsKey(nextBucket);
+
+    if (hasSavedForNext) {
+      if (guestClaimedBy == null && prevUid != null) {
+        guestClaimedBy = prevUid;
+        _inMemoryGuestClaimedBy = prevUid;
+        if (_prefs != null) {
+          await _prefs!.setString(_guestClaimedKey, prevUid);
+        }
+      }
+      _activeAccountUid = normalizedNext;
+      if (_prefs != null) {
+        await _prefs!.setString(_activeAccountKey, normalizedNext);
+        _resetWorkspaceToEmpty(preserveTheme: true, nowMs: nowMs);
+        _loadSettings(nowMs, allowV1Fallback: false);
+        _loadPinMeta();
+        _loadPublicV2(_prefs!.getString(_k(_publicDocKey))!);
+        _purgeExpiredTrash(now);
+        _normalizeCollectionReferences();
+      } else {
+        _restoreSnapshot(_memoryWorkspaces[nextBucket]!);
+      }
+      notifyListeners();
+      return;
+    }
+
+    // 4. First time this UID signs in on this device:
+    // Claim initial pre-login guest data ONLY if no other account ever used it.
+    final canClaimGuest = prevUid == null && guestClaimedBy == null;
+    if (canClaimGuest) {
+      _inMemoryGuestClaimedBy = normalizedNext;
+      _activeAccountUid = normalizedNext;
+      if (_prefs != null) {
+        await _prefs!.setString(_guestClaimedKey, normalizedNext);
+        await _prefs!.setString(_activeAccountKey, normalizedNext);
+        final legacyVault = _prefs!.getString(_vaultBlobKey);
+        if (legacyVault != null && legacyVault.isNotEmpty) {
+          await _prefs!.setString(_k(_vaultBlobKey), legacyVault);
+        }
+        final legacyWrapped = _prefs!.getString(_wrappedKeyKey);
+        if (legacyWrapped != null && legacyWrapped.isNotEmpty) {
+          await _prefs!.setString(_k(_wrappedKeyKey), legacyWrapped);
+        }
+        await _writePublicNow();
+        await _writeSettingsNow();
+        await _writePinMetaNow();
+        // Scrub unscoped guest keys so future accounts never inherit them.
+        await _prefs!.remove(_publicDocKey);
+        await _prefs!.remove(_vaultBlobKey);
+        await _prefs!.remove(_pinMetaKey);
+        await _prefs!.remove(_wrappedKeyKey);
+        await _prefs!.remove(_settingsKey);
+      } else {
+        final guestSnap = _memoryWorkspaces.remove(_bucketFor(null));
+        if (guestSnap != null) {
+          _restoreSnapshot(guestSnap);
+        }
+        _memoryWorkspaces[nextBucket] = _captureSnapshot();
+      }
+      notifyListeners();
+      return;
+    }
+
+    // Subsequent account on this device: strictly isolated fresh empty workspace.
+    if (guestClaimedBy == null) {
+      final claimOwner = prevUid ?? normalizedNext;
+      _inMemoryGuestClaimedBy = claimOwner;
+      if (_prefs != null) {
+        await _prefs!.setString(_guestClaimedKey, claimOwner);
+      }
+    }
+    _activeAccountUid = normalizedNext;
+    _resetWorkspaceToEmpty(preserveTheme: true, nowMs: nowMs);
+    if (_prefs != null) {
+      await _prefs!.setString(_activeAccountKey, normalizedNext);
+      await _writePublicNow();
+      await _writeSettingsNow();
+      await _writePinMetaNow();
+    } else {
+      _memoryWorkspaces[nextBucket] = _captureSnapshot();
+    }
+    notifyListeners();
+  }
+
+  void _resetWorkspaceToEmpty({
+    bool preserveTheme = true,
+    int? nowMs,
+  }) {
+    final ts = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    _collections = _defaultCollections();
+    _publicNotes = [];
+    _deletedCollectionIds.clear();
+    _deletedNoteIds.clear();
+    _vaultNotes = [];
+    _vaultPasswords = [];
+    _vaultUnlocked = false;
+    _cachedVaultCount = 0;
+    _pinHashB64 = null;
+    _pinSaltB64 = null;
+    _pinLength = 4;
+    _failedPinAttempts = 0;
+    _lockedUntilMs = 0;
+    _inMemoryMasterKey = null;
+    if (!preserveTheme) {
+      _isDarkMode = true;
+    }
+    _adminForceFree = false;
+    _viewMode = NotesViewMode.grid2;
+    _lastBackupAt = null;
+    _firstLaunchMs = ts;
+    _lastPromptMs = 0;
+    _dailyActions = {};
+    _dailySeconds = {};
+    _unsavedActiveSeconds = 0;
+    loadRecoveryWarning = null;
+  }
+
+  _AccountWorkspaceSnapshot _captureSnapshot() {
+    return _AccountWorkspaceSnapshot(
+      publicNotes: List<StickyNote>.from(_publicNotes),
+      collections: List<NoteCollection>.from(_collections),
+      deletedCollectionIds: Set<String>.from(_deletedCollectionIds),
+      deletedNoteIds: Set<String>.from(_deletedNoteIds),
+      vaultNotes: List<StickyNote>.from(_vaultNotes),
+      vaultPasswords: List<VaultPasswordEntry>.from(_vaultPasswords),
+      cachedVaultCount: _cachedVaultCount,
+      pinHashB64: _pinHashB64,
+      pinSaltB64: _pinSaltB64,
+      pinLength: _pinLength,
+      failedPinAttempts: _failedPinAttempts,
+      lockedUntilMs: _lockedUntilMs,
+      isDarkMode: _isDarkMode,
+      adminForceFree: _adminForceFree,
+      viewMode: _viewMode,
+      lastBackupAt: _lastBackupAt,
+      firstLaunchMs: _firstLaunchMs,
+      lastPromptMs: _lastPromptMs,
+      dailyActions: Map<String, int>.from(_dailyActions),
+      dailySeconds: Map<String, int>.from(_dailySeconds),
+      unsavedActiveSeconds: _unsavedActiveSeconds,
+    );
+  }
+
+  void _restoreSnapshot(_AccountWorkspaceSnapshot snap) {
+    _publicNotes = List<StickyNote>.from(snap.publicNotes);
+    _collections = List<NoteCollection>.from(snap.collections);
+    _deletedCollectionIds
+      ..clear()
+      ..addAll(snap.deletedCollectionIds);
+    _deletedNoteIds
+      ..clear()
+      ..addAll(snap.deletedNoteIds);
+    _vaultNotes = List<StickyNote>.from(snap.vaultNotes);
+    _vaultPasswords = List<VaultPasswordEntry>.from(snap.vaultPasswords);
+    _vaultUnlocked = false;
+    _cachedVaultCount = snap.cachedVaultCount;
+    _pinHashB64 = snap.pinHashB64;
+    _pinSaltB64 = snap.pinSaltB64;
+    _pinLength = snap.pinLength;
+    _failedPinAttempts = snap.failedPinAttempts;
+    _lockedUntilMs = snap.lockedUntilMs;
+    _isDarkMode = snap.isDarkMode;
+    _adminForceFree = snap.adminForceFree;
+    _viewMode = snap.viewMode;
+    _lastBackupAt = snap.lastBackupAt;
+    _firstLaunchMs = snap.firstLaunchMs;
+    _lastPromptMs = snap.lastPromptMs;
+    _dailyActions = Map<String, int>.from(snap.dailyActions);
+    _dailySeconds = Map<String, int>.from(snap.dailySeconds);
+    _unsavedActiveSeconds = snap.unsavedActiveSeconds;
+    _normalizeCollectionReferences();
+  }
+}
+
+class _AccountWorkspaceSnapshot {
+  final List<StickyNote> publicNotes;
+  final List<NoteCollection> collections;
+  final Set<String> deletedCollectionIds;
+  final Set<String> deletedNoteIds;
+  final List<StickyNote> vaultNotes;
+  final List<VaultPasswordEntry> vaultPasswords;
+  final int cachedVaultCount;
+  final String? pinHashB64;
+  final String? pinSaltB64;
+  final int pinLength;
+  final int failedPinAttempts;
+  final int lockedUntilMs;
+  final bool isDarkMode;
+  final bool adminForceFree;
+  final NotesViewMode viewMode;
+  final DateTime? lastBackupAt;
+  final int firstLaunchMs;
+  final int lastPromptMs;
+  final Map<String, int> dailyActions;
+  final Map<String, int> dailySeconds;
+  final int unsavedActiveSeconds;
+
+  const _AccountWorkspaceSnapshot({
+    required this.publicNotes,
+    required this.collections,
+    required this.deletedCollectionIds,
+    required this.deletedNoteIds,
+    required this.vaultNotes,
+    required this.vaultPasswords,
+    required this.cachedVaultCount,
+    required this.pinHashB64,
+    required this.pinSaltB64,
+    required this.pinLength,
+    required this.failedPinAttempts,
+    required this.lockedUntilMs,
+    required this.isDarkMode,
+    required this.adminForceFree,
+    required this.viewMode,
+    required this.lastBackupAt,
+    required this.firstLaunchMs,
+    required this.lastPromptMs,
+    required this.dailyActions,
+    required this.dailySeconds,
+    required this.unsavedActiveSeconds,
+  });
 }
