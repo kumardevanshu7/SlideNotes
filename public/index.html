@@ -1004,6 +1004,9 @@
       <button type="button" class="theme-btn" id="themeToggleBtn" aria-label="Toggle Light/Dark theme" title="Switch Light / Obsidian Dark">
         <span id="themeIcon" style="display:inline-flex;align-items:center;justify-content:center;"></span>
       </button>
+      <a href="/admin.html" class="nav-pill" id="portalNavBtn" style="background:var(--surface-soft); color:var(--ink-primary); border:1px solid var(--border-subtle);">
+        <span id="portalNavLabel">Sign In</span>
+      </a>
       <a href="/apk/SlideNotes.apk" download="SlideNotes.apk" class="nav-pill">
         <span>Download APK</span>
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1575,6 +1578,43 @@
         }, 100);
       });
     })();
+  </script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-analytics.js";
+    import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+
+    try {
+      const app = initializeApp({
+        apiKey: "AIzaSyABxZ-k1eqg-rZzmjsw9Lv31rmWJfE-zIU",
+        authDomain: "slidenotes-ari.firebaseapp.com",
+        projectId: "slidenotes-ari",
+        storageBucket: "slidenotes-ari.firebasestorage.app",
+        messagingSenderId: "108538214249",
+        appId: "1:108538214249:web:c070eded87b9b533532ff8",
+        measurementId: "G-WDWR1458YY"
+      });
+      try { getAnalytics(app); } catch (_) {}
+      const auth = getAuth(app);
+      onAuthStateChanged(auth, function (user) {
+        const btn = document.getElementById("portalNavBtn");
+        const label = document.getElementById("portalNavLabel");
+        if (!btn || !label) return;
+        if (!user) {
+          label.textContent = "Sign In";
+          return;
+        }
+        const email = String(user.email || "").trim().toLowerCase();
+        if (email === "kumardevanshu3001@gmail.com") {
+          label.textContent = "Payments Admin →";
+          btn.style.background = "#6D28D9";
+          btn.style.color = "#FFFFFF";
+          btn.style.borderColor = "transparent";
+        } else {
+          label.textContent = "My Account";
+        }
+      });
+    } catch (_) {}
   </script>
 </body>
 </html>

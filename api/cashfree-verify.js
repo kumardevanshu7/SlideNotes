@@ -2,10 +2,20 @@ const crypto = require('crypto');
 const {
   admin,
   getDb,
+  recordOrderAttempt,
   grantProEntitlement,
   revokeProEntitlement,
   resolvePlanMeta,
 } = require('./_firebase_admin');
+
+const FAILED_ORDER_STATES = new Set([
+  'EXPIRED',
+  'CANCELLED',
+  'TERMINATED',
+  'FAILED',
+  'USER_DROPPED',
+  'VOID',
+]);
 
 const ADMIN_EMAIL = 'kumardevanshu3001@gmail.com';
 
@@ -94,6 +104,48 @@ module.exports = async function handler(req, res) {
   }
 
   const baseUrl = getCashfreeBaseUrl();
+
+  // Handle PAYMENT_FAILED / USER_DROPPED webhook events directly
+  const webhookPayment = body && body.data && body.data.payment;
+  const webhookType = String(body && body.type || '').toUpperCase();
+  const webhookPaymentStatus = String(
+    (webhookPayment && webhookPayment.payment_status) || ''
+  ).toUpperCase();
+  if (
+    webhookOrderId &&
+    (webhookType.includes('FAILED') ||
+      webhookType.includes('DROPPED') ||
+      webhookPaymentStatus === 'FAILED' ||
+      webhookPaymentStatus === 'USER_DROPPED')
+  ) {
+    try {
+      const email = String(
+        (body.data && body.data.customer_details && body.data.customer_details.customer_email) ||
+          ''
+      )
+        .trim()
+        .toLowerCase();
+      await recordOrderAttempt({
+        orderId: webhookOrderId,
+        email,
+        status: 'FAILED',
+        paymentMethod:
+          webhookPayment && webhookPayment.payment_group
+            ? String(webhookPayment.payment_group).toUpperCase()
+            : null,
+        cfPaymentId: webhookPayment && webhookPayment.cf_payment_id,
+        failureReason:
+          (webhookPayment && webhookPayment.payment_message) ||
+          webhookPaymentStatus ||
+          webhookType,
+      });
+    } catch (_) {}
+    return res.status(200).json({
+      ok: true,
+      paid: false,
+      orderStatus: 'FAILED',
+    });
+  }
 
   // Handle REFUND_STATUS_WEBHOOK directly (including initiated/pending/success refunds)
   if (
@@ -206,14 +258,6 @@ module.exports = async function handler(req, res) {
       }
 
       const linkStatus = String(linkObj.link_status || '').toUpperCase();
-      if (linkStatus !== 'PAID') {
-        return res.status(200).json({
-          ok: true,
-          paid: false,
-          orderStatus: linkStatus,
-        });
-      }
-
       const email = String(
         (linkObj.link_notes && linkObj.link_notes.email) ||
           (linkObj.customer_details && linkObj.customer_details.customer_email) ||
@@ -221,12 +265,92 @@ module.exports = async function handler(req, res) {
       )
         .trim()
         .toLowerCase();
-
       const meta = resolvePlanMeta({
         tierId: linkObj.link_notes && linkObj.link_notes.plan,
         amountInr: Number(linkObj.link_amount) || 0,
         hint: linkObj.link_purpose || '',
       });
+
+      if (linkStatus !== 'PAID') {
+        const mappedStatus = FAILED_ORDER_STATES.has(linkStatus)
+          ? 'FAILED'
+          : 'PENDING';
+        try {
+          await recordOrderAttempt({
+            orderId: linkObj.link_id || orderId,
+            email,
+            customerName:
+              linkObj.customer_details && linkObj.customer_details.customer_name,
+            customerPhone:
+              linkObj.customer_details && linkObj.customer_details.customer_phone,
+            plan: meta.plan,
+            productTitle: `Slide Notes ${meta.title}`,
+            amountInr: Number(linkObj.link_amount) || meta.amountInr,
+            durationDays: meta.durationDays,
+            status: mappedStatus,
+            failureReason:
+              mappedStatus === 'FAILED' ? `Link ${linkStatus}` : null,
+          });
+        } catch (_) {}
+        return res.status(200).json({
+          ok: true,
+          paid: false,
+          orderStatus: linkStatus,
+        });
+      }
+
+      let linkPaymentMethod = 'UPI';
+      let linkCfPaymentId = null;
+      try {
+        const loRes = await fetch(
+          `${baseUrl}/links/${encodeURIComponent(orderId)}/orders`,
+          {
+            method: 'GET',
+            headers: {
+              'x-api-version': CF_API_VERSION,
+              'x-client-id': appId,
+              'x-client-secret': secretKey,
+            },
+          }
+        );
+        if (loRes.ok) {
+          const loList = await loRes.json();
+          const paidOrder = Array.isArray(loList)
+            ? loList.find(
+                (o) => String(o.order_status || '').toUpperCase() === 'PAID'
+              ) || loList[0]
+            : null;
+          if (paidOrder && paidOrder.order_id) {
+            linkCfPaymentId = paidOrder.cf_order_id || paidOrder.order_id;
+            const pRes = await fetch(
+              `${baseUrl}/orders/${encodeURIComponent(paidOrder.order_id)}/payments`,
+              {
+                method: 'GET',
+                headers: {
+                  'x-api-version': CF_API_VERSION,
+                  'x-client-id': appId,
+                  'x-client-secret': secretKey,
+                },
+              }
+            );
+            if (pRes.ok) {
+              const pList = await pRes.json();
+              const successPay = Array.isArray(pList)
+                ? pList.find(
+                    (p) =>
+                      String(p.payment_status || '').toUpperCase() === 'SUCCESS'
+                  ) || pList[0]
+                : null;
+              if (successPay) {
+                linkPaymentMethod = String(
+                  successPay.payment_group || 'UPI'
+                ).toUpperCase();
+                linkCfPaymentId = successPay.cf_payment_id || linkCfPaymentId;
+              }
+            }
+          }
+        }
+      } catch (_) {}
 
       const granted = await grantProEntitlement({
         email,
@@ -236,6 +360,8 @@ module.exports = async function handler(req, res) {
         orderId: linkObj.link_id || orderId,
         productTitle: `Slide Notes ${meta.title}`,
         source: 'cashfree',
+        paymentMethod: linkPaymentMethod,
+        cfPaymentId: linkCfPaymentId,
       });
 
       return res.status(200).json({
@@ -266,7 +392,38 @@ module.exports = async function handler(req, res) {
     }
 
     const orderStatus = String(order.order_status || '').toUpperCase();
+    const orderEmail = String(
+      (order.order_tags && order.order_tags.email) ||
+        (order.customer_details && order.customer_details.customer_email) ||
+        ''
+    )
+      .trim()
+      .toLowerCase();
+    const orderMeta = resolvePlanMeta({
+      tierId: order.order_tags && order.order_tags.plan,
+      amountInr: Number(order.order_amount) || 0,
+      hint: order.order_note || '',
+    });
+
     if (orderStatus !== 'PAID') {
+      const mapped = FAILED_ORDER_STATES.has(orderStatus) ? 'FAILED' : 'PENDING';
+      try {
+        await recordOrderAttempt({
+          orderId: order.order_id || orderId,
+          email: orderEmail,
+          customerName:
+            order.customer_details && order.customer_details.customer_name,
+          customerPhone:
+            order.customer_details && order.customer_details.customer_phone,
+          plan: orderMeta.plan,
+          productTitle: `Slide Notes ${orderMeta.title}`,
+          amountInr: Number(order.order_amount) || orderMeta.amountInr,
+          durationDays: orderMeta.durationDays,
+          status: mapped,
+          failureReason:
+            mapped === 'FAILED' ? `Order ${orderStatus}` : null,
+        });
+      } catch (_) {}
       return res.status(200).json({
         ok: true,
         paid: false,
@@ -274,13 +431,7 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    const email = String(
-      (order.order_tags && order.order_tags.email) ||
-        (order.customer_details && order.customer_details.customer_email) ||
-        ''
-    )
-      .trim()
-      .toLowerCase();
+    const email = orderEmail;
 
     // Check if this PAID order has already been refunded on Cashfree
     try {

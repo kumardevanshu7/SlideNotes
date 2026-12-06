@@ -1,0 +1,979 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Slide Notes Portal — Payments &amp; Account</title>
+  <link rel="icon" type="image/png" href="/assets/logo_mark.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #F6F7FB;
+      --surface: #FFFFFF;
+      --surface-soft: #EFEFF6;
+      --border: #E2E3EC;
+      --ink: #12131A;
+      --muted: #5A5C6E;
+      --subtle: #8C8E9E;
+      --green: #16A34A;
+      --green-soft: rgba(22, 163, 74, 0.12);
+      --amber: #D97706;
+      --amber-soft: rgba(217, 119, 6, 0.14);
+      --red: #DC2626;
+      --red-soft: rgba(220, 38, 38, 0.12);
+      --purple: #6D28D9;
+      --purple-soft: rgba(109, 40, 217, 0.12);
+    }
+
+    html[data-theme="dark"] {
+      --bg: #0C0D11;
+      --surface: #14151C;
+      --surface-soft: #1C1E28;
+      --border: #262938;
+      --ink: #F4F5F8;
+      --muted: #A6A8B8;
+      --subtle: #707388;
+      --green: #22C55E;
+      --green-soft: rgba(34, 197, 94, 0.15);
+      --amber: #F59E0B;
+      --amber-soft: rgba(245, 158, 11, 0.16);
+      --red: #F87171;
+      --red-soft: rgba(248, 113, 113, 0.16);
+      --purple: #A78BFA;
+      --purple-soft: rgba(167, 139, 250, 0.16);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: rgba(255, 255, 255, 0.85);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    html[data-theme="dark"] .topbar {
+      background: rgba(12, 13, 17, 0.86);
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--ink);
+      font-weight: 800;
+      font-size: 16px;
+    }
+    .brand img { width: 32px; height: 32px; border-radius: 9px; }
+    .admin-tag {
+      font-size: 11px;
+      font-weight: 800;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--purple-soft);
+      color: var(--purple);
+      letter-spacing: 0.04em;
+    }
+
+    .top-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      border-radius: 12px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+    .btn:hover { transform: translateY(-1px); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+    .btn-primary {
+      background: var(--ink);
+      color: var(--bg);
+      border-color: transparent;
+    }
+    .btn-purple {
+      background: var(--purple);
+      color: #FFFFFF;
+      border-color: transparent;
+    }
+    .btn-danger {
+      background: var(--red-soft);
+      color: var(--red);
+      border-color: transparent;
+    }
+
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 28px 20px 64px;
+    }
+
+    /* Login Card & Non-Admin Card */
+    .center-card {
+      max-width: 480px;
+      margin: 48px auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 26px;
+      padding: 34px 28px;
+      text-align: center;
+      box-shadow: 0 20px 44px -18px rgba(0, 0, 0, 0.12);
+    }
+    .center-card--wide { max-width: 680px; text-align: left; }
+
+    .google-btn {
+      width: 100%;
+      padding: 13px 18px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      background: var(--ink);
+      color: var(--bg);
+      font-size: 14.5px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 18px;
+    }
+
+    /* KPI Strip */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    .kpi-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 16px 18px;
+    }
+    .kpi-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .kpi-val {
+      font-size: 26px;
+      font-weight: 900;
+      margin-top: 6px;
+      letter-spacing: -0.02em;
+    }
+    .kpi-sub { font-size: 11.5px; color: var(--subtle); margin-top: 2px; }
+
+    /* Controls Bar */
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .tab-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .tab-btn.active {
+      background: var(--ink);
+      color: var(--bg);
+      border-color: var(--ink);
+    }
+
+    .search-input {
+      min-width: 260px;
+      flex: 0 1 320px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      border-radius: 12px;
+      padding: 9px 13px;
+      font-size: 13px;
+      font-family: inherit;
+    }
+
+    /* Data Table */
+    .table-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      overflow: hidden;
+    }
+    .table-scroll { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th {
+      text-align: left;
+      padding: 13px 16px;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      background: var(--surface-soft);
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    tr:last-child td { border-bottom: none; }
+    tr.clickable:hover td { background: var(--surface-soft); cursor: pointer; }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+    .st-PAID { background: var(--green-soft); color: var(--green); }
+    .st-PENDING { background: var(--amber-soft); color: var(--amber); }
+    .st-FAILED { background: var(--red-soft); color: var(--red); }
+    .st-REFUNDED { background: var(--purple-soft); color: var(--purple); }
+
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      color: var(--muted);
+    }
+
+    /* Non-admin App CTA */
+    .app-banner {
+      background: linear-gradient(135deg, rgba(109, 40, 217, 0.12), rgba(22, 163, 74, 0.12));
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 22px;
+      margin: 18px 0;
+    }
+    .app-features {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin: 14px 0 18px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    /* Detail Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 10, 14, 0.65);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 60;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      width: 100%;
+      max-width: 520px;
+      max-height: 90vh;
+      overflow-y: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 24px;
+    }
+    .detail-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 9px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+    .detail-row:last-child { border-bottom: none; }
+
+    .hidden { display: none !important; }
+
+    @media (max-width: 900px) {
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .app-features { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <a href="/" class="brand">
+      <img src="/assets/logo_mark_pro.png" alt="Slide Notes" />
+      <span>Slide Notes</span>
+      <span class="admin-tag" id="roleBadge">PORTAL</span>
+    </a>
+    <div class="top-actions">
+      <button type="button" class="btn" id="themeToggleBtn">Theme</button>
+      <a href="/" class="btn">Website</a>
+      <button type="button" class="btn btn-danger hidden" id="signOutBtn">Sign Out</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Loading View -->
+    <section id="loadingView" class="center-card">
+      <img src="/assets/logo_mark.png" width="54" height="54" style="border-radius:14px; margin-bottom:12px;" alt="Slide Notes" />
+      <h2 style="font-size:20px; font-weight:800;">Checking your Google Account...</h2>
+      <p style="font-size:13.5px; color:var(--muted); margin-top:6px;">Connecting securely to Slide Notes</p>
+    </section>
+
+    <!-- Signed Out View -->
+    <section id="loginView" class="center-card hidden">
+      <img src="/assets/logo_mark_pro.png" width="60" height="60" style="border-radius:16px; margin-bottom:14px;" alt="Slide Notes Pro" />
+      <h1 style="font-size:24px; font-weight:900; letter-spacing:-0.02em;">Sign in to Slide Notes</h1>
+      <p style="font-size:13.5px; color:var(--muted); margin-top:8px;">
+        Sign in with your Google account. Admin sees full Cashfree payment logs; Slide Notes members see their Pro pass &amp; invoices.
+      </p>
+      <button type="button" class="google-btn" id="googleSignInBtn">
+        <span>Sign in with Google</span>
+      </button>
+      <p id="loginErrorText" style="font-size:12.5px; color:var(--red); margin-top:12px;"></p>
+    </section>
+
+    <!-- Non-Admin User Experience -->
+    <section id="userPortalView" class="center-card center-card--wide hidden">
+      <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
+        <div>
+          <span class="status-pill st-REFUNDED" style="margin-bottom:8px;">MEMBER ACCOUNT</span>
+          <h1 id="userGreetingTitle" style="font-size:22px; font-weight:900;">Welcome!</h1>
+          <p id="userEmailSub" style="font-size:13px; color:var(--muted);"></p>
+        </div>
+        <div id="userProPill"></div>
+      </div>
+
+      <div class="app-banner">
+        <h2 style="font-size:18px; font-weight:900;">Use the Slide Notes Android App for the Best Experience</h2>
+        <p style="font-size:13.5px; color:var(--muted); margin-top:6px;">
+          Your sticky notes, Swipe Triage deck, PIN Vault, and instant Pro features live inside the mobile app.
+        </p>
+        <div class="app-features">
+          <div>• Tinder-style Slide Deck note sorting</div>
+          <div>• Pin live Checklists right to Lock Screen</div>
+          <div>• Hold &amp; drag reordering + Note Pinning</div>
+          <div>• Encrypted Cloud Backup &amp; Instant Sync</div>
+        </div>
+        <div style="display:flex; flex-wrap:wrap; gap:10px;">
+          <a href="/apk/SlideNotes.apk" download="SlideNotes.apk" class="btn btn-primary">Download Slide Notes App (APK)</a>
+          <a href="/" class="btn">Explore Website</a>
+        </div>
+      </div>
+
+      <h3 style="font-size:15px; font-weight:800; margin:18px 0 10px;">Your Pro Invoices</h3>
+      <div id="userInvoicesList" style="font-size:13px; color:var(--muted);">Loading your receipts...</div>
+    </section>
+
+    <!-- Admin Payment Dashboard -->
+    <section id="adminDashboardView" class="hidden">
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:20px;">
+        <div>
+          <h1 style="font-size:24px; font-weight:900; letter-spacing:-0.02em;">Payments &amp; Orders Console</h1>
+          <p id="adminSubline" style="font-size:13px; color:var(--muted);">Live Cashfree transactions, refunds &amp; Slide Notes users</p>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-purple" id="syncCashfreeBtn">Sync Cashfree Status</button>
+          <button type="button" class="btn" id="exportCsvBtn">Export CSV</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Net Revenue</div>
+          <div class="kpi-val" id="kpiRevenue">₹0</div>
+          <div class="kpi-sub">Active paid orders</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Success</div>
+          <div class="kpi-val" style="color:var(--green);" id="kpiSuccess">0</div>
+          <div class="kpi-sub">Completed UPI payments</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Pending</div>
+          <div class="kpi-val" style="color:var(--amber);" id="kpiPending">0</div>
+          <div class="kpi-sub">Started / awaiting UPI</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Failed / Expired</div>
+          <div class="kpi-val" style="color:var(--red);" id="kpiFailed">0</div>
+          <div class="kpi-sub">Dropped or declined</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Refunded</div>
+          <div class="kpi-val" style="color:var(--purple);" id="kpiRefunded">0</div>
+          <div class="kpi-sub" id="kpiUsersSub">0 users total</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <div class="tabs" id="filterTabs">
+          <button type="button" class="tab-btn active" data-tab="ALL">All Orders</button>
+          <button type="button" class="tab-btn" data-tab="PAID">Success</button>
+          <button type="button" class="tab-btn" data-tab="PENDING">Pending</button>
+          <button type="button" class="tab-btn" data-tab="FAILED">Failed</button>
+          <button type="button" class="tab-btn" data-tab="REFUNDED">Refunded</button>
+          <button type="button" class="tab-btn" data-tab="REFUND_REQS">Refund Requests</button>
+          <button type="button" class="tab-btn" data-tab="USERS">App Users</button>
+        </div>
+        <input type="search" class="search-input" id="searchInput" placeholder="Search email, order ID, name, plan..." />
+      </div>
+
+      <div class="table-card">
+        <div class="table-scroll" id="tableHost">
+          <p style="padding:24px; color:var(--muted);">Loading transactions...</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Transaction Detail Modal -->
+  <div class="modal-backdrop" id="detailModal">
+    <div class="modal-box">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+        <h3 style="font-size:18px; font-weight:900;">Transaction Details</h3>
+        <button type="button" class="btn" onclick="window.__closeDetailModal()">Close</button>
+      </div>
+      <div id="detailRows"></div>
+      <div id="detailActions" style="display:flex; gap:10px; flex-wrap:wrap; margin-top:16px;"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { getAnalytics } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-analytics.js";
+    import {
+      getAuth,
+      GoogleAuthProvider,
+      signInWithPopup,
+      signInWithRedirect,
+      signOut,
+      onAuthStateChanged,
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import {
+      getFirestore,
+      doc,
+      getDoc,
+      collection,
+      query,
+      where,
+      getDocs,
+    } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+    const ADMIN_EMAIL = "kumardevanshu3001@gmail.com";
+    const firebaseConfig = {
+      apiKey: "AIzaSyABxZ-k1eqg-rZzmjsw9Lv31rmWJfE-zIU",
+      authDomain: "slidenotes-ari.firebaseapp.com",
+      projectId: "slidenotes-ari",
+      storageBucket: "slidenotes-ari.firebasestorage.app",
+      messagingSenderId: "108538214249",
+      appId: "1:108538214249:web:c070eded87b9b533532ff8",
+      measurementId: "G-WDWR1458YY",
+    };
+
+    const app = initializeApp(firebaseConfig);
+    try { getAnalytics(app); } catch (_) {}
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: "select_account" });
+
+    // Theme support
+    const savedTheme = localStorage.getItem("sn_web_theme") || "light";
+    document.documentElement.setAttribute("data-theme", savedTheme);
+    document.getElementById("themeToggleBtn").addEventListener("click", () => {
+      const cur = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+      document.documentElement.setAttribute("data-theme", cur);
+      localStorage.setItem("sn_web_theme", cur);
+    });
+
+    const loadingView = document.getElementById("loadingView");
+    const loginView = document.getElementById("loginView");
+    const userPortalView = document.getElementById("userPortalView");
+    const adminDashboardView = document.getElementById("adminDashboardView");
+    const signOutBtn = document.getElementById("signOutBtn");
+    const roleBadge = document.getElementById("roleBadge");
+    const loginErrorText = document.getElementById("loginErrorText");
+
+    let currentUser = null;
+    let activeTab = "ALL";
+    let searchTerm = "";
+    let adminData = { transactions: [], refundRequests: [], users: [], summary: {} };
+
+    function showOnly(section) {
+      [loadingView, loginView, userPortalView, adminDashboardView].forEach((el) =>
+        el.classList.add("hidden")
+      );
+      section.classList.remove("hidden");
+    }
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function fmtDate(val) {
+      if (!val) return "—";
+      const d = new Date(val);
+      if (Number.isNaN(d.getTime())) return String(val);
+      return d.toLocaleString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    }
+
+    document.getElementById("googleSignInBtn").addEventListener("click", async () => {
+      loginErrorText.textContent = "";
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (err) {
+        if (err && (err.code === "auth/popup-blocked" || err.code === "auth/cancelled-popup-request")) {
+          await signInWithRedirect(auth, provider);
+        } else {
+          loginErrorText.textContent = err?.message || "Google Sign-In failed. Ensure this domain is authorized in Firebase Auth.";
+        }
+      }
+    });
+
+    signOutBtn.addEventListener("click", async () => {
+      await signOut(auth);
+    });
+
+    onAuthStateChanged(auth, async (user) => {
+      currentUser = user;
+      if (!user) {
+        signOutBtn.classList.add("hidden");
+        roleBadge.textContent = "PORTAL";
+        showOnly(loginView);
+        return;
+      }
+
+      signOutBtn.classList.remove("hidden");
+      const emailLower = String(user.email || "").trim().toLowerCase();
+
+      if (emailLower !== ADMIN_EMAIL) {
+        roleBadge.textContent = "MEMBER";
+        await loadMemberPortal(user, emailLower);
+        showOnly(userPortalView);
+        return;
+      }
+
+      roleBadge.textContent = "ADMIN";
+      showOnly(adminDashboardView);
+      await loadAdminDashboard(false);
+    });
+
+    async function loadMemberPortal(user, emailLower) {
+      document.getElementById("userGreetingTitle").textContent =
+        `Hi, ${user.displayName || emailLower}`;
+      document.getElementById("userEmailSub").textContent = emailLower;
+
+      const pillHost = document.getElementById("userProPill");
+      const listHost = document.getElementById("userInvoicesList");
+
+      try {
+        const entSnap = await getDoc(doc(db, "pro_entitlements", emailLower));
+        if (entSnap.exists()) {
+          const ent = entSnap.data();
+          const active =
+            String(ent.status || "").toLowerCase() === "active" &&
+            (!ent.expiresAt || new Date(ent.expiresAt) > new Date());
+          pillHost.innerHTML = active
+            ? `<span class="status-pill st-PAID">PRO ACTIVE • Expires ${escapeHtml(fmtDate(ent.expiresAt))}</span>`
+            : `<span class="status-pill st-REFUNDED">${escapeHtml(String(ent.status || "INACTIVE").toUpperCase())}</span>`;
+        } else {
+          pillHost.innerHTML = `<span class="status-pill st-PENDING">STARTER FREE PLAN</span>`;
+        }
+
+        const qTx = query(
+          collection(db, "payment_transactions"),
+          where("email", "==", emailLower)
+        );
+        const snap = await getDocs(qTx);
+        const invoices = snap.docs
+          .map((d) => d.data())
+          .filter((t) => {
+            const s = String(t.status || "").toUpperCase();
+            return s === "PAID" || s === "REFUNDED";
+          })
+          .sort((a, b) => Date.parse(b.paidAt || b.createdAt || "") - Date.parse(a.paidAt || a.createdAt || ""));
+
+        if (!invoices.length) {
+          listHost.innerHTML = `<p>No Pro invoices yet for ${escapeHtml(emailLower)}. Open the Slide Notes Android app anytime to upgrade or manage your notes.</p>`;
+          return;
+        }
+
+        listHost.innerHTML = invoices
+          .map((inv) => {
+            const st = String(inv.status || "PAID").toUpperCase();
+            const label = st === "REFUNDED" ? "REFUNDED" : "PAID";
+            return `
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; padding:12px 14px; border:1px solid var(--border); border-radius:14px; margin-bottom:8px;">
+                <div>
+                  <div style="font-weight:700; color:var(--ink);">${escapeHtml(inv.productTitle || "Slide Notes Pro")} • ₹${escapeHtml(inv.amountInr || 0)}</div>
+                  <div class="mono">${escapeHtml(fmtDate(inv.paidAt || inv.createdAt))} • ${escapeHtml(inv.orderId || "")}</div>
+                </div>
+                <span class="status-pill st-${st}">${label}</span>
+              </div>
+            `;
+          })
+          .join("");
+      } catch (err) {
+        listHost.textContent = "Could not load your receipts right now. View all invoices directly inside the Slide Notes Android app.";
+      }
+    }
+
+    async function callAdminApi(pathAndQuery, options = {}) {
+      if (!currentUser) throw new Error("Not signed in");
+      const token = await currentUser.getIdToken();
+      const res = await fetch(pathAndQuery, {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+          ...(options.headers || {}),
+        },
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        throw new Error(json.error || `HTTP ${res.status}`);
+      }
+      return json;
+    }
+
+    async function loadAdminDashboard(syncLive = false) {
+      const syncBtn = document.getElementById("syncCashfreeBtn");
+      syncBtn.disabled = true;
+      syncBtn.textContent = syncLive ? "Syncing Cashfree..." : "Refreshing...";
+      try {
+        const data = await callAdminApi(
+          syncLive ? "/api/admin-payments?sync=1" : "/api/admin-payments"
+        );
+        adminData = data;
+        const s = data.summary || {};
+        document.getElementById("kpiRevenue").textContent = `₹${s.netRevenueInr || 0}`;
+        document.getElementById("kpiSuccess").textContent = String(s.successCount || 0);
+        document.getElementById("kpiPending").textContent = String(s.pendingCount || 0);
+        document.getElementById("kpiFailed").textContent = String(s.failedCount || 0);
+        document.getElementById("kpiRefunded").textContent = String(s.refundedCount || 0);
+        document.getElementById("kpiUsersSub").textContent = `${s.usersCount || 0} app users • ${s.openRefundsCount || 0} open refunds`;
+
+        const btns = document.querySelectorAll("#filterTabs .tab-btn");
+        btns.forEach((b) => {
+          const tab = b.dataset.tab;
+          if (tab === "ALL") b.textContent = `All (${s.total || 0})`;
+          if (tab === "PAID") b.textContent = `Success (${s.successCount || 0})`;
+          if (tab === "PENDING") b.textContent = `Pending (${s.pendingCount || 0})`;
+          if (tab === "FAILED") b.textContent = `Failed (${s.failedCount || 0})`;
+          if (tab === "REFUNDED") b.textContent = `Refunded (${s.refundedCount || 0})`;
+          if (tab === "REFUND_REQS") b.textContent = `Refund Requests (${(data.refundRequests || []).length})`;
+          if (tab === "USERS") b.textContent = `Users (${s.usersCount || 0})`;
+        });
+        renderCurrentTable();
+      } catch (err) {
+        document.getElementById("tableHost").innerHTML =
+          `<p style="padding:24px; color:var(--red);">Could not load admin dashboard: ${escapeHtml(err.message)}</p>`;
+      } finally {
+        syncBtn.disabled = false;
+        syncBtn.textContent = "Sync Cashfree Status";
+      }
+    }
+
+    function matchesSearch(obj) {
+      if (!searchTerm) return true;
+      const hay = JSON.stringify(obj).toLowerCase();
+      return hay.includes(searchTerm);
+    }
+
+    function renderCurrentTable() {
+      const host = document.getElementById("tableHost");
+      if (activeTab === "USERS") {
+        const rows = (adminData.users || []).filter(matchesSearch);
+        if (!rows.length) {
+          host.innerHTML = `<p style="padding:24px; color:var(--muted);">No matching registered users.</p>`;
+          return;
+        }
+        host.innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Username &amp; Role</th>
+                <th>Email</th>
+                <th>Last Active / Sync</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows
+                .map(
+                  (u) => `
+                <tr>
+                  <td><strong>${escapeHtml(u.displayName || "User")}</strong></td>
+                  <td>${u.username ? `@${escapeHtml(u.username)}` : "—"} ${u.profession ? `• ${escapeHtml(u.profession)}` : ""}</td>
+                  <td class="mono">${escapeHtml(u.email)}</td>
+                  <td>${escapeHtml(fmtDate(u.lastSyncAt || u.updatedAt))}</td>
+                </tr>`
+                )
+                .join("")}
+            </tbody>
+          </table>`;
+        return;
+      }
+
+      if (activeTab === "REFUND_REQS") {
+        const rows = (adminData.refundRequests || []).filter(matchesSearch);
+        if (!rows.length) {
+          host.innerHTML = `<p style="padding:24px; color:var(--muted);">No 7-day refund requests found.</p>`;
+          return;
+        }
+        host.innerHTML = `
+          <table>
+            <thead>
+              <tr>
+                <th>Requested At</th>
+                <th>Email</th>
+                <th>Plan &amp; Amount</th>
+                <th>Reason</th>
+                <th>Order ID</th>
+                <th>Status &amp; Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows
+                .map((r) => {
+                  const st = String(r.status || "requested").toLowerCase();
+                  const pillCls = st === "refunded" ? "st-REFUNDED" : st === "accepted" ? "st-PENDING" : "st-FAILED";
+                  return `
+                    <tr>
+                      <td>${escapeHtml(fmtDate(r.requestedAt))}</td>
+                      <td><strong>${escapeHtml(r.email)}</strong></td>
+                      <td>${escapeHtml(r.productTitle || r.plan)} • <strong>₹${escapeHtml(r.amountInr || 0)}</strong></td>
+                      <td>${escapeHtml(r.reason || "—")}</td>
+                      <td class="mono">${escapeHtml(r.orderId)}</td>
+                      <td>
+                        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                          <span class="status-pill ${pillCls}">${escapeHtml(st.toUpperCase())}</span>
+                          ${st === "requested" ? `<button type="button" class="btn" onclick="window.__acceptRefund('${escapeHtml(r.orderId)}')">Accept 24h</button>` : ""}
+                          ${st !== "refunded" ? `<button type="button" class="btn btn-danger" onclick="window.__markRefunded('${escapeHtml(r.orderId)}','${escapeHtml(r.email)}',${Number(r.amountInr || 0)})">Mark Refunded</button>` : ""}
+                        </div>
+                      </td>
+                    </tr>`;
+                })
+                .join("")}
+            </tbody>
+          </table>`;
+        return;
+      }
+
+      const txs = (adminData.transactions || []).filter((t) => {
+        if (activeTab !== "ALL" && t.status !== activeTab) return false;
+        return matchesSearch(t);
+      });
+
+      if (!txs.length) {
+        host.innerHTML = `<p style="padding:24px; color:var(--muted);">No ${activeTab === "ALL" ? "" : activeTab.toLowerCase()} transactions found.</p>`;
+        return;
+      }
+
+      const labelFor = (st) =>
+        st === "PAID" ? "Success" : st === "PENDING" ? "Pending" : st === "FAILED" ? "Failed" : "Refunded";
+
+      host.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>Date &amp; Time</th>
+              <th>Customer</th>
+              <th>Plan</th>
+              <th>Amount</th>
+              <th>Method</th>
+              <th>Status</th>
+              <th>Order ID</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${txs
+              .map(
+                (t) => `
+              <tr class="clickable" onclick="window.__openDetail('${escapeHtml(t.orderId)}')">
+                <td style="white-space:nowrap;">${escapeHtml(fmtDate(t.paidAt || t.createdAt))}</td>
+                <td>
+                  <div style="font-weight:700;">${escapeHtml(t.customerName || t.email || "Unknown")}</div>
+                  <div class="mono">${escapeHtml(t.email || "")}${t.customerPhone ? ` • ${escapeHtml(t.customerPhone)}` : ""}</div>
+                </td>
+                <td>${escapeHtml(t.productTitle || t.plan)}</td>
+                <td><strong>₹${escapeHtml(t.amountInr || 0)}</strong></td>
+                <td>${escapeHtml(t.paymentMethod || "UPI")}</td>
+                <td><span class="status-pill st-${escapeHtml(t.status)}">${labelFor(t.status)}</span></td>
+                <td class="mono">${escapeHtml(t.orderId)}</td>
+                <td><button type="button" class="btn" style="padding:5px 10px; font-size:12px;">Details →</button></td>
+              </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>`;
+    }
+
+    window.__openDetail = (orderId) => {
+      const tx = (adminData.transactions || []).find((x) => x.orderId === orderId);
+      if (!tx) return;
+      const rows = [
+        ["Order ID", tx.orderId],
+        ["Status", `${tx.status} (${tx.rawStatus || tx.status})`],
+        ["Plan", `${tx.productTitle} (${tx.plan})`],
+        ["Amount", `₹${tx.amountInr}`],
+        ["Customer Email", tx.email || "—"],
+        ["Customer Name", tx.customerName || "—"],
+        ["Phone", tx.customerPhone || "—"],
+        ["Payment Method", tx.paymentMethod || "UPI"],
+        ["Cashfree Payment ID", tx.cfPaymentId || "—"],
+        ["Created At", fmtDate(tx.createdAt)],
+        ["Paid At", fmtDate(tx.paidAt)],
+        ["Expires At", fmtDate(tx.expiresAt)],
+        ["Failure Reason", tx.failureReason || "—"],
+        ["Refund ID", tx.refundId || "—"],
+        ["Refunded At", fmtDate(tx.refundedAt)],
+      ];
+      document.getElementById("detailRows").innerHTML = rows
+        .map(
+          ([k, v]) => `
+          <div class="detail-row">
+            <span style="color:var(--muted); font-weight:600;">${escapeHtml(k)}</span>
+            <span style="font-weight:700; text-align:right; word-break:break-all;">${escapeHtml(v)}</span>
+          </div>`
+        )
+        .join("");
+
+      const actions = [];
+      actions.push(`<button type="button" class="btn btn-purple" onclick="window.__refreshSingle('${escapeHtml(tx.orderId)}')">Refresh from Cashfree</button>`);
+      if (tx.status === "PAID") {
+        actions.push(`<button type="button" class="btn btn-danger" onclick="window.__markRefunded('${escapeHtml(tx.orderId)}','${escapeHtml(tx.email)}',${Number(tx.amountInr || 0)})">Mark Refunded &amp; Revoke Pro</button>`);
+      }
+      document.getElementById("detailActions").innerHTML = actions.join("");
+      document.getElementById("detailModal").classList.add("open");
+    };
+
+    window.__closeDetailModal = () => {
+      document.getElementById("detailModal").classList.remove("open");
+    };
+
+    window.__refreshSingle = async (orderId) => {
+      await callAdminApi("/api/admin-payments", {
+        method: "POST",
+        body: JSON.stringify({ action: "sync_order", orderId }),
+      });
+      window.__closeDetailModal();
+      await loadAdminDashboard(false);
+    };
+
+    window.__acceptRefund = async (orderId) => {
+      await callAdminApi("/api/admin-payments", {
+        method: "POST",
+        body: JSON.stringify({ action: "accept_refund", orderId }),
+      });
+      await loadAdminDashboard(false);
+    };
+
+    window.__markRefunded = async (orderId, email, amountInr) => {
+      if (!confirm(`Mark ${orderId} (${email}) as Refunded and revoke Pro access immediately?`)) return;
+      await callAdminApi("/api/admin-payments", {
+        method: "POST",
+        body: JSON.stringify({ action: "mark_refunded", orderId, email, amountInr }),
+      });
+      window.__closeDetailModal();
+      await loadAdminDashboard(false);
+    };
+
+    document.getElementById("filterTabs").addEventListener("click", (e) => {
+      const btn = e.target.closest(".tab-btn");
+      if (!btn) return;
+      activeTab = btn.dataset.tab;
+      document.querySelectorAll("#filterTabs .tab-btn").forEach((el) =>
+        el.classList.toggle("active", el === btn)
+      );
+      renderCurrentTable();
+    });
+
+    document.getElementById("searchInput").addEventListener("input", (e) => {
+      searchTerm = String(e.target.value || "").trim().toLowerCase();
+      renderCurrentTable();
+    });
+
+    document.getElementById("syncCashfreeBtn").addEventListener("click", () => loadAdminDashboard(true));
+
+    document.getElementById("exportCsvBtn").addEventListener("click", () => {
+      const txs = adminData.transactions || [];
+      const header = ["OrderId", "Email", "Name", "Plan", "AmountINR", "Status", "Method", "CreatedAt", "PaidAt", "ExpiresAt", "FailureReason"];
+      const lines = [header.join(",")].concat(
+        txs.map((t) =>
+          [t.orderId, t.email, t.customerName, t.plan, t.amountInr, t.status, t.paymentMethod, t.createdAt, t.paidAt, t.expiresAt, t.failureReason]
+            .map((v) => `"${String(v || "").replace(/"/g, '""')}"`)
+            .join(",")
+        )
+      );
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `slidenotes_payments_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+    });
+  </script>
+</body>
+</html>

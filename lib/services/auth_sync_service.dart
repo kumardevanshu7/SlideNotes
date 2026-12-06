@@ -610,7 +610,12 @@ class FirebaseAuthSyncBackend implements AuthSyncBackend {
       for (final d in txSnap.docs) {
         final m = d.data();
         final rawStatus =
-            (m['status']?.toString().trim().toLowerCase() ?? 'paid');
+            (m['status']?.toString().trim().toLowerCase() ?? '');
+        if (rawStatus != 'paid' &&
+            rawStatus != 'active' &&
+            rawStatus != 'refunded') {
+          continue;
+        }
         final normalizedStatus =
             rawStatus == 'paid' ? 'active' : rawStatus;
         final ent = ProEntitlement.fromMap(

@@ -1,4 +1,4 @@
-const { resolvePlanMeta } = require('./_firebase_admin');
+const { resolvePlanMeta, recordOrderAttempt } = require('./_firebase_admin');
 
 const CF_API_VERSION = '2023-08-01';
 
@@ -101,6 +101,23 @@ module.exports = async function handler(req, res) {
       if (linkRes.ok && linkJson.link_url) {
         const finalLinkId = linkJson.link_id || linkId;
         const checkoutUrl = `${host}/api/cashfree-checkout?linkUrl=${encodeURIComponent(linkJson.link_url)}&orderId=${encodeURIComponent(finalLinkId)}`;
+        try {
+          await recordOrderAttempt({
+            orderId: finalLinkId,
+            email,
+            customerName: name,
+            customerPhone: safePhone,
+            plan: meta.plan,
+            productTitle: `Slide Notes ${meta.title}`,
+            amountInr: meta.amountInr,
+            durationDays: meta.durationDays,
+            source: 'cashfree',
+            status: 'PENDING',
+            checkoutUrl,
+          });
+        } catch (logErr) {
+          console.warn('Could not log pending payment link:', logErr?.message);
+        }
         return res.status(200).json({
           ok: true,
           orderId: finalLinkId,
@@ -186,6 +203,23 @@ module.exports = async function handler(req, res) {
 
     const actualOrderId = orderJson.order_id || orderId;
     const checkoutUrl = `${host}/api/cashfree-checkout?sessionId=${encodeURIComponent(sessionId)}&orderId=${encodeURIComponent(actualOrderId)}&amount=${meta.amountInr}&plan=${encodeURIComponent(meta.plan)}`;
+    try {
+      await recordOrderAttempt({
+        orderId: actualOrderId,
+        email,
+        customerName: name,
+        customerPhone: safePhone,
+        plan: meta.plan,
+        productTitle: `Slide Notes ${meta.title}`,
+        amountInr: meta.amountInr,
+        durationDays: meta.durationDays,
+        source: 'cashfree',
+        status: 'PENDING',
+        checkoutUrl,
+      });
+    } catch (logErr) {
+      console.warn('Could not log pending order:', logErr?.message);
+    }
 
     return res.status(200).json({
       ok: true,

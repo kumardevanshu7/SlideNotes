@@ -25,6 +25,70 @@ function resolvePlanMeta({ tierId, amountInr = 0, hint = '' }) {
   return { plan: 'monthly_30d', durationDays: 30, amountInr: 9, title: '30-Day Pro Pass' };
 }
 
+async function recordOrderAttempt({
+  orderId,
+  email,
+  customerName,
+  customerPhone,
+  plan,
+  productTitle,
+  amountInr,
+  durationDays,
+  source = 'cashfree',
+  status = 'PENDING',
+  paymentMethod = null,
+  cfPaymentId = null,
+  failureReason = null,
+  checkoutUrl = null,
+}) {
+  if (!orderId) return null;
+  const db = getDb();
+  const cleanTxId = String(orderId).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const nowIso = new Date().toISOString();
+  const txRef = db.collection('payment_transactions').doc(cleanTxId);
+  const existing = await txRef.get();
+  const prev = existing.exists ? existing.data() || {} : {};
+  const prevStatus = String(prev.status || '').toUpperCase();
+
+  // Never downgrade an already PAID or REFUNDED transaction back to PENDING/FAILED
+  const normalizedIncoming = String(status || 'PENDING').toUpperCase();
+  const finalStatus =
+    prevStatus === 'REFUNDED'
+      ? 'REFUNDED'
+      : prevStatus === 'PAID' && normalizedIncoming !== 'REFUNDED'
+      ? 'PAID'
+      : normalizedIncoming;
+
+  const emailLower = String(email || prev.email || '').trim().toLowerCase();
+  const payload = {
+    orderId: String(orderId),
+    ...(emailLower ? { email: emailLower } : {}),
+    ...(customerName || prev.customerName
+      ? { customerName: String(customerName || prev.customerName).slice(0, 120) }
+      : {}),
+    ...(customerPhone || prev.customerPhone
+      ? { customerPhone: String(customerPhone || prev.customerPhone).slice(0, 20) }
+      : {}),
+    ...(plan || prev.plan ? { plan: plan || prev.plan } : {}),
+    ...(productTitle || prev.productTitle
+      ? { productTitle: productTitle || prev.productTitle }
+      : {}),
+    ...(amountInr != null ? { amountInr } : {}),
+    ...(durationDays != null ? { durationDays } : {}),
+    source: prev.source || source,
+    status: finalStatus,
+    ...(paymentMethod ? { paymentMethod: String(paymentMethod).slice(0, 80) } : {}),
+    ...(cfPaymentId ? { cfPaymentId: String(cfPaymentId).slice(0, 100) } : {}),
+    ...(failureReason ? { failureReason: String(failureReason).slice(0, 200) } : {}),
+    ...(checkoutUrl && !prev.checkoutUrl ? { checkoutUrl } : {}),
+    createdAt: prev.createdAt || prev.paidAt || nowIso,
+    updatedAt: nowIso,
+  };
+
+  await txRef.set(payload, { merge: true });
+  return payload;
+}
+
 async function grantProEntitlement({
   email,
   plan,
@@ -33,6 +97,8 @@ async function grantProEntitlement({
   orderId,
   productTitle,
   source = 'cashfree',
+  paymentMethod = null,
+  cfPaymentId = null,
 }) {
   const emailLower = String(email || '').trim().toLowerCase();
   if (!emailLower || !emailLower.includes('@') || emailLower.length > 254) {
@@ -85,6 +151,8 @@ async function grantProEntitlement({
 
     const txDocId = String(orderId || `tx_${now.getTime()}`).replace(/[^a-zA-Z0-9_-]/g, '_');
     const txRef = db.collection('payment_transactions').doc(txDocId);
+    const prevTxSnap = await tx.get(txRef);
+    const prevTx = prevTxSnap.exists ? prevTxSnap.data() || {} : {};
     tx.set(
       txRef,
       {
@@ -96,7 +164,11 @@ async function grantProEntitlement({
         durationDays,
         source,
         status: 'PAID',
-        paidAt: nowIso,
+        ...(paymentMethod ? { paymentMethod } : {}),
+        ...(cfPaymentId ? { cfPaymentId } : {}),
+        createdAt: prevTx.createdAt || nowIso,
+        paidAt: prevTx.paidAt || nowIso,
+        updatedAt: nowIso,
         expiresAt: finalExpiryIso,
       },
       { merge: true }
@@ -152,6 +224,7 @@ async function revokeProEntitlement({
           refundId: refundId || null,
           ...(refundAmount != null ? { refundAmount } : {}),
           refundedAt: nowIso,
+          updatedAt: nowIso,
           expiresAt: nowIso,
         },
         { merge: true }
@@ -194,6 +267,7 @@ module.exports = {
   admin,
   getDb,
   resolvePlanMeta,
+  recordOrderAttempt,
   grantProEntitlement,
   revokeProEntitlement,
 };
