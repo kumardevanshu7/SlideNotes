@@ -1,12 +1,60 @@
-const { resolvePlanMeta, recordOrderAttempt } = require('./_firebase_admin');
+const {
+  CF_API_VERSION,
+  getDb,
+  getAppBaseUrl,
+  getCashfreeConfig,
+  isValidTierId,
+  resolvePlanMeta,
+  recordOrderAttempt,
+  verifyOptionalUserToken,
+} = require('./_firebase_admin');
 
-const CF_API_VERSION = '2023-08-01';
+// Best-effort in-memory per-IP rate limit (complements Firestore per-email check)
+const ipRateBuckets = new Map();
+const IP_WINDOW_MS = 5 * 60 * 1000;
+const IP_MAX_REQUESTS = 15;
 
-function getCashfreeBaseUrl() {
-  const env = (process.env.CASHFREE_ENV || 'production').trim().toLowerCase();
-  return env === 'sandbox' || env === 'test'
-    ? 'https://sandbox.cashfree.com/pg'
-    : 'https://api.cashfree.com/pg';
+function isIpRateLimited(req) {
+  const fwd = String((req.headers && req.headers['x-forwarded-for']) || '');
+  const ip =
+    fwd.split(',')[0].trim() ||
+    (req.socket && req.socket.remoteAddress) ||
+    'unknown';
+  const now = Date.now();
+  const prev = (ipRateBuckets.get(ip) || []).filter((t) => now - t < IP_WINDOW_MS);
+  if (prev.length >= IP_MAX_REQUESTS) {
+    ipRateBuckets.set(ip, prev);
+    return true;
+  }
+  prev.push(now);
+  ipRateBuckets.set(ip, prev);
+  return false;
+}
+
+async function isEmailBurstLimited(email) {
+  try {
+    const db = getDb();
+    const snap = await db
+      .collection('payment_transactions')
+      .where('email', '==', email)
+      .limit(25)
+      .get();
+    const cutoff = Date.now() - 10 * 60 * 1000;
+    let recentPending = 0;
+    for (const doc of snap.docs) {
+      const d = doc.data() || {};
+      if (String(d.status || '').toUpperCase() === 'PENDING') {
+        const ts = Date.parse(d.createdAt || d.updatedAt || '');
+        if (!Number.isNaN(ts) && ts >= cutoff) {
+          recentPending++;
+        }
+      }
+    }
+    return recentPending >= 5;
+  } catch (err) {
+    console.warn('Email burst check skipped:', err?.message);
+    return false;
+  }
 }
 
 module.exports = async function handler(req, res) {
@@ -14,7 +62,6 @@ module.exports = async function handler(req, res) {
     return res.status(200).json({
       ok: true,
       service: 'Slide Notes Cashfree Order Creator',
-      env: (process.env.CASHFREE_ENV || 'production').toLowerCase(),
     });
   }
 
@@ -23,12 +70,34 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ ok: false, error: 'Method Not Allowed' });
   }
 
-  const appId = (process.env.CASHFREE_APP_ID || '').trim();
-  const secretKey = (process.env.CASHFREE_SECRET_KEY || '').trim();
+  const { appId, secretKey, baseUrl } = getCashfreeConfig();
   if (!appId || !secretKey) {
     return res.status(500).json({
       ok: false,
-      error: 'Missing CASHFREE_APP_ID or CASHFREE_SECRET_KEY on server',
+      error: 'Cashfree server credentials are not configured',
+    });
+  }
+
+  if (isIpRateLimited(req)) {
+    return res.status(429).json({
+      ok: false,
+      error: 'Too many order attempts. Please wait a few minutes and try again.',
+    });
+  }
+
+  let verifiedUser = null;
+  try {
+    verifiedUser = await verifyOptionalUserToken(req);
+  } catch (authErr) {
+    return res
+      .status(authErr.statusCode || 401)
+      .json({ ok: false, error: authErr.message || 'Unauthorized' });
+  }
+
+  if (process.env.REQUIRE_CREATE_ORDER_AUTH === 'true' && !verifiedUser) {
+    return res.status(401).json({
+      ok: false,
+      error: 'Sign in required before creating an order',
     });
   }
 
@@ -41,28 +110,56 @@ module.exports = async function handler(req, res) {
     }
   }
 
-  const email = String(body.email || '').trim().toLowerCase();
-  const name = String(body.name || 'Slide Notes User').trim().slice(0, 80) || 'Slide Notes User';
-  const uid = String(body.uid || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48) || 'user';
-  const phone = String(body.phone || '9999999999').replace(/[^0-9]/g, '').slice(-10) || '9999999999';
+  const email = verifiedUser
+    ? String(verifiedUser.email).trim().toLowerCase()
+    : String(body.email || '').trim().toLowerCase();
+  const name =
+    String(
+      (verifiedUser && verifiedUser.name) || body.name || 'Slide Notes User'
+    )
+      .trim()
+      .slice(0, 80) || 'Slide Notes User';
+  const uid =
+    String((verifiedUser && verifiedUser.uid) || body.uid || '')
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 48) || 'user';
+  const phone =
+    String(body.phone || '9999999999')
+      .replace(/[^0-9]/g, '')
+      .slice(-10) || '9999999999';
   const tierId = String(body.tierId || 'monthly_30d').trim();
 
   if (!email || !email.includes('@') || email.length > 254) {
-    return res.status(400).json({ ok: false, error: 'Valid Google email is required' });
+    return res
+      .status(400)
+      .json({ ok: false, error: 'Valid Google email is required' });
+  }
+
+  if (!isValidTierId(tierId)) {
+    return res.status(400).json({ ok: false, error: 'Invalid plan tierId' });
+  }
+
+  if (await isEmailBurstLimited(email)) {
+    return res.status(429).json({
+      ok: false,
+      error: 'Too many pending orders for this account. Please wait a few minutes.',
+    });
   }
 
   const meta = resolvePlanMeta({ tierId });
   const linkId = `snl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const orderId = `sn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  const baseUrl = getCashfreeBaseUrl();
-  const host = req.headers.host ? `https://${req.headers.host}` : 'https://slidenotes.vercel.app';
+  const host = getAppBaseUrl();
   const safePhone = phone.length === 10 ? phone : '9999999999';
 
   let linkFallbackReason = null;
   try {
-    // 1. Prefer Cashfree Payment Links API (hosted on payments.cashfree.com -> no domain whitelisting block!)
+    // 1. Prefer Cashfree Payment Links API (hosted on payments.cashfree.com -> no domain whitelisting block)
     try {
-      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      const expiresAt = new Date(
+        Date.now() + 24 * 60 * 60 * 1000
+      ).toISOString();
       const linkRes = await fetch(`${baseUrl}/links`, {
         method: 'POST',
         headers: {
@@ -88,7 +185,7 @@ module.exports = async function handler(req, res) {
           },
           link_meta: {
             return_url: `${host}/api/cashfree-checkout?returned=1&order_id=${encodeURIComponent(linkId)}`,
-            notify_url: `${host}/api/cashfree-verify`,
+            notify_url: `${host}/api/cashfree-webhook`,
             upi_intent: true,
           },
           link_notes: {
@@ -130,7 +227,8 @@ module.exports = async function handler(req, res) {
       }
       linkFallbackReason = linkJson.message || `HTTP ${linkRes.status}`;
     } catch (linkErr) {
-      linkFallbackReason = (linkErr && linkErr.message) || 'Payment Link request failed';
+      linkFallbackReason =
+        (linkErr && linkErr.message) || 'Payment Link request failed';
       console.warn('Payment Link fallback to PG order:', linkFallbackReason);
     }
 
@@ -155,7 +253,7 @@ module.exports = async function handler(req, res) {
         },
         order_meta: {
           return_url: `${host}/api/cashfree-checkout?returned=1&order_id={order_id}`,
-          notify_url: `${host}/api/cashfree-verify`,
+          notify_url: `${host}/api/cashfree-webhook`,
         },
         order_tags: {
           plan: meta.plan,
@@ -175,7 +273,7 @@ module.exports = async function handler(req, res) {
 
     const sessionId = orderJson.payment_session_id;
 
-    // 2. Request S2S UPI Intent deep links (GPay, PhonePe, Paytm, default)
+    // 3. Request S2S UPI Intent deep links (GPay, PhonePe, Paytm, default)
     let links = {};
     try {
       const payRes = await fetch(`${baseUrl}/orders/sessions`, {
@@ -197,8 +295,8 @@ module.exports = async function handler(req, res) {
       if (payRes.ok && payJson.data && payJson.data.payload) {
         links = payJson.data.payload;
       }
-    } catch (_) {
-      // Non-fatal: caller can still use hosted payment_link fallback if needed
+    } catch (sessErr) {
+      console.warn('Non-fatal S2S UPI session fetch error:', sessErr?.message);
     }
 
     const actualOrderId = orderJson.order_id || orderId;
@@ -235,7 +333,7 @@ module.exports = async function handler(req, res) {
     console.error('Cashfree create-order error:', err);
     return res.status(500).json({
       ok: false,
-      error: err.message || 'Internal server error',
+      error: 'Could not create checkout order',
     });
   }
 };

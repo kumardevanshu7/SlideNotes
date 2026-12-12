@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/note_models.dart';
+import '../services/auth_sync_service.dart';
+import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/note_editor_sheet.dart';
@@ -19,6 +21,10 @@ class SlideNotesScreen extends StatefulWidget {
   final String? initialCollectionId;
   final DeckScope initialScope;
   final VoidCallback? onViewImpNotes;
+  final AuthSyncService? authSync;
+  final VoidCallback? onOpenLogin;
+  final bool hasPro;
+  final bool isSignedIn;
 
   const SlideNotesScreen({
     super.key,
@@ -26,6 +32,10 @@ class SlideNotesScreen extends StatefulWidget {
     this.initialCollectionId,
     this.initialScope = DeckScope.allInScope,
     this.onViewImpNotes,
+    this.authSync,
+    this.onOpenLogin,
+    this.hasPro = false,
+    this.isSignedIn = false,
   });
 
   @override
@@ -273,6 +283,17 @@ class _SlideNotesScreenState extends State<SlideNotesScreen>
     });
   }
 
+  bool get _isSignedIn => widget.authSync?.isSignedIn ?? widget.isSignedIn;
+
+  bool get _hasPro =>
+      widget.authSync != null
+          ? ProAccess.hasPro(
+              widget.authSync?.user,
+              hasPaidPlan: widget.authSync?.hasPaidPlan ?? false,
+              adminForceFree: widget.store.adminForceFree,
+            )
+          : widget.hasPro;
+
   Future<void> _openTopCardEditor() async {
     if (_deck.isEmpty) return;
     final current = _deck.first;
@@ -280,6 +301,10 @@ class _SlideNotesScreenState extends State<SlideNotesScreen>
       context: context,
       store: widget.store,
       existingNote: current,
+      hasPro: _hasPro,
+      isSignedIn: _isSignedIn,
+      onOpenLogin: widget.onOpenLogin,
+      authSync: widget.authSync,
     );
     if (!mounted) return;
     final updatedMatches =
@@ -287,6 +312,7 @@ class _SlideNotesScreenState extends State<SlideNotesScreen>
     setState(() {
       if (updatedMatches.isEmpty || updatedMatches.first.inVault) {
         _deck.removeAt(0);
+        if (_initialTotal > 0) _initialTotal--;
       } else {
         _deck[0] = updatedMatches.first;
       }
@@ -299,6 +325,10 @@ class _SlideNotesScreenState extends State<SlideNotesScreen>
       store: widget.store,
       initialCollectionId:
           _selectedCollectionId ?? widget.store.defaultCollectionId,
+      hasPro: _hasPro,
+      isSignedIn: _isSignedIn,
+      onOpenLogin: widget.onOpenLogin,
+      authSync: widget.authSync,
     );
     final created = result?.note;
     if (result?.action == NoteEditorAction.saved &&

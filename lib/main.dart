@@ -21,6 +21,7 @@ class SlideNotesBootstrapApp extends StatefulWidget {
 class _SlideNotesBootstrapAppState extends State<SlideNotesBootstrapApp> {
   NotesStore? _store;
   AuthSyncService? _authSync;
+  String? _initError;
 
   @override
   void initState() {
@@ -29,32 +30,64 @@ class _SlideNotesBootstrapAppState extends State<SlideNotesBootstrapApp> {
   }
 
   Future<void> _initStore() async {
-    Future<({NotesStore store, AuthSyncService authSync})> initAll() async {
-      final store = await NotesStore.create();
-      final authSync = AuthSyncService(store: store);
-      await authSync.hydrateCachedSession();
-      return (store: store, authSync: authSync);
-    }
+    setState(() => _initError = null);
+    try {
+      Future<({NotesStore store, AuthSyncService authSync})> initAll() async {
+        final store = await NotesStore.create();
+        final authSync = AuthSyncService(store: store);
+        try {
+          await authSync.hydrateCachedSession();
+        } catch (_) {
+          // Non-fatal: continue startup even if cached session hydration fails
+        }
+        return (store: store, authSync: authSync);
+      }
 
-    final results = await Future.wait<dynamic>([
-      initAll(),
-      Future<void>.delayed(const Duration(milliseconds: 520)),
-    ]);
-    final loaded =
-        results.first as ({NotesStore store, AuthSyncService authSync});
+      final results = await Future.wait<dynamic>([
+        initAll(),
+        Future<void>.delayed(const Duration(milliseconds: 520)),
+      ]);
+      final loaded =
+          results.first as ({NotesStore store, AuthSyncService authSync});
+      if (!mounted) {
+        loaded.authSync.dispose();
+        loaded.store.dispose();
+        return;
+      }
+      setState(() {
+        _store = loaded.store;
+        _authSync = loaded.authSync;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _initError = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  Future<void> _continueInMemoryFallback() async {
+    final store = NotesStore();
+    await store.load();
+    store.loadRecoveryWarning =
+        'Local storage hit a startup error; running in temporary mode.';
+    final authSync = AuthSyncService(store: store);
     if (!mounted) {
-      loaded.authSync.dispose();
+      authSync.dispose();
+      store.dispose();
       return;
     }
     setState(() {
-      _store = loaded.store;
-      _authSync = loaded.authSync;
+      _initError = null;
+      _store = store;
+      _authSync = authSync;
     });
   }
 
   @override
   void dispose() {
     _authSync?.dispose();
+    _store?.dispose();
     super.dispose();
   }
 
@@ -64,6 +97,60 @@ class _SlideNotesBootstrapAppState extends State<SlideNotesBootstrapApp> {
     final authSync = _authSync;
     if (store != null) {
       return SlideNotesApp(store: store, authSync: authSync);
+    }
+
+    if (_initError != null) {
+      return MaterialApp(
+        title: 'Slide Notes',
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.lightTheme,
+        darkTheme: AppTheme.darkTheme,
+        themeMode: ThemeMode.system,
+        home: Scaffold(
+          body: SafeArea(
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.error_outline_rounded,
+                      size: 46,
+                      color: AppColors.unimpCoral,
+                    ),
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Could Not Load Local Storage',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _initError!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                    const SizedBox(height: 18),
+                    FilledButton(
+                      onPressed: _initStore,
+                      child: const Text('Retry'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: _continueInMemoryFallback,
+                      child: const Text('Continue in Temporary Mode'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
     }
 
     return MaterialApp(
@@ -85,10 +172,9 @@ class SlideNotesApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: store,
-      builder: (context, _) {
-        final isDark = store.isDarkMode;
+    return ValueListenableBuilder<bool>(
+      valueListenable: store.darkModeNotifier,
+      builder: (context, isDark, _) {
         return AnnotatedRegion<SystemUiOverlayStyle>(
           value: SystemUiOverlayStyle(
             statusBarColor: Colors.transparent,

@@ -9,6 +9,7 @@ import 'pro_plan_sheet.dart';
 import 'profile_onboarding_sheet.dart';
 import 'sign_in_sheet.dart';
 import 'skeleton_loaders.dart';
+import 'vault_pin_dialog.dart';
 
 Future<void> showLoginAccountSheet({
   required BuildContext context,
@@ -42,6 +43,8 @@ class _LoginAccountSheet extends StatefulWidget {
 class _LoginAccountSheetState extends State<_LoginAccountSheet> {
   final TextEditingController _cloudPassphraseController =
       TextEditingController();
+  final TextEditingController _cloudPassphraseConfirmController =
+      TextEditingController();
   String? _localMessage;
 
   @override
@@ -53,6 +56,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
   @override
   void dispose() {
     _cloudPassphraseController.dispose();
+    _cloudPassphraseConfirmController.dispose();
     super.dispose();
   }
 
@@ -61,11 +65,8 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
     final ok = await widget.authSync.signInWithGoogle();
     if (!ok || !mounted) return;
     if (widget.authSync.needsOnboarding) {
+      // Pop account sheet and let HomeScreen's listener open onboarding safely
       Navigator.of(context).pop();
-      await showProfileOnboardingSheet(
-        context: context,
-        authSync: widget.authSync,
-      );
     } else {
       setState(() => _localMessage = 'Signed in with Google & synced!');
     }
@@ -96,15 +97,35 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
       return;
     }
     final pass = _cloudPassphraseController.text.trim();
+    final confirm = _cloudPassphraseConfirmController.text.trim();
     if (pass.length < 4) {
       setState(
           () => _localMessage = 'Enter a backup passphrase (min 4 chars).');
       return;
     }
+    if (confirm.isNotEmpty && pass != confirm) {
+      setState(() => _localMessage = 'Passphrases do not match.');
+      return;
+    }
+    if (!widget.store.isVaultUnlocked &&
+        (widget.store.hasVaultPin ||
+            widget.store.hasEncryptedVaultOnDisk ||
+            widget.store.vaultCount > 0)) {
+      final unlocked = await ensureVaultUnlockedWithPrompt(
+        context: context,
+        store: widget.store,
+      );
+      if (!mounted) return;
+      if (!unlocked) {
+        setState(() => _localMessage =
+            'Vault was not unlocked — uploading public notes only or unlock Vault to include secrets.');
+      }
+    }
     final ok = await widget.authSync.uploadEncryptedBackup(pass);
     if (ok && mounted) {
-      setState(() => _localMessage =
-          'Private backup (including Vault) safely saved to Cloud!');
+      setState(() => _localMessage = widget.store.isVaultUnlocked
+          ? 'Private backup (including Vault) safely saved to Cloud!'
+          : 'Public notes backed up to Cloud (Vault stayed locked and was not included).');
     }
   }
 
@@ -138,10 +159,19 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
           () => _localMessage = 'Enter your backup passphrase to decrypt.');
       return;
     }
-    final count = await widget.authSync.restoreEncryptedBackup(pass);
-    if (count != null && mounted) {
-      setState(() =>
-          _localMessage = 'Restored $count items from encrypted Cloud backup!');
+    if (!widget.store.isVaultUnlocked &&
+        (widget.store.hasVaultPin || widget.store.hasEncryptedVaultOnDisk)) {
+      await ensureVaultUnlockedWithPrompt(
+        context: context,
+        store: widget.store,
+      );
+      if (!mounted) return;
+    }
+    final result = await widget.authSync.restoreEncryptedBackupDetailed(pass);
+    if (result != null && mounted) {
+      setState(() => _localMessage = result.vaultSkippedLocked
+          ? 'Restored ${result.importedCount} public items (Vault items were skipped because Vault is locked).'
+          : 'Restored ${result.importedCount} items from encrypted Cloud backup!');
     }
   }
 
@@ -425,6 +455,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                                     await showProfileOnboardingSheet(
                                       context: context,
                                       authSync: widget.authSync,
+                                      allowCancel: true,
                                     );
                                   },
                             icon: const Icon(Icons.edit_outlined, size: 16),
@@ -780,6 +811,25 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                           ),
                         ),
                       ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: _cloudPassphraseConfirmController,
+                        obscureText: true,
+                        style: TextStyle(color: inkPrimary),
+                        decoration: InputDecoration(
+                          hintText: 'Confirm passphrase (for new upload)',
+                          filled: true,
+                          fillColor: softBg,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 13,
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
                       const SizedBox(height: 12),
                       if (busy) ...[
                         const CardListSkeleton(rows: 2),
@@ -867,7 +917,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                         icon: Icon(Icons.shield_outlined,
                             size: 17, color: inkSecondary),
                         label: Text(
-                          'Open Local File / Clipboard Backup',
+                          'Open Local Clipboard Backup',
                           style: TextStyle(fontSize: 12.5, color: inkSecondary),
                         ),
                       ),

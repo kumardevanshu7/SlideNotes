@@ -31,6 +31,7 @@ class PatternLockPad extends StatefulWidget {
 class _PatternLockPadState extends State<PatternLockPad> {
   Offset? _activeDragPoint;
   Offset? _lastPointerPos;
+  int? _activePointerId;
 
   List<Offset> _dotCenters(double size) {
     final padding = size * 0.16;
@@ -75,8 +76,10 @@ class _PatternLockPadState extends State<PatternLockPad> {
     HapticFeedback.selectionClick();
   }
 
-  void _startAt(Offset localPos) {
+  void _startAt(int pointerId, Offset localPos) {
     if (!widget.interactive) return;
+    if (_activePointerId != null && _activePointerId != pointerId) return;
+    _activePointerId = pointerId;
     widget.onDrawingChanged?.call(true);
     final hit = _hitTestDot(localPos, widget.size);
     final next = <int>[];
@@ -93,8 +96,8 @@ class _PatternLockPadState extends State<PatternLockPad> {
 
   /// Samples intermediate points along fast drag segments so dots between two
   /// pointer samples are never skipped.
-  void _updateAt(Offset localPos) {
-    if (!widget.interactive) return;
+  void _updateAt(int pointerId, Offset localPos) {
+    if (!widget.interactive || _activePointerId != pointerId) return;
     final next = List<int>.from(widget.pattern);
     final prev = _lastPointerPos ?? localPos;
     final dist = (localPos - prev).distance;
@@ -119,8 +122,9 @@ class _PatternLockPadState extends State<PatternLockPad> {
     });
   }
 
-  void _endDrag() {
-    if (!widget.interactive) return;
+  void _endDrag(int pointerId) {
+    if (!widget.interactive || _activePointerId != pointerId) return;
+    _activePointerId = null;
     widget.onDrawingChanged?.call(false);
     setState(() {
       _activeDragPoint = null;
@@ -156,10 +160,10 @@ class _PatternLockPadState extends State<PatternLockPad> {
 
     return Listener(
       behavior: HitTestBehavior.opaque,
-      onPointerDown: (e) => _startAt(e.localPosition),
-      onPointerMove: (e) => _updateAt(e.localPosition),
-      onPointerUp: (_) => _endDrag(),
-      onPointerCancel: (_) => _endDrag(),
+      onPointerDown: (e) => _startAt(e.pointer, e.localPosition),
+      onPointerMove: (e) => _updateAt(e.pointer, e.localPosition),
+      onPointerUp: (e) => _endDrag(e.pointer),
+      onPointerCancel: (e) => _endDrag(e.pointer),
       child: content,
     );
   }

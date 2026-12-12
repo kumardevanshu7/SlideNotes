@@ -322,7 +322,7 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
   ) {
     final inkSecondary = AppColors.inkSecondaryOf(context);
     final cardWidth = (constraints.maxWidth * 0.72).clamp(230.0, 310.0);
-    final deckHeight = (constraints.maxHeight - 104).clamp(220.0, 340.0);
+    final deckHeight = (constraints.maxHeight - 104).clamp(120.0, 340.0);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -452,7 +452,15 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
   }) {
     return DragTarget<String>(
       key: Key('drag_target_${note.id}'),
-      onWillAccept: (draggedId) => draggedId != null && draggedId != note.id,
+      onWillAccept: (draggedId) {
+        if (draggedId == null || draggedId == note.id) return false;
+        final idx = widget.notes.indexWhere((n) => n.id == draggedId);
+        if (idx == -1) return false;
+        final draggedNote = widget.notes[idx];
+        return widget.pinByCollection
+            ? draggedNote.pinnedInCollection == note.pinnedInCollection
+            : draggedNote.pinnedHome == note.pinnedHome;
+      },
       onAccept: (draggedId) {
         _stopAutoScroll();
         HapticFeedback.selectionClick();
@@ -470,7 +478,7 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
           child: LongPressDraggable<String>(
             key: Key('draggable_${note.id}'),
             data: note.id,
-            delay: const Duration(milliseconds: 200),
+            delay: Duration(milliseconds: widget.isReorderMode ? 90 : 200),
             onDragStarted: () {
               _dragStartPos = _pointerDownPos;
               _dragMoved = false;
@@ -497,7 +505,7 @@ class _DraggableNotesGridState extends State<DraggableNotesGrid> {
               if (!enableEdgeAutoScroll || !_scrollController.hasClients) {
                 return;
               }
-              final renderBox = context.findRenderObject() as RenderBox?;
+              final renderBox = this.context.findRenderObject() as RenderBox?;
               if (renderBox == null) return;
               final localY =
                   renderBox.globalToLocal(details.globalPosition).dy;

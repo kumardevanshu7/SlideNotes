@@ -341,6 +341,8 @@ class OtaUpdateController extends ChangeNotifier {
   OtaVersionInfo? _activeDownloadInfo;
   StreamSubscription<Map<dynamic, dynamic>>? _eventSub;
   bool _initialized = false;
+  bool _disposed = false;
+  bool _userDismissedDialog = false;
 
   OtaUpdateController({
     OtaPlatformBridge? bridge,
@@ -351,10 +353,18 @@ class OtaUpdateController extends ChangeNotifier {
   OtaUiState get state => _state;
   OtaVersionInfo? get availableUpdate => _availableUpdate;
   bool get hasAvailableUpdate => _availableUpdate != null;
+  bool get isDialogDismissedByUser => _userDismissedDialog;
+
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
 
   void _setState(OtaUiState next) {
+    if (_disposed) return;
     _state = next;
-    notifyListeners();
+    _safeNotify();
   }
 
   void _ensureListening() {
@@ -425,6 +435,7 @@ class OtaUpdateController extends ChangeNotifier {
   Future<void> checkForUpdate({bool silent = false}) async {
     _ensureListening();
     if (!silent) {
+      _userDismissedDialog = false;
       _setState(const OtaChecking());
     }
     try {
@@ -432,28 +443,29 @@ class OtaUpdateController extends ChangeNotifier {
         githubRepo: githubRepo,
         liveSiteBaseUrl: liveSiteBaseUrl,
       );
+      if (_disposed) return;
       if (info.hasUpdate) {
         _availableUpdate = info;
-        if (!silent) {
+        if (!silent && !_userDismissedDialog) {
           _setState(OtaUpdateAvailable(info));
         } else {
           // Notify badge dot cleanly without popping modal uninvited
-          notifyListeners();
+          _safeNotify();
         }
       } else {
         _availableUpdate = null;
-        if (!silent) {
+        if (!silent && !_userDismissedDialog) {
           _setState(OtaUpToDate(info));
         } else {
-          notifyListeners();
+          _safeNotify();
         }
       }
     } on MissingPluginException {
-      if (!silent) {
+      if (!silent && !_userDismissedDialog) {
         _setState(const OtaError('OTA checks are supported on Android devices.'));
       }
     } catch (e) {
-      if (!silent) {
+      if (!silent && !_userDismissedDialog) {
         _setState(
           OtaError(
             e.toString().replaceFirst('PlatformException(OTA_CHECK_FAILED, ', '').replaceAll(', null, null)', ''),
@@ -465,6 +477,7 @@ class OtaUpdateController extends ChangeNotifier {
   }
 
   Future<void> openFromToolbar() async {
+    _userDismissedDialog = false;
     if (_availableUpdate != null && _state is OtaHidden) {
       _setState(OtaUpdateAvailable(_availableUpdate!));
       return;
@@ -474,6 +487,7 @@ class OtaUpdateController extends ChangeNotifier {
 
   Future<void> startDownload(OtaVersionInfo info) async {
     _ensureListening();
+    _userDismissedDialog = false;
     _activeDownloadInfo = info;
     _setState(
       OtaDownloading(
@@ -499,19 +513,25 @@ class OtaUpdateController extends ChangeNotifier {
   }
 
   Future<void> openInstallPermissionSettings() async {
-    await _bridge.openInstallPermissionSettings();
+    try {
+      await _bridge.openInstallPermissionSettings();
+    } catch (_) {}
   }
 
   Future<void> retryInstallPending() async {
-    await _bridge.retryInstallPending();
+    try {
+      await _bridge.retryInstallPending();
+    } catch (_) {}
   }
 
   void dismiss() {
+    _userDismissedDialog = true;
     _setState(const OtaHidden());
   }
 
   @override
   void dispose() {
+    _disposed = true;
     _eventSub?.cancel();
     super.dispose();
   }

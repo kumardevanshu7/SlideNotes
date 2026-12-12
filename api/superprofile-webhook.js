@@ -1,18 +1,30 @@
-const admin = require('firebase-admin');
+const {
+  resolvePlanMeta,
+  grantProEntitlement,
+  revokeProEntitlement,
+  timingSafeStringEqual,
+} = require('./_firebase_admin');
 
-function getDb() {
-  if (!admin.apps.length) {
-    const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
-    if (!raw) {
-      throw new Error('Missing FIREBASE_SERVICE_ACCOUNT_JSON env var');
-    }
-    const serviceAccount = JSON.parse(raw);
-    admin.initializeApp({
-      credential: admin.credential.cert(serviceAccount),
-    });
-  }
-  return admin.firestore();
-}
+const SUCCESS_STATUSES = new Set([
+  'success',
+  'paid',
+  'completed',
+  'captured',
+  'succeeded',
+  'payment.captured',
+  'payment.succeeded',
+  'order.paid',
+  'payment_success',
+  'order_paid',
+]);
+
+const REFUND_STATUSES = new Set([
+  'refund',
+  'refunded',
+  'refund_success',
+  'refund.processed',
+  'payment.refunded',
+]);
 
 function pickFirst(obj, paths) {
   for (const path of paths) {
@@ -44,17 +56,6 @@ function parseAmountInr(raw) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
-function resolvePlan({ productTitle, amountInr, explicitPlan }) {
-  const hint = `${explicitPlan || ''} ${productTitle || ''}`.toLowerCase();
-  if (hint.includes('annual') || hint.includes('year') || amountInr >= 250) {
-    return { plan: 'annual', durationDays: 365 };
-  }
-  if (hint.includes('quarter') || hint.includes('3 month') || amountInr >= 150) {
-    return { plan: 'quarterly', durationDays: 90 };
-  }
-  return { plan: 'monthly_30d', durationDays: 30 };
-}
-
 module.exports = async function handler(req, res) {
   if (req.method === 'GET') {
     return res.status(200).json({
@@ -69,17 +70,13 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ ok: false, error: 'Method Not Allowed' });
   }
 
+  // Fail closed when WEBHOOK_SECRET is not configured
   const expectedSecret = (process.env.WEBHOOK_SECRET || '').trim();
-  if (expectedSecret) {
-    const providedSecret = String(
-      req.query.secret ||
-        req.headers['x-webhook-secret'] ||
-        (req.body && req.body.secret) ||
-        ''
-    ).trim();
-    if (providedSecret !== expectedSecret) {
-      return res.status(401).json({ ok: false, error: 'Invalid webhook secret' });
-    }
+  if (!expectedSecret) {
+    return res.status(500).json({
+      ok: false,
+      error: 'Webhook secret is not configured on server',
+    });
   }
 
   let body = req.body || {};
@@ -89,6 +86,21 @@ module.exports = async function handler(req, res) {
     } catch (_) {
       return res.status(400).json({ ok: false, error: 'Invalid JSON body' });
     }
+  }
+
+  const authHeader = String((req.headers && req.headers.authorization) || '');
+  const bearerSecret = authHeader.startsWith('Bearer ')
+    ? authHeader.slice(7).trim()
+    : '';
+  const providedSecret = String(
+    (req.headers && req.headers['x-webhook-secret']) ||
+      bearerSecret ||
+      (body && body.secret) ||
+      ''
+  ).trim();
+
+  if (!timingSafeStringEqual(providedSecret, expectedSecret)) {
+    return res.status(401).json({ ok: false, error: 'Invalid webhook secret' });
   }
 
   const rawEmail = String(
@@ -115,109 +127,112 @@ module.exports = async function handler(req, res) {
     });
   }
 
+  const orderId = String(
+    pickFirst(body, ['order_id', 'orderId', 'payment_id', 'paymentId', 'id'])
+  )
+    .trim()
+    .slice(0, 128);
+  if (!orderId) {
+    return res.status(400).json({
+      ok: false,
+      error: 'orderId is required in webhook payload',
+    });
+  }
+
   const statusRaw = String(
     pickFirst(body, ['status', 'payment_status', 'event', 'data.status'])
   )
     .trim()
     .toLowerCase();
-  if (
-    statusRaw &&
-    (statusRaw.includes('fail') ||
-      statusRaw.includes('cancel') ||
-      statusRaw.includes('refund'))
-  ) {
-    return res.status(200).json({
-      ok: true,
-      ignored: true,
-      reason: `Ignored non-success status: ${statusRaw}`,
-    });
-  }
-
-  const amountInr = parseAmountInr(
-    pickFirst(body, [
-      'amount',
-      'price',
-      'total_amount',
-      'paid_amount',
-      'data.amount',
-      'payment.amount',
-    ])
-  );
-  const productTitle = String(
-    pickFirst(body, [
-      'product_name',
-      'productTitle',
-      'page_title',
-      'title',
-      'plan_name',
-      'data.product_name',
-    ])
-  );
-  const explicitPlan = String(pickFirst(body, ['plan', 'planId']));
-  const orderId = String(
-    pickFirst(body, ['order_id', 'orderId', 'payment_id', 'paymentId', 'id'])
-  ).slice(0, 128);
-
-  const { plan, durationDays } = resolvePlan({
-    productTitle,
-    amountInr,
-    explicitPlan,
-  });
 
   try {
-    const db = getDb();
-    const docRef = db.collection('pro_entitlements').doc(rawEmail);
-    const now = new Date();
-
-    await db.runTransaction(async (tx) => {
-      const snap = await tx.get(docRef);
-      let baseDate = now;
-      if (snap.exists) {
-        const prev = snap.data() || {};
-        if (orderId && prev.lastOrderId === orderId) {
-          // Idempotent retry: order already credited
-          return;
-        }
-        const prevExp = prev.expiresAt ? new Date(prev.expiresAt) : null;
-        if (prevExp && !Number.isNaN(prevExp.getTime()) && prevExp > now) {
-          baseDate = prevExp;
-        }
-      }
-
-      const expiresAt = new Date(
-        baseDate.getTime() + durationDays * 24 * 60 * 60 * 1000
+    if (REFUND_STATUSES.has(statusRaw) || statusRaw.includes('refund')) {
+      const refundAmountRaw = parseAmountInr(
+        pickFirst(body, ['refund_amount', 'refundAmount', 'amount', 'data.refund_amount'])
       );
+      const refundId = String(
+        pickFirst(body, ['refund_id', 'refundId', 'data.refund_id'])
+      ).trim();
+      const revoked = await revokeProEntitlement({
+        email: rawEmail,
+        orderId,
+        refundId: refundId || `sp_ref_${orderId}`,
+        refundAmount: refundAmountRaw > 0 ? refundAmountRaw : undefined,
+      });
+      return res.status(200).json({
+        ok: true,
+        refunded: true,
+        ...revoked,
+      });
+    }
 
-      tx.set(
-        docRef,
-        {
-          email: rawEmail,
-          plan,
-          status: 'active',
-          amountInr: amountInr || (plan === 'annual' ? 269 : plan === 'quarterly' ? 199 : 9),
-          durationDays,
-          lastOrderId: orderId || null,
-          productTitle: productTitle || `Slide Notes Pro (${plan})`,
-          source: 'superprofile',
-          grantedAt: now.toISOString(),
-          expiresAt: expiresAt.toISOString(),
-          updatedAt: now.toISOString(),
-        },
-        { merge: true }
-      );
+    if (!SUCCESS_STATUSES.has(statusRaw)) {
+      return res.status(200).json({
+        ok: true,
+        ignored: true,
+        reason: `Ignored non-success status: ${statusRaw || 'empty'}`,
+      });
+    }
+
+    const amountInr = parseAmountInr(
+      pickFirst(body, [
+        'amount',
+        'price',
+        'total_amount',
+        'paid_amount',
+        'data.amount',
+        'payment.amount',
+      ])
+    );
+    const productTitle = String(
+      pickFirst(body, [
+        'product_name',
+        'productTitle',
+        'page_title',
+        'title',
+        'plan_name',
+        'data.product_name',
+      ])
+    );
+    const explicitPlan = String(pickFirst(body, ['plan', 'planId']));
+
+    const meta = resolvePlanMeta({
+      tierId: explicitPlan,
+      amountInr,
+      hint: productTitle,
     });
+
+    const granted = await grantProEntitlement({
+      email: rawEmail,
+      plan: meta.plan,
+      durationDays: meta.durationDays,
+      amountInr: meta.amountInr,
+      orderId,
+      productTitle: productTitle || `Slide Notes ${meta.title}`,
+      source: 'superprofile',
+    });
+
+    if (granted.refunded) {
+      return res.status(200).json({
+        ok: true,
+        ignored: true,
+        refunded: true,
+        reason: 'Order already refunded',
+      });
+    }
 
     return res.status(200).json({
       ok: true,
       email: rawEmail,
-      plan,
-      durationDays,
+      plan: meta.plan,
+      durationDays: meta.durationDays,
+      alreadyGranted: granted.alreadyGranted,
     });
   } catch (err) {
-    console.error('Webhook error:', err);
+    console.error('SuperProfile webhook error:', err);
     return res.status(500).json({
       ok: false,
-      error: err.message || 'Internal server error',
+      error: 'Webhook processing failed',
     });
   }
 };

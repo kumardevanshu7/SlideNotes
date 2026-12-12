@@ -196,7 +196,7 @@ Future<void> showProFeatureDialog({
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Text(
-                'This is a Paid Pro feature. Payment integration is coming soon!',
+                'Upgrade to Slide Notes Unlimited Pro via instant UPI to unlock this feature.',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 12.5,

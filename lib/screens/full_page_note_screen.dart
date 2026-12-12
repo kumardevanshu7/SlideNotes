@@ -1,9 +1,14 @@
 import 'package:flutter/material.dart';
 import '../models/note_models.dart';
+import '../services/auth_sync_service.dart';
+import '../services/lock_screen_service.dart';
+import '../services/pro_access.dart';
+import '../services/security_bridge.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import '../widgets/checklist_items_editor.dart';
 import '../widgets/delete_confirm_dialog.dart';
+import '../widgets/pro_plan_sheet.dart';
 import '../widgets/vault_pin_dialog.dart';
 
 class FullPageNoteScreen extends StatefulWidget {
@@ -15,6 +20,11 @@ class FullPageNoteScreen extends StatefulWidget {
   final String initialCollectionId;
   final NoteImportance initialImportance;
   final bool initialInVault;
+  final bool hasPro;
+  final bool isSignedIn;
+  final VoidCallback? onOpenLogin;
+  final AuthSyncService? authSync;
+  final bool initialPinnedToLockScreen;
 
   const FullPageNoteScreen({
     super.key,
@@ -26,6 +36,11 @@ class FullPageNoteScreen extends StatefulWidget {
     required this.initialCollectionId,
     this.initialImportance = NoteImportance.unreviewed,
     this.initialInVault = false,
+    this.hasPro = false,
+    this.isSignedIn = false,
+    this.onOpenLogin,
+    this.authSync,
+    this.initialPinnedToLockScreen = false,
   });
 
   @override
@@ -40,7 +55,10 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
   late NoteImportance _importance;
   late bool _inVault;
   late bool _isChecklistMode;
+  late bool _pinnedToLockScreen;
   bool _autoFocusChecklist = false;
+  bool _hasChecklistInPlain = false;
+  bool _heldSecure = false;
   String _prevContent = '';
 
   bool get _isEditing => widget.existingNote != null;
@@ -51,7 +69,21 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
         _colorId != widget.initialColorId ||
         _collectionId != widget.initialCollectionId ||
         _importance != widget.initialImportance ||
-        _inVault != widget.initialInVault;
+        _inVault != widget.initialInVault ||
+        _pinnedToLockScreen !=
+            (!widget.initialInVault &&
+                (widget.initialPinnedToLockScreen ||
+                    (widget.existingNote?.pinnedToLockScreen ?? false)));
+  }
+
+  void _syncVaultScreenHold() {
+    if (_inVault && !_heldSecure) {
+      _heldSecure = true;
+      SecurityBridge().pushSecureScreen();
+    } else if (!_inVault && _heldSecure) {
+      _heldSecure = false;
+      SecurityBridge().popSecureScreen();
+    }
   }
 
   @override
@@ -65,7 +97,12 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
     _importance = widget.initialImportance;
     _inVault = widget.initialInVault;
     _isChecklistMode = NotePointParser.hasChecklistContent(_prevContent);
+    _hasChecklistInPlain = _isChecklistMode;
+    _pinnedToLockScreen = !_inVault &&
+        (widget.initialPinnedToLockScreen ||
+            (widget.existingNote?.pinnedToLockScreen ?? false));
     _contentController.addListener(_onContentChanged);
+    _syncVaultScreenHold();
   }
 
   @override
@@ -73,12 +110,25 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
     _contentController.removeListener(_onContentChanged);
     _titleController.dispose();
     _contentController.dispose();
+    if (_heldSecure) {
+      _heldSecure = false;
+      SecurityBridge().popSecureScreen();
+    }
     super.dispose();
   }
 
   /// Auto-continues bullet, checklist, or numbered points when Enter is pressed.
   void _onContentChanged() {
+    if (_isChecklistMode) {
+      _prevContent = _contentController.text;
+      return;
+    }
     final next = _contentController.text;
+    final hasChk = NotePointParser.hasChecklistContent(next);
+    if (hasChk != _hasChecklistInPlain) {
+      _hasChecklistInPlain = hasChk;
+      if (mounted) setState(() {});
+    }
     if (next.length == _prevContent.length + 1) {
       final cursor = _contentController.selection.baseOffset;
       if (cursor > 0 && cursor <= next.length && next[cursor - 1] == '\n') {
@@ -244,13 +294,37 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
     );
 
     if (choice == 'save') {
-      _saveAndClose();
+      await _saveAndClose();
       return false;
     }
     return choice == 'discard';
   }
 
-  void _saveAndClose() {
+  Future<void> _toggleLockScreenPin() async {
+    if (!widget.hasPro) {
+      await showProFeatureDialog(
+        context: context,
+        feature: ProFeature.lockScreenChecklist,
+        isSignedIn: widget.isSignedIn,
+        onOpenLogin: widget.onOpenLogin,
+        onViewPlans: () => showProPlanSheet(
+          context: context,
+          hasPro: widget.hasPro,
+          store: widget.store,
+          user: widget.authSync?.user,
+          authSync: widget.authSync,
+          onOpenLogin: widget.onOpenLogin,
+        ),
+      );
+      return;
+    }
+    setState(() => _pinnedToLockScreen = !_pinnedToLockScreen);
+    if (_pinnedToLockScreen) {
+      await LockScreenService.requestNotificationPermission();
+    }
+  }
+
+  Future<void> _saveAndClose() async {
     final title = _titleController.text.trim();
     var content = _contentController.text.trim();
     if (_isChecklistMode) {
@@ -267,6 +341,19 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
       return;
     }
 
+    if (_inVault && !widget.store.isVaultUnlocked) {
+      final unlocked = await ensureVaultUnlockedWithPrompt(
+        context: context,
+        store: widget.store,
+      );
+      if (!mounted || !unlocked) return;
+    }
+
+    final allowLockPin = widget.hasPro &&
+        !_inVault &&
+        _pinnedToLockScreen &&
+        NotePointParser.hasChecklistContent(content);
+
     if (_isEditing) {
       final updated = widget.existingNote!.copyWith(
         title: title.isEmpty ? 'Untitled Note' : title,
@@ -275,9 +362,11 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
         collectionId: _collectionId,
         importance: _importance,
         inVault: _inVault,
+        pinnedToLockScreen: allowLockPin,
       );
       final ok = widget.store.updateNote(updated);
-      if (!ok && mounted) {
+      if (!mounted) return;
+      if (!ok) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Note was no longer available to update.'),
@@ -295,7 +384,9 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
         colorId: _colorId,
         importance: _importance,
         inVault: _inVault,
+        pinnedToLockScreen: allowLockPin,
       );
+      if (!mounted) return;
       Navigator.of(context).pop(
         NoteEditorResult(action: NoteEditorAction.saved, note: created),
       );
@@ -312,7 +403,15 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
       inVault: target.inVault,
     );
     if (!confirmed || !mounted) return;
+    if (target.inVault && !widget.store.isVaultUnlocked) {
+      final unlocked = await ensureVaultUnlockedWithPrompt(
+        context: context,
+        store: widget.store,
+      );
+      if (!mounted || !unlocked) return;
+    }
     widget.store.deleteNote(target.id);
+    if (!mounted) return;
     Navigator.of(context).pop(
       NoteEditorResult(action: NoteEditorAction.deleted, note: target),
     );
@@ -320,7 +419,13 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = AppColors.paletteOf(context, _colorId);
+    final basePalette = AppColors.paletteOf(context, _colorId);
+    final palette = (_importance == NoteImportance.important && !_inVault)
+        ? AppColors.impLevelPalette(
+            context,
+            widget.existingNote?.effectiveImpLevel ?? 1,
+          )
+        : basePalette;
     final inkPrimary = AppColors.inkPrimaryOf(context);
 
     return WillPopScope(
@@ -526,9 +631,26 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
                             );
                             if (!mounted || !ok) return;
                           }
-                          setState(() => _inVault = !_inVault);
+                          setState(() {
+                            _inVault = !_inVault;
+                            if (_inVault) _pinnedToLockScreen = false;
+                          });
+                          _syncVaultScreenHold();
                         },
                       ),
+                      if (!_inVault &&
+                          (_isChecklistMode ||
+                              NotePointParser.hasChecklistContent(
+                                  _contentController.text))) ...[
+                        const SizedBox(width: 10),
+                        _ToolbarActionChip(
+                          key: const Key('fullpage_lockscreen_pin_btn'),
+                          icon: Icons.phonelink_lock_rounded,
+                          label: 'Lock Pin',
+                          active: _pinnedToLockScreen && widget.hasPro,
+                          onTap: _toggleLockScreenPin,
+                        ),
+                      ],
                       const SizedBox(width: 10),
                       ...AppColors.palettesFor(context).map((p) {
                         final active = p.id == _colorId;

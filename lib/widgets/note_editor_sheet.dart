@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import '../models/note_models.dart';
 import '../screens/full_page_note_screen.dart';
+import '../services/auth_sync_service.dart';
 import '../services/lock_screen_service.dart';
 import '../services/pro_access.dart';
+import '../services/security_bridge.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import 'checklist_items_editor.dart';
@@ -21,6 +23,7 @@ Future<NoteEditorResult?> showNoteEditorSheet({
   bool hasPro = false,
   bool isSignedIn = false,
   VoidCallback? onOpenLogin,
+  AuthSyncService? authSync,
 }) async {
   final res = await showModalBottomSheet<NoteEditorResult>(
     context: context,
@@ -35,6 +38,7 @@ Future<NoteEditorResult?> showNoteEditorSheet({
       hasPro: hasPro,
       isSignedIn: isSignedIn,
       onOpenLogin: onOpenLogin,
+      authSync: authSync,
     ),
   );
 
@@ -70,6 +74,7 @@ class _NoteEditorSheet extends StatefulWidget {
   final bool hasPro;
   final bool isSignedIn;
   final VoidCallback? onOpenLogin;
+  final AuthSyncService? authSync;
 
   const _NoteEditorSheet({
     required this.store,
@@ -80,6 +85,7 @@ class _NoteEditorSheet extends StatefulWidget {
     this.hasPro = false,
     this.isSignedIn = false,
     this.onOpenLogin,
+    this.authSync,
   });
 
   @override
@@ -95,29 +101,69 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
   late bool _inVault;
   late bool _isChecklistMode;
   late bool _pinnedToLockScreen;
+  late final String _initialTitle;
+  late final String _initialContent;
+  late final String _initialColorId;
+  late final String _initialCollectionId;
+  late final NoteImportance _initialImportance;
+  late final bool _initialInVault;
+  late final bool _initialPinnedToLockScreen;
   bool _autoFocusChecklist = false;
+  bool _hasChecklistInPlain = false;
+  bool _allowPop = false;
+  bool _heldSecure = false;
   String _prevContent = '';
 
   bool get _isEditing => widget.existingNote != null;
+
+  bool get _hasUnsavedChanges {
+    return _titleController.text != _initialTitle ||
+        _contentController.text != _initialContent ||
+        _colorId != _initialColorId ||
+        _collectionId != _initialCollectionId ||
+        _importance != _initialImportance ||
+        _inVault != _initialInVault ||
+        _pinnedToLockScreen != _initialPinnedToLockScreen;
+  }
+
+  void _syncVaultScreenHold() {
+    if (_inVault && !_heldSecure) {
+      _heldSecure = true;
+      SecurityBridge().pushSecureScreen();
+    } else if (!_inVault && _heldSecure) {
+      _heldSecure = false;
+      SecurityBridge().popSecureScreen();
+    }
+  }
 
   @override
   void initState() {
     super.initState();
     final n = widget.existingNote;
-    _titleController = TextEditingController(text: n?.title ?? '');
-    _contentController = TextEditingController(text: n?.content ?? '');
-    _prevContent = n?.content ?? '';
-    _colorId = n?.colorId ?? 'butter';
-    _collectionId = widget.store.ensureValidCollection(
+    _initialTitle = n?.title ?? '';
+    _initialContent = n?.content ?? '';
+    _initialColorId = n?.colorId ?? 'butter';
+    _initialCollectionId = widget.store.ensureValidCollection(
       n?.collectionId ??
           widget.initialCollectionId ??
           widget.store.defaultCollectionId,
     );
-    _importance = n?.importance ?? widget.initialImportance;
-    _inVault = n?.inVault ?? widget.initialInVault;
+    _initialImportance = n?.importance ?? widget.initialImportance;
+    _initialInVault = n?.inVault ?? widget.initialInVault;
+    _initialPinnedToLockScreen = !_initialInVault && (n?.pinnedToLockScreen ?? false);
+
+    _titleController = TextEditingController(text: _initialTitle);
+    _contentController = TextEditingController(text: _initialContent);
+    _prevContent = _initialContent;
+    _colorId = _initialColorId;
+    _collectionId = _initialCollectionId;
+    _importance = _initialImportance;
+    _inVault = _initialInVault;
     _isChecklistMode = NotePointParser.hasChecklistContent(_prevContent);
-    _pinnedToLockScreen = !_inVault && (n?.pinnedToLockScreen ?? false);
+    _hasChecklistInPlain = _isChecklistMode;
+    _pinnedToLockScreen = _initialPinnedToLockScreen;
     _contentController.addListener(_onContentChanged);
+    _syncVaultScreenHold();
   }
 
   @override
@@ -125,11 +171,24 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
     _contentController.removeListener(_onContentChanged);
     _titleController.dispose();
     _contentController.dispose();
+    if (_heldSecure) {
+      _heldSecure = false;
+      SecurityBridge().popSecureScreen();
+    }
     super.dispose();
   }
 
   void _onContentChanged() {
+    if (_isChecklistMode) {
+      _prevContent = _contentController.text;
+      return;
+    }
     final next = _contentController.text;
+    final hasChk = NotePointParser.hasChecklistContent(next);
+    if (hasChk != _hasChecklistInPlain) {
+      _hasChecklistInPlain = hasChk;
+      if (mounted) setState(() {});
+    }
     if (next.length == _prevContent.length + 1) {
       final cursor = _contentController.selection.baseOffset;
       if (cursor > 0 && cursor <= next.length && next[cursor - 1] == '\n') {
@@ -221,14 +280,64 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
           initialCollectionId: _collectionId,
           initialImportance: _importance,
           initialInVault: _inVault,
+          hasPro: widget.hasPro,
+          isSignedIn: widget.isSignedIn,
+          onOpenLogin: widget.onOpenLogin,
+          authSync: widget.authSync,
+          initialPinnedToLockScreen: _pinnedToLockScreen,
         ),
       ),
     );
     if (!mounted) return;
     // P1-5: Close bottom sheet both on Save and Delete from full-page editor!
     if (result != null && result.action != NoteEditorAction.cancelled) {
+      _allowPop = true;
       navigator.pop(result);
     }
+  }
+
+  Future<bool> _handleWillPop() async {
+    if (_allowPop || !_hasUnsavedChanges) return true;
+    final canvasBg = AppColors.canvasOf(context);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: canvasBg,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: Text(
+          'Unsaved Changes',
+          style: TextStyle(fontWeight: FontWeight.w700, color: inkPrimary),
+        ),
+        content: const Text('Save your changes before closing this note?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'discard'),
+            child: const Text(
+              'Discard',
+              style: TextStyle(color: AppColors.unimpCoral),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'stay'),
+            child: const Text('Keep Editing'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: inkPrimary,
+              foregroundColor: canvasBg,
+            ),
+            onPressed: () => Navigator.pop(ctx, 'save'),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (choice == 'save') {
+      await _saveAndClose();
+      return false;
+    }
+    return choice == 'discard';
   }
 
   Future<void> _handleVaultToggle(bool value) async {
@@ -243,6 +352,7 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
       _inVault = value;
       if (value) _pinnedToLockScreen = false;
     });
+    _syncVaultScreenHold();
   }
 
   Future<void> _toggleLockScreenPin(bool value) async {
@@ -256,6 +366,8 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
           context: context,
           hasPro: widget.hasPro,
           store: widget.store,
+          user: widget.authSync?.user,
+          authSync: widget.authSync,
           onOpenLogin: widget.onOpenLogin,
         ),
       );
@@ -267,7 +379,7 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
     }
   }
 
-  void _saveAndClose() {
+  Future<void> _saveAndClose() async {
     final title = _titleController.text.trim();
     var content = _contentController.text.trim();
     if (_isChecklistMode) {
@@ -278,10 +390,19 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
           .trim();
     }
     if (title.isEmpty && content.isEmpty) {
+      _allowPop = true;
       Navigator.of(context).pop(
         const NoteEditorResult(action: NoteEditorAction.cancelled),
       );
       return;
+    }
+
+    if (_inVault && !widget.store.isVaultUnlocked) {
+      final unlocked = await ensureVaultUnlockedWithPrompt(
+        context: context,
+        store: widget.store,
+      );
+      if (!mounted || !unlocked) return;
     }
 
     final allowLockPin = widget.hasPro &&
@@ -300,17 +421,20 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
         pinnedToLockScreen: allowLockPin,
       );
       final ok = widget.store.updateNote(updated);
-      if (!ok && mounted) {
+      if (!mounted) return;
+      if (!ok) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text('Could not update note — it may have been deleted.'),
           ),
         );
+        _allowPop = true;
         Navigator.of(context).pop(
           const NoteEditorResult(action: NoteEditorAction.cancelled),
         );
         return;
       }
+      _allowPop = true;
       Navigator.of(context).pop(
         NoteEditorResult(action: NoteEditorAction.saved, note: updated),
       );
@@ -324,6 +448,8 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
         inVault: _inVault,
         pinnedToLockScreen: allowLockPin,
       );
+      if (!mounted) return;
+      _allowPop = true;
       Navigator.of(context).pop(
         NoteEditorResult(action: NoteEditorAction.saved, note: created),
       );
@@ -340,7 +466,16 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
       inVault: target.inVault,
     );
     if (!confirmed || !mounted) return;
+    if (target.inVault && !widget.store.isVaultUnlocked) {
+      final unlocked = await ensureVaultUnlockedWithPrompt(
+        context: context,
+        store: widget.store,
+      );
+      if (!mounted || !unlocked) return;
+    }
     widget.store.deleteNote(target.id);
+    if (!mounted) return;
+    _allowPop = true;
     Navigator.of(context).pop(
       NoteEditorResult(action: NoteEditorAction.deleted, note: target),
     );
@@ -348,7 +483,13 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = AppColors.paletteOf(context, _colorId);
+    final basePalette = AppColors.paletteOf(context, _colorId);
+    final palette = (_importance == NoteImportance.important && !_inVault)
+        ? AppColors.impLevelPalette(
+            context,
+            widget.existingNote?.effectiveImpLevel ?? 1,
+          )
+        : basePalette;
     final canvasBg = AppColors.canvasOf(context);
     final softBg = AppColors.surfaceSoftOf(context);
     final inkPrimary = AppColors.inkPrimaryOf(context);
@@ -356,7 +497,9 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
     final borderSubtle = AppColors.borderSubtleOf(context);
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
-    return Padding(
+    return WillPopScope(
+      onWillPop: _handleWillPop,
+      child: Padding(
       padding: EdgeInsets.only(bottom: bottomInset),
       child: Container(
         decoration: BoxDecoration(
@@ -559,6 +702,18 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                   ),
                 ),
                 const SizedBox(height: 20),
+                if (_importance == NoteImportance.important && !_inVault)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      'IMP ★ notes display in green on home (selected base color is saved)',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.impGreen,
+                      ),
+                    ),
+                  ),
                 Row(
                   children: [
                     Text(
@@ -827,6 +982,7 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

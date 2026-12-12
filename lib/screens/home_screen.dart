@@ -87,6 +87,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _showProCelebration = false;
   bool _checkedCelebration = false;
   Timer? _logoMorphTimer;
+  String? _lastLockScreenSig;
   final List<(_BottomView, HomeCategoryTab)> _navHistory = [];
 
   void _navigateToSection({
@@ -225,6 +226,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _triggerHeaderLogoMorph();
     } else if (!nowPro) {
       _wasProActive = false;
+      _checkedCelebration = false;
       _logoMorphTimer?.cancel();
       _headerShowsProLogo = false;
     }
@@ -262,6 +264,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   void _syncLockScreenPreview() {
+    final pinned = widget.store.pinnedLockScreenNote;
+    final sig =
+        '$_hasPro|${pinned?.id ?? ''}|${pinned?.title ?? ''}|${pinned?.content ?? ''}';
+    if (sig == _lastLockScreenSig) return;
+    _lastLockScreenSig = sig;
     unawaited(
       LockScreenService.syncPinnedFromStore(widget.store, hasPro: _hasPro),
     );
@@ -311,12 +318,15 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {});
     final state = _otaController.state;
-    if (state is! OtaHidden && !_otaDialogOpen) {
+    if (state is! OtaHidden &&
+        !_otaDialogOpen &&
+        !_otaController.isDialogDismissedByUser) {
       _otaDialogOpen = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted ||
             !_otaDialogOpen ||
-            _otaController.state is OtaHidden) {
+            _otaController.state is OtaHidden ||
+            _otaController.isDialogDismissedByUser) {
           _otaDialogOpen = false;
           return;
         }
@@ -348,7 +358,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       _otaDialogOpen = false;
       final dCtx = _otaDialogContext;
       _otaDialogContext = null;
-      if (dCtx != null) {
+      if (dCtx != null &&
+          dCtx.mounted &&
+          (ModalRoute.of(dCtx)?.isCurrent ?? false)) {
         Navigator.of(dCtx).pop();
       }
     }
@@ -360,19 +372,16 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     if (!paid) {
       await _authSync.refreshProEntitlement(silent: true);
-    } else {
-      unawaited(AppBrandingService.markPendingProCelebration());
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Payment verified! Slide Notes Unlimited Pro is now active 🎉',
-              ),
+    } else if (mounted) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Payment verified! Slide Notes Unlimited Pro is now active 🎉',
             ),
-          );
-      }
+          ),
+        );
     }
   }
 
@@ -414,6 +423,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       MaterialPageRoute(
         builder: (_) => SlideNotesScreen(
           store: widget.store,
+          authSync: _authSync,
+          onOpenLogin: _openAccountSheet,
           initialCollectionId: collectionId,
           initialScope: scope,
           onViewImpNotes: () {
@@ -544,6 +555,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       hasPro: _hasPro,
       isSignedIn: _authSync.isSignedIn,
       onOpenLogin: _openAccountSheet,
+      authSync: _authSync,
     );
   }
 
@@ -1159,6 +1171,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       store: widget.store,
     ).whenComplete(() {
       _accountSheetOpen = false;
+      if (mounted) {
+        _onAuthStateChanged();
+      }
     });
   }
 
@@ -1201,24 +1216,31 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       hasPro: _hasPro,
       isSignedIn: _authSync.isSignedIn,
       onOpenLogin: _openAccountSheet,
+      authSync: _authSync,
     );
   }
 
-  Future<void> _openBunchEdit() async {
-    if (_selectedNoteIds.isEmpty) return;
+  Future<void> _openBunchEdit([Set<String>? visibleIds]) async {
+    final targetIds = visibleIds != null
+        ? _selectedNoteIds.intersection(visibleIds)
+        : Set<String>.from(_selectedNoteIds);
+    if (targetIds.isEmpty) return;
     final changed = await showBunchEditSheet(
       context: context,
       store: widget.store,
-      selectedNoteIds: Set<String>.from(_selectedNoteIds),
+      selectedNoteIds: targetIds,
     );
     if (changed == true && mounted) {
       setState(() => _selectedNoteIds.clear());
     }
   }
 
-  Future<void> _deleteSelectedBunch() async {
-    if (_selectedNoteIds.isEmpty) return;
-    final ids = _selectedNoteIds.toList(growable: false);
+  Future<void> _deleteSelectedBunch([Set<String>? visibleIds]) async {
+    final targetIds = visibleIds != null
+        ? _selectedNoteIds.intersection(visibleIds)
+        : Set<String>.from(_selectedNoteIds);
+    if (targetIds.isEmpty) return;
+    final ids = targetIds.toList(growable: false);
     final confirmed = await showDeleteNoteConfirmDialog(
       context: context,
       count: ids.length,
@@ -1317,7 +1339,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             IconButton(
               key: const Key('bunch_edit_btn'),
               tooltip: 'Bunch Edit',
-              onPressed: _openBunchEdit,
+              onPressed: () => _openBunchEdit(visibleIds),
               icon: const Icon(
                 Icons.edit_note_rounded,
                 size: 21,
@@ -1327,7 +1349,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             IconButton(
               key: const Key('bunch_delete_btn'),
               tooltip: 'Bunch Delete',
-              onPressed: _deleteSelectedBunch,
+              onPressed: () => _deleteSelectedBunch(visibleIds),
               icon: const Icon(
                 Icons.delete_outline_rounded,
                 size: 20,
@@ -1457,6 +1479,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   if (!_isSearching) {
                     _searchController.clear();
                     _searchQuery = '';
+                    _selectedNoteIds.clear();
                   }
                 });
               },
@@ -1522,7 +1545,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             controller: _searchController,
             autofocus: true,
             style: TextStyle(color: inkPrimary),
-            onChanged: (v) => setState(() => _searchQuery = v),
+            onChanged: (v) => setState(() {
+              _searchQuery = v;
+              _selectedNoteIds.clear();
+            }),
             decoration: InputDecoration(
               hintText: 'Search public notes or collections...',
               prefixIcon: const Icon(Icons.search_rounded, size: 20),
@@ -1569,6 +1595,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       case HomeCategoryTab.vault:
         return VaultView(
           store: widget.store,
+          searchQuery: _isSearching ? _searchQuery : '',
           onTapNote: (note) => showNoteEditorSheet(
             context: context,
             store: widget.store,
@@ -1576,6 +1603,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             hasPro: _hasPro,
             isSignedIn: _authSync.isSignedIn,
             onOpenLogin: _openAccountSheet,
+            authSync: _authSync,
           ),
           onMenuNote: _showNoteQuickActions,
           onAddVaultNote: _openNewNoteEditor,
@@ -1610,12 +1638,19 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       children: [
         NotesFilterAndViewBar(
           statusFilter: _allFilter,
-          onStatusChanged: (f) => setState(() => _allFilter = f),
+          onStatusChanged: (f) => setState(() {
+            _allFilter = f;
+            _selectedNoteIds.clear();
+          }),
           totalCount: widget.store.totalPublicCount,
           inboxCount: widget.store.unreviewedCount,
           laterCount: widget.store.unimportantCount,
           contentFilter: _contentFilter,
-          onContentChanged: (f) => setState(() => _contentFilter = f),
+          onContentChanged: (f) => setState(() {
+            _contentFilter = f;
+            _selectedNoteIds.clear();
+          }),
+          allTypesCount: searchFilteredBase.length,
           pointsCount: pointsCount,
           checklistCount: checklistCount,
           plainCount: plainCount,
@@ -1708,7 +1743,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       children: [
         NotesFilterAndViewBar(
           contentFilter: _contentFilter,
-          onContentChanged: (f) => setState(() => _contentFilter = f),
+          onContentChanged: (f) => setState(() {
+            _contentFilter = f;
+            _selectedNoteIds.clear();
+          }),
+          allTypesCount: searchImp.length,
           pointsCount: pointsCount,
           checklistCount: checklistCount,
           plainCount: plainCount,
@@ -1804,7 +1843,12 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildCollectionsGrid() {
-    final cols = widget.store.collections;
+    final q = _searchQuery.trim().toLowerCase();
+    final cols = q.isEmpty
+        ? widget.store.collections
+        : widget.store.collections
+            .where((c) => c.name.toLowerCase().contains(q))
+            .toList();
     final cardBg = AppColors.surfaceCardOf(context);
     final borderSubtle = AppColors.borderSubtleOf(context);
     final inkPrimary = AppColors.inkPrimaryOf(context);
@@ -1890,6 +1934,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
               MaterialPageRoute(
                 builder: (_) => CollectionDetailScreen(
                   store: widget.store,
+                  authSync: _authSync,
                   collection: col,
                   hasPro: _hasPro,
                   isSignedIn: _authSync.isSignedIn,
@@ -2079,7 +2124,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ],
           selected: {_triageBucket},
           onSelectionChanged: (set) {
-            setState(() => _triageBucket = set.first);
+            setState(() {
+              _triageBucket = set.first;
+              _selectedNoteIds.clear();
+            });
           },
         ),
         const SizedBox(height: 14),
@@ -2662,9 +2710,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 key: const Key('nav_notes_btn'),
                 icon: Icons.sticky_note_2_outlined,
                 activeIcon: Icons.sticky_note_2_rounded,
-                selected: _bottomView == _BottomView.notesHome,
+                selected: _bottomView == _BottomView.notesHome &&
+                    _selectedTopTab != HomeCategoryTab.impNotes,
                 tooltip: 'Notes',
-                onTap: () => _navigateToSection(bottomView: _BottomView.notesHome),
+                onTap: () => _navigateToSection(
+                  bottomView: _BottomView.notesHome,
+                  topTab: HomeCategoryTab.allNotes,
+                ),
               ),
               _BottomNavIcon(
                 key: const Key('nav_slide_btn'),

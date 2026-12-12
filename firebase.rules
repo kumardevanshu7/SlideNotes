@@ -83,14 +83,17 @@ service cloud.firestore {
             'name',
             'emoji',
             'colorId',
-            'createdAt'
+            'createdAt',
+            'updatedAt'
           ])
           && isNonEmptyStr(request.resource.data.id, 128)
           && request.resource.data.id == collectionId
           && isNonEmptyStr(request.resource.data.name, 80)
           && isStr(request.resource.data.emoji, 16)
           && isNonEmptyStr(request.resource.data.colorId, 32)
-          && isNonEmptyStr(request.resource.data.createdAt, 64);
+          && isNonEmptyStr(request.resource.data.createdAt, 64)
+          && (!('updatedAt' in request.resource.data)
+              || isNonEmptyStr(request.resource.data.updatedAt, 64));
 
         // Required so deleting a Collection removes it cleanly in cloud sync
         allow delete: if isOwner(userId);

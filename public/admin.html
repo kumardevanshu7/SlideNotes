@@ -1089,7 +1089,13 @@
       syncBtn.textContent = syncLive ? "Syncing Cashfree..." : "Refreshing...";
       try {
         const data = await callAdminApi(
-          syncLive ? "/api/admin-payments?sync=1" : "/api/admin-payments"
+          "/api/admin-payments",
+          syncLive
+            ? {
+                method: "POST",
+                body: JSON.stringify({ action: "sync_pending" }),
+              }
+            : {}
         );
         adminData = data;
         renderOverview(data);

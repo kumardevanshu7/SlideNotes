@@ -36,12 +36,15 @@ class AppBrandingService {
         _lastAppliedPro = target;
         return false;
       }
-      _lastAppliedPro = target;
       final changed = await _channel.invokeMethod<bool>(
         'setLauncherIconPro',
         {'isPro': target},
       );
-      return changed == true;
+      if (changed == true) {
+        _lastAppliedPro = target;
+        return true;
+      }
+      return false;
     } catch (_) {
       return false;
     }

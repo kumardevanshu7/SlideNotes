@@ -96,6 +96,7 @@ class NotesFilterAndViewBar extends StatelessWidget {
 
   final NoteContentFilter contentFilter;
   final ValueChanged<NoteContentFilter> onContentChanged;
+  final int? allTypesCount;
   final int pointsCount;
   final int checklistCount;
   final int plainCount;
@@ -118,12 +119,13 @@ class NotesFilterAndViewBar extends StatelessWidget {
     this.laterCount = 0,
     required this.contentFilter,
     required this.onContentChanged,
+    this.allTypesCount,
     required this.pointsCount,
     required this.checklistCount,
     required this.plainCount,
     required this.viewMode,
     required this.onViewModeChanged,
-    this.hasPro = true,
+    this.hasPro = false,
     this.onProFeatureRequested,
     this.isReorderMode = false,
     this.onToggleReorder,
@@ -217,8 +219,8 @@ class NotesFilterAndViewBar extends StatelessWidget {
                 onSelected: onContentChanged,
                 itemBuilder: (_) {
                   final counts = {
-                    NoteContentFilter.all:
-                        pointsCount + checklistCount + plainCount,
+                    NoteContentFilter.all: allTypesCount ??
+                        (pointsCount + checklistCount + plainCount),
                     NoteContentFilter.points: pointsCount,
                     NoteContentFilter.checklist: checklistCount,
                     NoteContentFilter.plain: plainCount,

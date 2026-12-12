@@ -26,6 +26,7 @@ class VaultView extends StatefulWidget {
   final ValueChanged<StickyNote> onTapNote;
   final ValueChanged<StickyNote> onMenuNote;
   final VoidCallback onAddVaultNote;
+  final String searchQuery;
 
   const VaultView({
     super.key,
@@ -33,6 +34,7 @@ class VaultView extends StatefulWidget {
     required this.onTapNote,
     required this.onMenuNote,
     required this.onAddVaultNote,
+    this.searchQuery = '',
   });
 
   @override
@@ -51,10 +53,14 @@ class _VaultViewState extends State<VaultView>
 
   late final AnimationController _shakeController;
   Timer? _lockoutTicker;
+  Timer? _submitTimer;
+  String? _lastAccountUid;
 
   @override
   void initState() {
     super.initState();
+    _lastAccountUid = widget.store.activeAccountUid;
+    widget.store.addListener(_onStoreChanged);
     _shakeController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 340),
@@ -62,8 +68,28 @@ class _VaultViewState extends State<VaultView>
     _syncLockoutTimer();
   }
 
+  void _onStoreChanged() {
+    if (!mounted) return;
+    final uidChanged = _lastAccountUid != widget.store.activeAccountUid;
+    final lockedDuringChange = !widget.store.isVaultUnlocked &&
+        _pinFlowMode != _PinFlowMode.unlock &&
+        widget.store.hasVaultPin;
+    if (uidChanged || lockedDuringChange) {
+      _submitTimer?.cancel();
+      _lastAccountUid = widget.store.activeAccountUid;
+      setState(() {
+        _pinFlowMode = _PinFlowMode.unlock;
+        _enteredPin = '';
+        _firstSetupPin = null;
+        _errorText = null;
+      });
+    }
+  }
+
   @override
   void dispose() {
+    widget.store.removeListener(_onStoreChanged);
+    _submitTimer?.cancel();
     _lockoutTicker?.cancel();
     _shakeController.dispose();
     super.dispose();
@@ -101,12 +127,14 @@ class _VaultViewState extends State<VaultView>
     });
 
     if (_enteredPin.length == _activeTargetLen) {
-      Future.delayed(const Duration(milliseconds: 90), _submitPin);
+      _submitTimer?.cancel();
+      _submitTimer = Timer(const Duration(milliseconds: 90), _submitPin);
     }
   }
 
   void _onBackspace() {
     if (_isBusy || _enteredPin.isEmpty) return;
+    _submitTimer?.cancel();
     HapticFeedback.selectionClick();
     setState(() {
       _enteredPin = _enteredPin.substring(0, _enteredPin.length - 1);
@@ -116,6 +144,7 @@ class _VaultViewState extends State<VaultView>
 
   Future<void> _submitPin() async {
     if (!mounted || _isBusy) return;
+    if (_enteredPin.length != _activeTargetLen) return;
     setState(() => _isBusy = true);
 
     try {
@@ -150,7 +179,8 @@ class _VaultViewState extends State<VaultView>
       }
 
       if (_pinFlowMode == _PinFlowMode.verifyOldBeforeChange) {
-        final ok = await widget.store.checkPinOnly(_enteredPin);
+        // Use verifyVaultPin (not checkPinOnly) so decrypted Vault data stays loaded before PIN re-encryption
+        final ok = await widget.store.verifyVaultPin(_enteredPin);
         if (!mounted) return;
         if (ok) {
           setState(() {
@@ -178,6 +208,11 @@ class _VaultViewState extends State<VaultView>
       } else {
         _syncLockoutTimer();
         _triggerError(_buildWrongPinMessage());
+        setState(() => _enteredPin = '');
+      }
+    } catch (e) {
+      if (mounted) {
+        _triggerError(e.toString().replaceFirst('StateError: ', ''));
         setState(() => _enteredPin = '');
       }
     } finally {
@@ -257,6 +292,52 @@ class _VaultViewState extends State<VaultView>
       );
     }
 
+    if (widget.store.pinMetaCorrupted ||
+        (widget.store.hasEncryptedVaultOnDisk && !widget.store.hasVaultPin)) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.warning_amber_rounded,
+                size: 42,
+                color: AppColors.unimpCoral,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Vault PIN Metadata Unreadable',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.inkPrimaryOf(context),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'An encrypted Vault exists on this device, but its PIN metadata was damaged. To prevent accidental data loss, creating a new PIN is blocked unless you reset the Vault.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: AppColors.inkSecondaryOf(context),
+                ),
+              ),
+              const SizedBox(height: 16),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.unimpCoral,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: _confirmForgotPinReset,
+                child: const Text('Reset Vault & Erase Contents'),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
     if (!widget.store.hasVaultPin ||
         _pinFlowMode == _PinFlowMode.createNew ||
         _pinFlowMode == _PinFlowMode.confirmNew) {
@@ -294,8 +375,21 @@ class _VaultViewState extends State<VaultView>
       );
     }
 
-    final vaultNotes = widget.store.vaultNotes;
-    final vaultPasswords = widget.store.vaultPasswords;
+    final q = widget.searchQuery.trim().toLowerCase();
+    final vaultNotes = q.isEmpty
+        ? widget.store.vaultNotes
+        : widget.store.vaultNotes
+            .where((n) =>
+                n.title.toLowerCase().contains(q) ||
+                n.content.toLowerCase().contains(q))
+            .toList();
+    final vaultPasswords = q.isEmpty
+        ? widget.store.vaultPasswords
+        : widget.store.vaultPasswords
+            .where((p) =>
+                p.title.toLowerCase().contains(q) ||
+                p.subtitle.toLowerCase().contains(q))
+            .toList();
     final softBg = AppColors.surfaceSoftOf(context);
     final canvasBg = AppColors.canvasOf(context);
     final inkPrimary = AppColors.inkPrimaryOf(context);
@@ -327,6 +421,11 @@ class _VaultViewState extends State<VaultView>
             collectionLabel: widget.store.collectionName(note.collectionId),
             onTap: () => widget.onTapNote(note),
             onMenuTap: () => widget.onMenuNote(note),
+            onToggleChecklistLine: (lineIdx) {
+              final nextContent =
+                  NotePointParser.toggleChecklistLine(note.content, lineIdx);
+              widget.store.updateNote(note.copyWith(content: nextContent));
+            },
           ),
     ];
 
@@ -533,15 +632,29 @@ class _VaultViewState extends State<VaultView>
               ),
             ),
           )
+        else if (widget.store.viewMode == NotesViewMode.list)
+          Expanded(
+            child: ListView.separated(
+              padding: const EdgeInsets.only(top: 4, bottom: 96),
+              itemCount: gridItems.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, index) => gridItems[index],
+            ),
+          )
         else
           Expanded(
             child: GridView.builder(
               padding: const EdgeInsets.only(top: 4, bottom: 96),
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 2,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: widget.store.viewMode == NotesViewMode.grid3
+                    ? 3
+                    : widget.store.viewMode == NotesViewMode.grid1
+                        ? 1
+                        : 2,
                 crossAxisSpacing: 14,
                 mainAxisSpacing: 16,
-                childAspectRatio: 0.86,
+                childAspectRatio:
+                    widget.store.viewMode == NotesViewMode.grid1 ? 2.2 : 0.86,
               ),
               itemCount: gridItems.length,
               itemBuilder: (context, index) => gridItems[index],

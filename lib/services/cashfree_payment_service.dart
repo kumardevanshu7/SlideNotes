@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'app_branding_service.dart';
 import 'auth_sync_service.dart';
 
 class CashfreeOrderSession {
@@ -62,6 +65,23 @@ abstract class CashfreePaymentBackend {
   Future<CashfreeVerifyResult> verifyOrder({required String orderId});
 }
 
+Map<String, dynamic> _safeDecodeJsonMap(String raw, int statusCode) {
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is Map<String, dynamic>) {
+      return decoded;
+    }
+    if (decoded is Map) {
+      return Map<String, dynamic>.from(decoded);
+    }
+    throw Exception('Unexpected server response ($statusCode)');
+  } on FormatException {
+    throw Exception(
+      'Payment server returned an unexpected response (HTTP $statusCode). Please retry.',
+    );
+  }
+}
+
 class VercelCashfreeBackend implements CashfreePaymentBackend {
   static const String baseApiUrl = 'https://slidenotes.vercel.app/api';
 
@@ -77,10 +97,18 @@ class VercelCashfreeBackend implements CashfreePaymentBackend {
       final uri = Uri.parse('$baseApiUrl/$path');
       final req = await client.postUrl(uri);
       req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+      try {
+        final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
+        if (idToken != null && idToken.trim().isNotEmpty) {
+          req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+        }
+      } catch (_) {
+        // Ignore if FirebaseAuth is not initialized (e.g. unit tests)
+      }
       req.add(utf8.encode(jsonEncode(body)));
       final res = await req.close().timeout(const Duration(seconds: 20));
       final raw = await utf8.decodeStream(res);
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final decoded = _safeDecodeJsonMap(raw, res.statusCode);
       if (res.statusCode >= 400 || decoded['ok'] == false) {
         throw Exception(
           decoded['error']?.toString() ?? 'Request failed (${res.statusCode})',
@@ -156,14 +184,69 @@ class CashfreePaymentService {
 
   static const MethodChannel _channel =
       MethodChannel('com.arigatolabs.slide_notes/branding');
+  static const String _pendingOrderPrefKey = 'slide_notes_pending_cf_order_v1';
+  static const int _pendingTtlMs = 24 * 60 * 60 * 1000;
 
   static CashfreePaymentBackend backend = const VercelCashfreeBackend();
   static String? _pendingOrderId;
+  static String? _pendingOwnerUid;
+  static int _pendingCreatedAtMs = 0;
 
   static String? get pendingOrderId => _pendingOrderId;
 
-  static void setPendingOrder(String? orderId) {
-    _pendingOrderId = orderId;
+  static Future<void> setPendingOrder(
+    String? orderId, {
+    String? ownerUid,
+  }) async {
+    final trimmed = orderId?.trim();
+    if (trimmed == null || trimmed.isEmpty) {
+      _pendingOrderId = null;
+      _pendingOwnerUid = null;
+      _pendingCreatedAtMs = 0;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.remove(_pendingOrderPrefKey);
+      } catch (_) {}
+      return;
+    }
+    _pendingOrderId = trimmed;
+    _pendingOwnerUid = ownerUid?.trim();
+    _pendingCreatedAtMs = DateTime.now().millisecondsSinceEpoch;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _pendingOrderPrefKey,
+        jsonEncode({
+          'orderId': _pendingOrderId,
+          'ownerUid': _pendingOwnerUid,
+          'createdAtMs': _pendingCreatedAtMs,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  static Future<void> _hydratePendingIfNeeded() async {
+    if (_pendingOrderId != null && _pendingOrderId!.isNotEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_pendingOrderPrefKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+      final oid = decoded['orderId']?.toString().trim() ?? '';
+      final uid = decoded['ownerUid']?.toString().trim();
+      final createdAtMs = (decoded['createdAtMs'] as num?)?.toInt() ?? 0;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (oid.isEmpty ||
+          createdAtMs <= 0 ||
+          (nowMs - createdAtMs) > _pendingTtlMs) {
+        await prefs.remove(_pendingOrderPrefKey);
+        return;
+      }
+      _pendingOrderId = oid;
+      _pendingOwnerUid = uid;
+      _pendingCreatedAtMs = createdAtMs;
+    } catch (_) {}
   }
 
   static Future<bool> openInAppCheckout(String checkoutUrl) async {
@@ -187,7 +270,7 @@ class CashfreePaymentService {
       uid: user.uid,
       tierId: tierId,
     );
-    _pendingOrderId = session.orderId;
+    await setPendingOrder(session.orderId, ownerUid: user.uid);
     return session;
   }
 
@@ -196,8 +279,20 @@ class CashfreePaymentService {
     AuthSyncService? authSync,
   }) async {
     final result = await backend.verifyOrder(orderId: orderId);
+    if (result.paid ||
+        result.refunded ||
+        const {
+          'FAILED',
+          'CANCELLED',
+          'EXPIRED',
+          'USER_DROPPED',
+          'TERMINATED',
+          'VOID',
+        }.contains(result.status.toUpperCase())) {
+      await setPendingOrder(null);
+    }
     if (result.paid) {
-      _pendingOrderId = null;
+      await AppBrandingService.markPendingProCelebration();
       await authSync?.refreshProEntitlement(silent: false);
     }
     return result;
@@ -205,10 +300,79 @@ class CashfreePaymentService {
 
   static Future<bool> verifyPendingOrderOnResume(
       AuthSyncService authSync) async {
+    await _hydratePendingIfNeeded();
     final id = _pendingOrderId;
     if (id == null || id.isEmpty) return false;
+    final currentUid = authSync.user?.uid;
+    if (currentUid == null ||
+        (_pendingOwnerUid != null &&
+            _pendingOwnerUid!.isNotEmpty &&
+            _pendingOwnerUid != currentUid)) {
+      await setPendingOrder(null);
+      return false;
+    }
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (_pendingCreatedAtMs > 0 && (nowMs - _pendingCreatedAtMs) > _pendingTtlMs) {
+      await setPendingOrder(null);
+      return false;
+    }
     final res = await verifyOrderAndSync(orderId: id, authSync: authSync);
     return res.paid;
+  }
+
+  static Future<Map<String, dynamic>> fetchAdminDashboardJson({
+    required String idToken,
+    int limit = 500,
+  }) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final uri = Uri.parse(
+        '${VercelCashfreeBackend.baseApiUrl}/admin-payments?limit=$limit',
+      );
+      final req = await client.getUrl(uri);
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      final res = await req.close().timeout(const Duration(seconds: 20));
+      final raw = await utf8.decodeStream(res);
+      final decoded = _safeDecodeJsonMap(raw, res.statusCode);
+      if (res.statusCode >= 400 || decoded['ok'] == false) {
+        throw Exception(
+          decoded['error']?.toString() ??
+              'Admin API failed (${res.statusCode})',
+        );
+      }
+      return decoded;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  static Future<Map<String, dynamic>> postAdminAction({
+    required String idToken,
+    required Map<String, dynamic> body,
+  }) async {
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final uri =
+          Uri.parse('${VercelCashfreeBackend.baseApiUrl}/admin-payments');
+      final req = await client.postUrl(uri);
+      req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $idToken');
+      req.add(utf8.encode(jsonEncode(body)));
+      final res = await req.close().timeout(const Duration(seconds: 20));
+      final raw = await utf8.decodeStream(res);
+      final decoded = _safeDecodeJsonMap(raw, res.statusCode);
+      if (res.statusCode >= 400 || decoded['ok'] == false) {
+        throw Exception(
+          decoded['error']?.toString() ??
+              'Admin action failed (${res.statusCode})',
+        );
+      }
+      return decoded;
+    } finally {
+      client.close(force: true);
+    }
   }
 
   static Future<bool> adminCompleteRefund({
@@ -240,7 +404,7 @@ class CashfreePaymentService {
       );
       final res = await req.close().timeout(const Duration(seconds: 20));
       final raw = await utf8.decodeStream(res);
-      final decoded = jsonDecode(raw) as Map<String, dynamic>;
+      final decoded = _safeDecodeJsonMap(raw, res.statusCode);
       return res.statusCode < 400 && decoded['refunded'] == true;
     } finally {
       client.close(force: true);

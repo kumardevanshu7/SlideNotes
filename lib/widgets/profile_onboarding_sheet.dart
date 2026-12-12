@@ -30,21 +30,29 @@ const List<String> kGenderOptions = [
 Future<bool?> showProfileOnboardingSheet({
   required BuildContext context,
   required AuthSyncService authSync,
+  bool allowCancel = false,
 }) {
   return showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
-    isDismissible: false,
-    enableDrag: false,
+    isDismissible: allowCancel,
+    enableDrag: allowCancel,
     backgroundColor: Colors.transparent,
-    builder: (ctx) => _ProfileOnboardingSheet(authSync: authSync),
+    builder: (ctx) => _ProfileOnboardingSheet(
+      authSync: authSync,
+      allowCancel: allowCancel,
+    ),
   );
 }
 
 class _ProfileOnboardingSheet extends StatefulWidget {
   final AuthSyncService authSync;
+  final bool allowCancel;
 
-  const _ProfileOnboardingSheet({required this.authSync});
+  const _ProfileOnboardingSheet({
+    required this.authSync,
+    this.allowCancel = false,
+  });
 
   @override
   State<_ProfileOnboardingSheet> createState() =>
@@ -99,8 +107,14 @@ class _ProfileOnboardingSheetState extends State<_ProfileOnboardingSheet> {
       gender: _gender,
       profession: _profession,
     );
-    if (ok && mounted) {
+    if (!mounted) return;
+    if (ok) {
       Navigator.of(context).pop(true);
+    } else {
+      setState(() {
+        _error = widget.authSync.lastError ??
+            'Could not save your profile right now. Please try again.';
+      });
     }
   }
 
@@ -145,14 +159,31 @@ class _ProfileOnboardingSheetState extends State<_ProfileOnboardingSheet> {
                       ),
                     ),
                     const SizedBox(height: 18),
-                    Text(
-                      'Complete Your Profile',
-                      style: TextStyle(
-                        fontSize: 21,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.4,
-                        color: inkPrimary,
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            widget.allowCancel
+                                ? 'Edit Your Profile'
+                                : 'Complete Your Profile',
+                            style: TextStyle(
+                              fontSize: 21,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.4,
+                              color: inkPrimary,
+                            ),
+                          ),
+                        ),
+                        if (widget.allowCancel)
+                          IconButton(
+                            key: const Key('onboard_close_btn'),
+                            onPressed: busy
+                                ? null
+                                : () => Navigator.of(context).pop(false),
+                            icon: Icon(Icons.close_rounded, color: inkSecondary),
+                            tooltip: 'Close',
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 4),
                     Text(

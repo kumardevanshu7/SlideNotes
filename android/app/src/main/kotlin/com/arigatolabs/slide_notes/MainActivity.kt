@@ -494,7 +494,7 @@ class MainActivity : FlutterActivity() {
 
     private fun wrapWithKeystore(plainBase64: String): String {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            return "RAW:$plainBase64"
+            throw UnsupportedOperationException("Android Keystore AES requires API 23+")
         }
         val plainBytes = Base64.decode(plainBase64, Base64.NO_WRAP)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -509,9 +509,6 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun unwrapWithKeystore(wrappedPayload: String): String {
-        if (wrappedPayload.startsWith("RAW:")) {
-            return wrappedPayload.removePrefix("RAW:")
-        }
         if (!wrappedPayload.startsWith("AKS1:")) {
             throw IllegalArgumentException("Unknown wrapped key format")
         }

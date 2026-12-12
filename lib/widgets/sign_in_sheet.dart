@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import 'vault_pin_dialog.dart';
 
 /// Proper English 1–2 day reminder popup encouraging local-only users to create
 /// an encrypted backup so they never lose notes if they switch or reset phones.
@@ -83,6 +84,7 @@ Future<void> showBackupReminderDialog({
               ),
             ),
             onPressed: () {
+              store.snoozeBackupReminder();
               Navigator.of(ctx).pop();
               showBackupSheet(context: context, store: store);
             },
@@ -94,7 +96,9 @@ Future<void> showBackupReminderDialog({
         ],
       );
     },
-  );
+  ).whenComplete(() {
+    store.snoozeBackupReminder();
+  });
 }
 
 Future<void> showBackupSheet({
@@ -120,6 +124,8 @@ class _BackupSheet extends StatefulWidget {
 
 class _BackupSheetState extends State<_BackupSheet> {
   final TextEditingController _exportPassController = TextEditingController();
+  final TextEditingController _exportConfirmPassController =
+      TextEditingController();
   final TextEditingController _importPayloadController =
       TextEditingController();
   final TextEditingController _importPassController = TextEditingController();
@@ -132,6 +138,7 @@ class _BackupSheetState extends State<_BackupSheet> {
   @override
   void dispose() {
     _exportPassController.dispose();
+    _exportConfirmPassController.dispose();
     _importPayloadController.dispose();
     _importPassController.dispose();
     super.dispose();
@@ -139,9 +146,24 @@ class _BackupSheetState extends State<_BackupSheet> {
 
   Future<void> _exportBackup() async {
     final pass = _exportPassController.text.trim();
+    final confirm = _exportConfirmPassController.text.trim();
     if (pass.length < 4) {
       setState(() => _error = 'Enter a backup passphrase (min 4 characters).');
       return;
+    }
+    if (confirm.isNotEmpty && pass != confirm) {
+      setState(() => _error = 'Passphrases do not match.');
+      return;
+    }
+    if (!widget.store.isVaultUnlocked &&
+        (widget.store.hasVaultPin ||
+            widget.store.hasEncryptedVaultOnDisk ||
+            widget.store.vaultCount > 0)) {
+      await ensureVaultUnlockedWithPrompt(
+        context: context,
+        store: widget.store,
+      );
+      if (!mounted) return;
     }
     setState(() {
       _isBusy = true;
@@ -157,7 +179,7 @@ class _BackupSheetState extends State<_BackupSheet> {
           content: Text(
             widget.store.isVaultUnlocked
                 ? 'Encrypted backup (including Vault) copied!'
-                : 'Encrypted backup copied (unlock Vault first to include Vault items).',
+                : 'Encrypted backup copied (Vault remained locked and was excluded).',
           ),
         ),
       );
@@ -178,12 +200,20 @@ class _BackupSheetState extends State<_BackupSheet> {
           () => _error = 'Paste your encrypted backup and enter its passphrase.');
       return;
     }
+    if (!widget.store.isVaultUnlocked &&
+        (widget.store.hasVaultPin || widget.store.hasEncryptedVaultOnDisk)) {
+      await ensureVaultUnlockedWithPrompt(
+        context: context,
+        store: widget.store,
+      );
+      if (!mounted) return;
+    }
     setState(() {
       _isBusy = true;
       _error = null;
     });
     try {
-      final count = await widget.store.importEncryptedBackup(
+      final result = await widget.store.importEncryptedBackupDetailed(
         payload,
         pass,
         replaceExisting: _replaceOnRestore,
@@ -191,7 +221,13 @@ class _BackupSheetState extends State<_BackupSheet> {
       if (!mounted) return;
       Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Restored $count items from encrypted backup.')),
+        SnackBar(
+          content: Text(
+            result.vaultSkippedLocked
+                ? 'Restored ${result.importedCount} public items (Vault items skipped while Vault is locked).'
+                : 'Restored ${result.importedCount} items from encrypted backup.',
+          ),
+        ),
       );
     } catch (_) {
       if (mounted) {
@@ -312,6 +348,26 @@ class _BackupSheetState extends State<_BackupSheet> {
                     style: TextStyle(color: inkPrimary),
                     decoration: InputDecoration(
                       hintText: 'Choose a passphrase (min 4 chars)',
+                      filled: true,
+                      fillColor: softBg,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 13,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const Key('backup_export_confirm_field'),
+                    controller: _exportConfirmPassController,
+                    obscureText: true,
+                    style: TextStyle(color: inkPrimary),
+                    decoration: InputDecoration(
+                      hintText: 'Confirm passphrase',
                       filled: true,
                       fillColor: softBg,
                       contentPadding: const EdgeInsets.symmetric(

@@ -58,15 +58,31 @@ class _BunchEditSheetState extends State<_BunchEditSheet> {
     }
 
     setState(() => _applying = true);
-    await widget.store.batchUpdateNotes(
-      widget.selectedNoteIds,
-      colorId: _selectedColorId,
-      collectionId: _selectedCollectionId,
-      importance: _selectedImportance,
-      moveToVault: _moveToVault,
-    );
-    if (!mounted) return;
-    Navigator.of(context).pop(true);
+    try {
+      await widget.store.batchUpdateNotes(
+        widget.selectedNoteIds,
+        colorId: _selectedColorId,
+        collectionId: _selectedCollectionId,
+        importance: _selectedImportance,
+        moveToVault: _moveToVault,
+      );
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e.toString().replaceFirst('StateError: ', ''),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _applying = false);
+      }
+    }
   }
 
   @override

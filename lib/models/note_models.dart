@@ -54,14 +54,16 @@ class NoteCollection {
   final String emoji;
   final String colorId;
   final DateTime createdAt;
+  final DateTime updatedAt;
 
-  const NoteCollection({
+  NoteCollection({
     required this.id,
     required this.name,
     required this.emoji,
     required this.colorId,
     required this.createdAt,
-  });
+    DateTime? updatedAt,
+  }) : updatedAt = updatedAt ?? createdAt;
 
   IconData get iconData => CollectionIcons.resolve(emoji);
 
@@ -71,6 +73,7 @@ class NoteCollection {
     String? emoji,
     String? colorId,
     DateTime? createdAt,
+    DateTime? updatedAt,
   }) {
     return NoteCollection(
       id: id ?? this.id,
@@ -78,6 +81,7 @@ class NoteCollection {
       emoji: emoji ?? this.emoji,
       colorId: colorId ?? this.colorId,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
     );
   }
 
@@ -88,6 +92,7 @@ class NoteCollection {
       'emoji': emoji,
       'colorId': colorId,
       'createdAt': createdAt.toIso8601String(),
+      'updatedAt': updatedAt.toIso8601String(),
     };
   }
 
@@ -97,6 +102,9 @@ class NoteCollection {
         ? rawId
         : 'col_rec_${DateTime.now().microsecondsSinceEpoch}';
     final rawName = json['name']?.toString().trim();
+    final created =
+        DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
+            DateTime.now();
     return NoteCollection(
       id: id,
       name: (rawName != null && rawName.isNotEmpty) ? rawName : 'Notes',
@@ -104,9 +112,9 @@ class NoteCollection {
           ? json['emoji'].toString()
           : '📝',
       colorId: json['colorId']?.toString() ?? 'cloud',
-      createdAt:
-          DateTime.tryParse(json['createdAt']?.toString() ?? '') ??
-              DateTime.now(),
+      createdAt: created,
+      updatedAt:
+          DateTime.tryParse(json['updatedAt']?.toString() ?? '') ?? created,
     );
   }
 }
@@ -302,7 +310,7 @@ class NotePointLine {
 class NotePointParser {
   NotePointParser._();
 
-  static final RegExp _bulletRegex = RegExp(r'^[-*•]\s*(.*)$');
+  static final RegExp _bulletRegex = RegExp(r'^(?:[-*]\s+|•\s*)(.*)$');
   static final RegExp _numberedRegex = RegExp(r'^(\d+[.)])\s+(.*)$');
   static final RegExp _checkRegex = RegExp(r'^\[([ xX])\](?:\s+(.*))?$');
 

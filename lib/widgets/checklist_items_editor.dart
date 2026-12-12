@@ -39,7 +39,8 @@ class ChecklistItemsEditor extends StatefulWidget {
 
   static final RegExp _checkLineRegex =
       RegExp(r'^\s*\[([ xX])\](?:\s+(.*))?$');
-  static final RegExp _bulletPrefixRegex = RegExp(r'^\s*[-*•]\s*(.*)$');
+  static final RegExp _bulletPrefixRegex =
+      RegExp(r'^\s*(?:[-*]\s+|•\s*)(.*)$');
 
   /// Converts plain/bullet/checklist content into normalized `[ ] ` / `[x] ` lines.
   static String normalizeAsChecklist(String raw) {
@@ -85,6 +86,7 @@ class ChecklistItemsEditor extends StatefulWidget {
 
 class _ChecklistItemsEditorState extends State<ChecklistItemsEditor> {
   final List<ChecklistLineData> _items = [];
+  final TextEditingController _leadingController = TextEditingController();
   String _leadingPlainText = '';
   bool _syncingOut = false;
 
@@ -109,6 +111,7 @@ class _ChecklistItemsEditorState extends State<ChecklistItemsEditor> {
   @override
   void dispose() {
     widget.contentController.removeListener(_onExternalChange);
+    _leadingController.dispose();
     for (final item in _items) {
       item.dispose();
     }
@@ -146,6 +149,9 @@ class _ChecklistItemsEditorState extends State<ChecklistItemsEditor> {
     }
 
     _leadingPlainText = leading.join('\n');
+    if (_leadingController.text != _leadingPlainText) {
+      _leadingController.text = _leadingPlainText;
+    }
     if (_items.isEmpty) {
       _items.add(ChecklistLineData(checked: false, text: ''));
     }
@@ -153,6 +159,7 @@ class _ChecklistItemsEditorState extends State<ChecklistItemsEditor> {
 
   void _syncBackToController() {
     _syncingOut = true;
+    _leadingPlainText = _leadingController.text;
     final serialized = <String>[];
     if (_leadingPlainText.trim().isNotEmpty) {
       serialized.add(_leadingPlainText.trim());
@@ -212,13 +219,23 @@ class _ChecklistItemsEditorState extends State<ChecklistItemsEditor> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (_leadingPlainText.trim().isNotEmpty) ...[
-          Text(
-            _leadingPlainText,
+        if (_leadingPlainText.trim().isNotEmpty ||
+            _leadingController.text.isNotEmpty) ...[
+          TextField(
+            key: const Key('check_leading_plain_field'),
+            controller: _leadingController,
+            maxLines: null,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => _syncBackToController(),
             style: TextStyle(
               fontSize: widget.textSize - 1,
               color: p.mutedColor,
               height: 1.4,
+            ),
+            decoration: const InputDecoration(
+              isDense: true,
+              contentPadding: EdgeInsets.zero,
+              border: InputBorder.none,
             ),
           ),
           const SizedBox(height: 8),
@@ -280,7 +297,36 @@ class _ChecklistItemsEditorState extends State<ChecklistItemsEditor> {
                     textCapitalization: TextCapitalization.sentences,
                     textInputAction: TextInputAction.next,
                     maxLines: null,
-                    onChanged: (_) => _syncBackToController(),
+                    onChanged: (value) {
+                      if (value.contains('\n')) {
+                        final parts = value.split('\n');
+                        _items[i].controller.text = parts.first;
+                        _items[i].controller.selection =
+                            TextSelection.collapsed(
+                          offset: parts.first.length,
+                        );
+                        var insertPos = i;
+                        for (var k = 1; k < parts.length; k++) {
+                          final clean = parts[k].trim();
+                          if (clean.isEmpty && k < parts.length - 1) continue;
+                          insertPos++;
+                          _items.insert(
+                            insertPos,
+                            ChecklistLineData(checked: false, text: clean),
+                          );
+                        }
+                        setState(() {});
+                        _syncBackToController();
+                        final focusTarget = insertPos;
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted && focusTarget < _items.length) {
+                            _items[focusTarget].focusNode.requestFocus();
+                          }
+                        });
+                        return;
+                      }
+                      _syncBackToController();
+                    },
                     onSubmitted: (_) => _addItem(afterIndex: i),
                     style: TextStyle(
                       fontSize: widget.textSize,

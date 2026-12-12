@@ -96,19 +96,23 @@ class _ProInvoiceModalState extends State<_ProInvoiceModal> {
   }
 
   String _orderIdFor(ProEntitlement ent) =>
-      (ent.lastOrderId?.isNotEmpty ?? false)
-          ? ent.lastOrderId!
-          : 'SN-PRO-${ent.email.hashCode.abs()}';
+      (ent.lastOrderId?.trim().isNotEmpty ?? false)
+          ? ent.lastOrderId!.trim()
+          : FirebaseAuthSyncBackend.deterministicFallbackOrderId(ent.email);
 
   String get _orderId => _orderIdFor(_selectedEntitlement);
+
+  bool get _hasVerifiableOrderId =>
+      _selectedEntitlement.lastOrderId?.trim().isNotEmpty ?? false;
 
   bool get _isRefunded =>
       _selectedEntitlement.status.toLowerCase() == 'refunded' ||
       _refundReq?.status == 'refunded';
 
   bool get _within7Days {
+    if (!_hasVerifiableOrderId) return false;
     final bought = _selectedEntitlement.grantedAt;
-    if (bought == null) return true;
+    if (bought == null) return false;
     return DateTime.now().difference(bought).inHours <= 7 * 24;
   }
 
@@ -122,13 +126,21 @@ class _ProInvoiceModalState extends State<_ProInvoiceModal> {
   Future<void> _loadRefundStatus() async {
     final auth = widget.authSync;
     if (auth == null) return;
+    final requestedOrderId = _orderId;
     setState(() => _loadingRefund = true);
-    final req = await auth.fetchMyRefundRequest(_orderId);
-    if (!mounted) return;
-    setState(() {
-      _refundReq = req;
-      _loadingRefund = false;
-    });
+    RefundRequestRecord? req;
+    try {
+      req = await auth.fetchMyRefundRequest(requestedOrderId);
+    } catch (_) {
+      req = null;
+    } finally {
+      if (mounted && _orderId == requestedOrderId) {
+        setState(() {
+          _refundReq = req;
+          _loadingRefund = false;
+        });
+      }
+    }
   }
 
   Future<void> _openRequestRefundSheet() async {

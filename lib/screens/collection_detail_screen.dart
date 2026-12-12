@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../models/note_models.dart';
+import '../services/auth_sync_service.dart';
 import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
@@ -19,6 +20,7 @@ class CollectionDetailScreen extends StatefulWidget {
   final bool hasPro;
   final VoidCallback? onOpenLogin;
   final bool isSignedIn;
+  final AuthSyncService? authSync;
   final ValueChanged<NoteCollection>? onEditCollection;
 
   const CollectionDetailScreen({
@@ -29,6 +31,7 @@ class CollectionDetailScreen extends StatefulWidget {
     this.hasPro = false,
     this.onOpenLogin,
     this.isSignedIn = false,
+    this.authSync,
     this.onEditCollection,
   });
 
@@ -41,6 +44,17 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
   bool _isReorderMode = false;
   final Set<String> _selectedNoteIds = {};
 
+  bool get _isSignedIn => widget.authSync?.isSignedIn ?? widget.isSignedIn;
+
+  bool get _hasPro =>
+      widget.authSync != null
+          ? ProAccess.hasPro(
+              widget.authSync?.user,
+              hasPaidPlan: widget.authSync?.hasPaidPlan ?? false,
+              adminForceFree: widget.store.adminForceFree,
+            )
+          : widget.hasPro;
+
   void _triggerPro(ProFeature feature) {
     showProFeatureDialog(
       context: context,
@@ -48,16 +62,18 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
       onOpenLogin: widget.onOpenLogin,
       onViewPlans: () => showProPlanSheet(
         context: context,
-        hasPro: widget.hasPro,
+        hasPro: _hasPro,
         store: widget.store,
+        user: widget.authSync?.user,
+        authSync: widget.authSync,
         onOpenLogin: widget.onOpenLogin,
       ),
-      isSignedIn: widget.isSignedIn,
+      isSignedIn: _isSignedIn,
     );
   }
 
   void _handleLongPressNote(StickyNote note) {
-    if (!widget.hasPro) {
+    if (!_hasPro) {
       _triggerPro(ProFeature.bunchSelect);
       return;
     }
@@ -82,27 +98,30 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
       context: context,
       store: widget.store,
       existingNote: note,
-      hasPro: widget.hasPro,
-      isSignedIn: widget.isSignedIn,
+      hasPro: _hasPro,
+      isSignedIn: _isSignedIn,
       onOpenLogin: widget.onOpenLogin,
+      authSync: widget.authSync,
     );
   }
 
-  Future<void> _openBunchEdit() async {
-    if (_selectedNoteIds.isEmpty) return;
+  Future<void> _openBunchEdit(Set<String> visibleIds) async {
+    final activeIds = _selectedNoteIds.intersection(visibleIds);
+    if (activeIds.isEmpty) return;
     final changed = await showBunchEditSheet(
       context: context,
       store: widget.store,
-      selectedNoteIds: Set<String>.from(_selectedNoteIds),
+      selectedNoteIds: activeIds,
     );
     if (changed == true && mounted) {
       setState(() => _selectedNoteIds.clear());
     }
   }
 
-  Future<void> _deleteSelectedBunch() async {
-    if (_selectedNoteIds.isEmpty) return;
-    final ids = _selectedNoteIds.toList(growable: false);
+  Future<void> _deleteSelectedBunch(Set<String> visibleIds) async {
+    final activeIds = _selectedNoteIds.intersection(visibleIds);
+    if (activeIds.isEmpty) return;
+    final ids = activeIds.toList(growable: false);
     final confirmed = await showDeleteNoteConfirmDialog(
       context: context,
       count: ids.length,
@@ -171,7 +190,7 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
 
   void _pinSelectedBunch(List<StickyNote> visibleNotes, String colName) {
     if (_selectedNoteIds.isEmpty) return;
-    if (!widget.hasPro) {
+    if (!_hasPro) {
       _triggerPro(ProFeature.pinNotes);
       return;
     }
@@ -185,11 +204,11 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
     for (final n in selected) {
       if (allPinned) {
         if (n.pinnedInCollection) {
-          widget.store.toggleCollectionPin(n.id, hasPro: widget.hasPro);
+          widget.store.toggleCollectionPin(n.id, hasPro: _hasPro);
           changed++;
         }
       } else if (!n.pinnedInCollection) {
-        final st = widget.store.toggleCollectionPin(n.id, hasPro: widget.hasPro);
+        final st = widget.store.toggleCollectionPin(n.id, hasPro: _hasPro);
         if (st == PinToggleStatus.pinned) {
           changed++;
         } else {
@@ -271,7 +290,7 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                             : 'Pin in Collection ($colPinCount/${NotesStore.maxProCollectionPins})',
                       ),
                     ),
-                    if (!widget.hasPro) ...[
+                    if (!_hasPro) ...[
                       const SizedBox(width: 6),
                       const ProBadgePill(compact: true),
                     ],
@@ -281,7 +300,7 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                   Navigator.pop(ctx);
                   final st = widget.store.toggleCollectionPin(
                     note.id,
-                    hasPro: widget.hasPro,
+                    hasPro: _hasPro,
                   );
                   _handleCollectionPinStatus(st, activeCol.name);
                 },
@@ -295,9 +314,10 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                     context: context,
                     store: widget.store,
                     existingNote: note,
-                    hasPro: widget.hasPro,
-                    isSignedIn: widget.isSignedIn,
+                    hasPro: _hasPro,
+                    isSignedIn: _isSignedIn,
                     onOpenLogin: widget.onOpenLogin,
+                    authSync: widget.authSync,
                   );
                 },
               ),
@@ -453,6 +473,10 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
         builder: (_) => SlideNotesScreen(
           store: widget.store,
           initialCollectionId: collectionId,
+          authSync: widget.authSync,
+          hasPro: _hasPro,
+          isSignedIn: _isSignedIn,
+          onOpenLogin: widget.onOpenLogin,
           onViewImpNotes: () {
             Navigator.of(context).pop();
             widget.onJumpToImp?.call();
@@ -470,9 +494,15 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
     final inkSecondary = AppColors.inkSecondaryOf(context);
     final inkMuted = AppColors.inkMutedOf(context);
 
+    final listenable = widget.authSync != null
+        ? Listenable.merge([widget.store, widget.authSync!])
+        : widget.store;
+
     return AnimatedBuilder(
-      animation: widget.store,
+      animation: listenable,
       builder: (context, _) {
+        final hasPro = _hasPro;
+        final isSignedIn = _isSignedIn;
         final activeCol =
             widget.store.collectionById(widget.collection.id) ??
                 widget.collection;
@@ -503,7 +533,7 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                 key: const Key('collection_add_note_fab'),
                 tooltip: 'Add note to ${activeCol.name}',
                 onPressed: () {
-                  if (!widget.hasPro) {
+                  if (!hasPro) {
                     _triggerPro(ProFeature.collectionAddNote);
                     return;
                   }
@@ -511,13 +541,14 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                     context: context,
                     store: widget.store,
                     initialCollectionId: activeCol.id,
-                    hasPro: widget.hasPro,
-                    isSignedIn: widget.isSignedIn,
+                    hasPro: hasPro,
+                    isSignedIn: isSignedIn,
                     onOpenLogin: widget.onOpenLogin,
+                    authSync: widget.authSync,
                   );
                 },
               ),
-              if (!widget.hasPro)
+              if (!hasPro)
                 const Positioned(
                   top: -6,
                   right: -4,
@@ -621,13 +652,17 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                   child: NotesFilterAndViewBar(
                     contentFilter: _contentFilter,
-                    onContentChanged: (f) => setState(() => _contentFilter = f),
+                    onContentChanged: (f) => setState(() {
+                      _contentFilter = f;
+                      _selectedNoteIds.clear();
+                    }),
+                    allTypesCount: allNotes.length,
                     pointsCount: pointsCount,
                     checklistCount: checklistCount,
                     plainCount: plainCount,
                     viewMode: widget.store.viewMode,
                     onViewModeChanged: (m) => widget.store.setViewMode(m),
-                    hasPro: widget.hasPro,
+                    hasPro: hasPro,
                     onProFeatureRequested: _triggerPro,
                     isReorderMode: _isReorderMode,
                     onToggleReorder: (v) => setState(() {
@@ -636,7 +671,7 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                     }),
                   ),
                 ),
-                if (_selectedNoteIds.isNotEmpty)
+                if (activeSelectedCount > 0)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                     child: Container(
@@ -710,7 +745,7 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                           ),
                           IconButton(
                             tooltip: 'Bunch Edit',
-                            onPressed: _openBunchEdit,
+                            onPressed: () => _openBunchEdit(visibleIds),
                             icon: const Icon(
                               Icons.edit_note_rounded,
                               size: 20,
@@ -719,7 +754,7 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                           ),
                           IconButton(
                             tooltip: 'Bunch Delete',
-                            onPressed: _deleteSelectedBunch,
+                            onPressed: () => _deleteSelectedBunch(visibleIds),
                             icon: const Icon(
                               Icons.delete_outline_rounded,
                               size: 20,
@@ -770,7 +805,7 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                                 Text(
                                   _contentFilter != NoteContentFilter.all
                                       ? 'Switch Type filter back to All Types.'
-                                      : widget.hasPro
+                                      : hasPro
                                           ? 'Tap the + button below to create a sticky note in this collection.'
                                           : 'Pro members can create notes directly inside a collection.',
                                   textAlign: TextAlign.center,
@@ -791,8 +826,8 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                             viewMode: widget.store.viewMode,
                             showStackBackOnFirst: true,
                             isReorderMode: _isReorderMode,
-                            isSelectionMode: _selectedNoteIds.isNotEmpty,
-                            hasPro: widget.hasPro,
+                            isSelectionMode: activeSelectedCount > 0,
+                            hasPro: hasPro,
                             pinByCollection: true,
                             selectedNoteIds: _selectedNoteIds,
                             onTapNote: _handleTapNote,

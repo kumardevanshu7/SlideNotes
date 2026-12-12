@@ -79,11 +79,42 @@ class NotesStore extends ChangeNotifier {
   final Set<String> _deletedNoteIds = {};
 
   Timer? _persistTimer;
+  Future<void>? _activeIo;
   List<int>? _inMemoryMasterKey;
   String? _activeAccountUid;
   String? _inMemoryGuestClaimedBy;
+  bool _pinMetaCorrupted = false;
+  final ValueNotifier<bool> darkModeNotifier = ValueNotifier<bool>(true);
   final Map<String, _AccountWorkspaceSnapshot> _memoryWorkspaces = {};
   Future<void>? _workspaceSwitchInFlight;
+
+  Future<T> _enqueueIo<T>(Future<T> Function() action) async {
+    final prev = _activeIo;
+    final gate = Completer<void>();
+    final myFuture = gate.future;
+    _activeIo = myFuture;
+    try {
+      if (prev != null) {
+        try {
+          await prev;
+        } catch (_) {}
+      }
+      return await action();
+    } finally {
+      if (identical(_activeIo, myFuture)) {
+        _activeIo = null;
+      }
+      gate.complete();
+    }
+  }
+
+  @override
+  void dispose() {
+    _persistTimer?.cancel();
+    _persistTimer = null;
+    darkModeNotifier.dispose();
+    super.dispose();
+  }
 
   String? get activeAccountUid => _activeAccountUid;
 
@@ -177,6 +208,13 @@ class NotesStore extends ChangeNotifier {
   List<NoteCollection> get collections => List.unmodifiable(_collections);
 
   bool get hasVaultPin => _pinHashB64 != null && _pinSaltB64 != null;
+  bool get pinMetaCorrupted => _pinMetaCorrupted;
+  bool get hasEncryptedVaultOnDisk {
+    if (_prefs == null) return false;
+    final blob = _prefs!.getString(_k(_vaultBlobKey));
+    return blob != null && blob.isNotEmpty;
+  }
+
   int get pinLength => _pinLength;
   bool get isVaultUnlocked => _vaultUnlocked;
   bool get isDarkMode => _isDarkMode;
@@ -238,7 +276,7 @@ class NotesStore extends ChangeNotifier {
     _deletedNoteIds.removeAll(notes);
     if (_deletedCollectionIds.length != beforeCols ||
         _deletedNoteIds.length != beforeNotes) {
-      unawaited(_writePublicNow());
+      unawaited(_writePublicNow(targetUid: _activeAccountUid));
     }
   }
 
@@ -410,11 +448,14 @@ class NotesStore extends ChangeNotifier {
 
   int get todayActiveSeconds => _dailySeconds[dayKeyFor(DateTime.now())] ?? 0;
 
+  static DateTime _subtractCalendarDays(DateTime dt, int days) =>
+      DateTime(dt.year, dt.month, dt.day - days);
+
   int get weekActiveSeconds {
     final now = DateTime.now();
     var sum = 0;
     for (var i = 0; i < 7; i++) {
-      final key = dayKeyFor(now.subtract(Duration(days: i)));
+      final key = dayKeyFor(_subtractCalendarDays(now, i));
       sum += _dailySeconds[key] ?? 0;
     }
     return sum;
@@ -426,7 +467,7 @@ class NotesStore extends ChangeNotifier {
   List<int> lastNDaysActiveSeconds(int days) {
     final now = DateTime.now();
     return List.generate(days, (idx) {
-      final d = now.subtract(Duration(days: days - 1 - idx));
+      final d = _subtractCalendarDays(now, days - 1 - idx);
       return _dailySeconds[dayKeyFor(d)] ?? 0;
     });
   }
@@ -440,10 +481,10 @@ class NotesStore extends ChangeNotifier {
     var streak = 0;
     var cursor = _isDayActive(dayKeyFor(todayOnly))
         ? todayOnly
-        : todayOnly.subtract(const Duration(days: 1));
+        : _subtractCalendarDays(todayOnly, 1);
     while (_isDayActive(dayKeyFor(cursor))) {
       streak++;
-      cursor = cursor.subtract(const Duration(days: 1));
+      cursor = _subtractCalendarDays(cursor, 1);
       if (streak > 3650) break;
     }
     return streak;
@@ -498,7 +539,7 @@ class NotesStore extends ChangeNotifier {
 
   void _pruneOldStats() {
     if (_dailyActions.length <= 180 && _dailySeconds.length <= 180) return;
-    final cutoff = DateTime.now().subtract(const Duration(days: 150));
+    final cutoff = _subtractCalendarDays(DateTime.now(), 150);
     _dailyActions.removeWhere((k, _) {
       final dt = DateTime.tryParse(k);
       return dt != null && dt.isBefore(cutoff);
@@ -532,7 +573,7 @@ class NotesStore extends ChangeNotifier {
 
   List<StickyNote> smartDueDeckNotes({String? collectionId}) {
     final now = DateTime.now();
-    final base = _publicNotes.where((n) => !n.isDeleted);
+    final base = _activePublicIterable;
     final scoped = collectionId == null
         ? base
         : base.where((n) => n.collectionId == collectionId);
@@ -564,8 +605,7 @@ class NotesStore extends ChangeNotifier {
     bool unimportantOnly = false,
   }) {
     final now = DateTime.now();
-    final Iterable<StickyNote> base =
-        _publicNotes.where((n) => !n.isDeleted);
+    final Iterable<StickyNote> base = _activePublicIterable;
     final Iterable<StickyNote> scoped = collectionId == null
         ? base
         : base.where((n) => n.collectionId == collectionId);
@@ -644,6 +684,7 @@ class NotesStore extends ChangeNotifier {
 
     _purgeExpiredTrash(now);
     _normalizeCollectionReferences();
+    darkModeNotifier.value = _isDarkMode;
     notifyListeners();
   }
 
@@ -653,6 +694,7 @@ class NotesStore extends ChangeNotifier {
       try {
         final m = jsonDecode(raw) as Map<String, dynamic>;
         _isDarkMode = m['isDarkMode'] as bool? ?? true;
+        darkModeNotifier.value = _isDarkMode;
         _adminForceFree = m['adminForceFree'] as bool? ?? false;
         final modeStr = m['viewMode']?.toString();
         _viewMode = NotesViewMode.values.firstWhere(
@@ -683,12 +725,14 @@ class NotesStore extends ChangeNotifier {
     }
     if (allowV1Fallback) {
       _isDarkMode = _prefs!.getBool(_v1DarkModeKey) ?? true;
+      darkModeNotifier.value = _isDarkMode;
       _firstLaunchMs = _prefs!.getInt(_v1FirstLaunchKey) ?? nowMs;
       _lastPromptMs = _prefs!.getInt(_v1LastPromptKey) ?? 0;
     }
   }
 
   void _loadPinMeta() {
+    _pinMetaCorrupted = false;
     final raw = _prefs!.getString(_k(_pinMetaKey));
     if (raw == null) return;
     try {
@@ -699,7 +743,8 @@ class NotesStore extends ChangeNotifier {
       _failedPinAttempts = (m['fails'] as num?)?.toInt() ?? 0;
       _lockedUntilMs = (m['lockedUntilMs'] as num?)?.toInt() ?? 0;
     } catch (_) {
-      // Preserve raw key; don't delete PIN metadata silently
+      // Preserve raw key and flag corruption so Vault PIN isn't silently reset
+      _pinMetaCorrupted = true;
     }
   }
 
@@ -887,31 +932,50 @@ class NotesStore extends ChangeNotifier {
     }
   }
 
-  Future<List<int>> _getOrCreateMasterKey() async {
-    if (_inMemoryMasterKey != null) return _inMemoryMasterKey!;
-    if (_prefs == null) {
-      _inMemoryMasterKey = VaultCrypto.randomBytes(32);
+  Future<List<int>> _getOrCreateMasterKey({String? targetUid}) {
+    final uid = targetUid ?? _activeAccountUid;
+    if (_prefs == null) return _getOrCreateMasterKeyUnsafe(uid);
+    return _enqueueIo(() => _getOrCreateMasterKeyUnsafe(uid));
+  }
+
+  Future<List<int>> _getOrCreateMasterKeyUnsafe(String? uid) async {
+    if (_activeAccountUid == uid && _inMemoryMasterKey != null) {
       return _inMemoryMasterKey!;
     }
-    final wrapped = _prefs!.getString(_k(_wrappedKeyKey));
+    if (_prefs == null) {
+      final freshMem = VaultCrypto.randomBytes(32);
+      if (_activeAccountUid == uid) {
+        _inMemoryMasterKey = freshMem;
+      }
+      return freshMem;
+    }
+    final wrapped = _prefs!.getString(_scopedKey(_wrappedKeyKey, uid));
     if (wrapped != null && wrapped.isNotEmpty) {
       final plainB64 = await _securityBridge.unwrapKey(wrapped);
-      _inMemoryMasterKey = base64Decode(plainB64);
-      return _inMemoryMasterKey!;
+      final key = base64Decode(plainB64);
+      if (_activeAccountUid == uid) {
+        _inMemoryMasterKey = key;
+      }
+      return key;
     }
     final fresh = VaultCrypto.randomBytes(32);
     final newWrapped = await _securityBridge.wrapKey(base64Encode(fresh));
-    await _prefs!.setString(_k(_wrappedKeyKey), newWrapped);
-    _inMemoryMasterKey = fresh;
+    await _prefs!.setString(_scopedKey(_wrappedKeyKey, uid), newWrapped);
+    if (_activeAccountUid == uid) {
+      _inMemoryMasterKey = fresh;
+    }
     return fresh;
   }
 
   void _schedulePersistPublic() {
     onPublicDataChanged?.call();
     if (_prefs == null) return;
+    final uid = _activeAccountUid;
     _persistTimer?.cancel();
     _persistTimer = Timer(const Duration(milliseconds: 220), () {
-      _writePublicNow();
+      if (_activeAccountUid == uid) {
+        _writePublicNow(targetUid: uid);
+      }
     });
   }
 
@@ -919,12 +983,14 @@ class NotesStore extends ChangeNotifier {
     _persistTimer?.cancel();
     _persistTimer = null;
     if (_prefs == null) return;
-    await _writePublicNow();
-    await _writeSettingsNow();
+    final uid = _activeAccountUid;
+    await _writePublicNow(targetUid: uid);
+    await _writeSettingsNow(targetUid: uid);
   }
 
-  Future<void> _writePublicNow() async {
-    if (_prefs == null) return;
+  Future<void> _writePublicNow({String? targetUid}) {
+    if (_prefs == null) return Future<void>.value();
+    final uid = targetUid ?? _activeAccountUid;
     final payload = jsonEncode({
       'v': 2,
       'collections': _collections.map((c) => c.toJson()).toList(),
@@ -932,12 +998,20 @@ class NotesStore extends ChangeNotifier {
       'deletedCollectionIds': _deletedCollectionIds.toList(),
       'deletedNoteIds': _deletedNoteIds.toList(),
     });
-    await _prefs!.setString(_k(_publicDocKey), payload);
+    return _enqueueIo(() async {
+      await _prefs!.setString(_scopedKey(_publicDocKey, uid), payload);
+    });
   }
 
-  Future<void> _writeSettingsNow() async {
-    if (_prefs == null) return;
-    final payload = jsonEncode({
+  Future<void> _writeSettingsNow({String? targetUid}) {
+    if (_prefs == null) return Future<void>.value();
+    final uid = targetUid ?? _activeAccountUid;
+    final payload = _encodeSettingsPayload();
+    return _enqueueIo(() => _writeSettingsPayloadUnsafe(uid, payload));
+  }
+
+  String _encodeSettingsPayload() {
+    return jsonEncode({
       'isDarkMode': _isDarkMode,
       'adminForceFree': _adminForceFree,
       'viewMode': _viewMode.name,
@@ -948,40 +1022,63 @@ class NotesStore extends ChangeNotifier {
       'dailyActions': _dailyActions,
       'dailySeconds': _dailySeconds,
     });
-    await _prefs!.setString(_k(_settingsKey), payload);
   }
 
-  Future<void> _writePinMetaNow() async {
+  Future<void> _writeSettingsPayloadUnsafe(String? uid, String payload) async {
     if (_prefs == null) return;
-    if (_pinHashB64 == null || _pinSaltB64 == null) {
-      await _prefs!.remove(_k(_pinMetaKey));
-      return;
-    }
-    await _prefs!.setString(
-      _k(_pinMetaKey),
-      jsonEncode({
-        'hash': _pinHashB64,
-        'salt': _pinSaltB64,
-        'len': _pinLength,
-        'fails': _failedPinAttempts,
-        'lockedUntilMs': _lockedUntilMs,
-      }),
-    );
+    await _prefs!.setString(_scopedKey(_settingsKey, uid), payload);
   }
 
-  Future<void> _writeVaultEncryptedNow() async {
-    _cachedVaultCount =
-        _vaultNotes.where((n) => !n.isDeleted).length + _vaultPasswords.length;
-    if (_prefs == null) return;
-    final masterKey = await _getOrCreateMasterKey();
-    final payload = jsonEncode({
-      'v': 2,
-      'notes': _vaultNotes.map((n) => n.toJson()).toList(),
-      'passwords': _vaultPasswords.map((p) => p.toJson()).toList(),
+  Future<void> _writePinMetaNow({String? targetUid}) {
+    if (_prefs == null) return Future<void>.value();
+    final uid = targetUid ?? _activeAccountUid;
+    final hash = _pinHashB64;
+    final salt = _pinSaltB64;
+    final encoded = (hash == null || salt == null)
+        ? null
+        : jsonEncode({
+            'hash': hash,
+            'salt': salt,
+            'len': _pinLength,
+            'fails': _failedPinAttempts,
+            'lockedUntilMs': _lockedUntilMs,
+          });
+    return _enqueueIo(() async {
+      final key = _scopedKey(_pinMetaKey, uid);
+      if (encoded == null) {
+        await _prefs!.remove(key);
+      } else {
+        await _prefs!.setString(key, encoded);
+      }
     });
-    final encrypted = await VaultCrypto.encryptString(payload, masterKey);
-    await _prefs!.setString(_k(_vaultBlobKey), encrypted);
-    await _writeSettingsNow();
+  }
+
+  Future<void> _writeVaultEncryptedNow({String? targetUid}) {
+    final uid = targetUid ?? _activeAccountUid;
+    if (!_vaultUnlocked && _prefs != null) {
+      final existingBlob = _prefs!.getString(_scopedKey(_vaultBlobKey, uid));
+      if (existingBlob != null && existingBlob.isNotEmpty) {
+        throw StateError('Refusing to overwrite encrypted Vault while locked.');
+      }
+    }
+    final notesSnapshot = List<StickyNote>.from(_vaultNotes);
+    final passwordsSnapshot = List<VaultPasswordEntry>.from(_vaultPasswords);
+    _cachedVaultCount =
+        notesSnapshot.where((n) => !n.isDeleted).length +
+            passwordsSnapshot.length;
+    if (_prefs == null) return Future<void>.value();
+    final settingsPayload = _encodeSettingsPayload();
+    return _enqueueIo(() async {
+      final masterKey = await _getOrCreateMasterKeyUnsafe(uid);
+      final payload = jsonEncode({
+        'v': 2,
+        'notes': notesSnapshot.map((n) => n.toJson()).toList(),
+        'passwords': passwordsSnapshot.map((p) => p.toJson()).toList(),
+      });
+      final encrypted = await VaultCrypto.encryptString(payload, masterKey);
+      await _prefs!.setString(_scopedKey(_vaultBlobKey, uid), encrypted);
+      await _writeSettingsPayloadUnsafe(uid, settingsPayload);
+    });
   }
 
   String _nextId(String prefix) {
@@ -1011,6 +1108,7 @@ class NotesStore extends ChangeNotifier {
 
   void toggleDarkMode([bool? value]) {
     _isDarkMode = value ?? !_isDarkMode;
+    darkModeNotifier.value = _isDarkMode;
     unawaited(_writeSettingsNow());
     notifyListeners();
   }
@@ -1033,14 +1131,24 @@ class NotesStore extends ChangeNotifier {
         expectedAccountUid.trim() != _activeAccountUid) {
       return;
     }
-    final existingColMap = {for (final c in _collections) c.id: c};
+    final existingColIdx = {
+      for (var i = 0; i < _collections.length; i++) _collections[i].id: i,
+    };
     var changed = false;
 
     for (final rc in remoteCollections) {
       if (_deletedCollectionIds.contains(rc.id)) continue;
-      if (!existingColMap.containsKey(rc.id)) {
+      final idx = existingColIdx[rc.id];
+      if (idx == null) {
         _collections.add(rc);
+        existingColIdx[rc.id] = _collections.length - 1;
         changed = true;
+      } else {
+        final local = _collections[idx];
+        if (rc.updatedAt.isAfter(local.updatedAt)) {
+          _collections[idx] = rc;
+          changed = true;
+        }
       }
     }
 
@@ -1101,6 +1209,11 @@ class NotesStore extends ChangeNotifier {
     bool inVault = false,
     bool pinnedToLockScreen = false,
   }) {
+    if (inVault &&
+        !_vaultUnlocked &&
+        (hasVaultPin || hasEncryptedVaultOnDisk)) {
+      throw StateError('Vault must be unlocked before adding a Vault note.');
+    }
     final now = DateTime.now();
     final validCol = ensureValidCollection(collectionId);
     final targetList = inVault ? _vaultNotes : _publicNotes;
@@ -1179,6 +1292,9 @@ class NotesStore extends ChangeNotifier {
     if (pubIdx != -1) {
       if (_publicNotes[pubIdx].isDeleted) return false;
       if (cleaned.inVault) {
+        if (!_vaultUnlocked && (hasVaultPin || hasEncryptedVaultOnDisk)) {
+          return false;
+        }
         _publicNotes.removeAt(pubIdx);
         _deletedNoteIds.add(cleaned.id);
         _vaultNotes.insert(
@@ -1228,6 +1344,8 @@ class NotesStore extends ChangeNotifier {
       _publicNotes[pubIdx] = _publicNotes[pubIdx].copyWith(
         deletedAt: DateTime.now(),
         pinnedToLockScreen: false,
+        pinnedHome: false,
+        pinnedInCollection: false,
         updatedAt: DateTime.now(),
       );
       _schedulePersistPublic();
@@ -1251,8 +1369,17 @@ class NotesStore extends ChangeNotifier {
     final idx = _publicNotes.indexWhere((n) => n.id == id);
     if (idx == -1) return;
     _deletedNoteIds.remove(id);
-    _publicNotes[idx] = _publicNotes[idx].copyWith(
+    final note = _publicNotes[idx];
+    // Clear pin flags on restore if pin caps could be exceeded (always clear lock-screen pin)
+    final safePinnedHome =
+        note.pinnedHome && pinnedHomeCount() < maxFreeHomePins;
+    final safePinnedCol = note.pinnedInCollection &&
+        pinnedCollectionCount(note.collectionId) < maxProCollectionPins;
+    _publicNotes[idx] = note.copyWith(
       clearDeletedAt: true,
+      pinnedToLockScreen: false,
+      pinnedHome: safePinnedHome,
+      pinnedInCollection: safePinnedCol,
       updatedAt: DateTime.now(),
     );
     _schedulePersistPublic();
@@ -1307,6 +1434,7 @@ class NotesStore extends ChangeNotifier {
       }
     }
 
+    final now = DateTime.now();
     var changedVault = false;
     var changedPublic = false;
     for (var i = 0; i < reordered.length; i++) {
@@ -1314,12 +1442,18 @@ class NotesStore extends ChangeNotifier {
       final newOrder = sortedSlots[i];
       final pubIdx = _publicNotes.indexWhere((n) => n.id == noteId);
       if (pubIdx != -1) {
-        _publicNotes[pubIdx] = _publicNotes[pubIdx].copyWith(sortOrder: newOrder);
+        _publicNotes[pubIdx] = _publicNotes[pubIdx].copyWith(
+          sortOrder: newOrder,
+          updatedAt: now,
+        );
         changedPublic = true;
       } else if (_vaultUnlocked) {
         final vIdx = _vaultNotes.indexWhere((n) => n.id == noteId);
         if (vIdx != -1) {
-          _vaultNotes[vIdx] = _vaultNotes[vIdx].copyWith(sortOrder: newOrder);
+          _vaultNotes[vIdx] = _vaultNotes[vIdx].copyWith(
+            sortOrder: newOrder,
+            updatedAt: now,
+          );
           changedVault = true;
         }
       }
@@ -1338,6 +1472,9 @@ class NotesStore extends ChangeNotifier {
     String secretValue = '',
     String colorId = 'violet',
   }) {
+    if (!_vaultUnlocked && (hasVaultPin || hasEncryptedVaultOnDisk)) {
+      throw StateError('Vault must be unlocked before adding passwords.');
+    }
     final now = DateTime.now();
     final entry = VaultPasswordEntry(
       id: _nextId('vpwd'),
@@ -1357,6 +1494,7 @@ class NotesStore extends ChangeNotifier {
   }
 
   void updateVaultPassword(VaultPasswordEntry updated) {
+    if (!_vaultUnlocked) return;
     final index = _vaultPasswords.indexWhere((p) => p.id == updated.id);
     if (index == -1) return;
     _vaultPasswords[index] = updated.copyWith(updatedAt: DateTime.now());
@@ -1365,9 +1503,13 @@ class NotesStore extends ChangeNotifier {
   }
 
   void deleteVaultPassword(String id) {
+    if (!_vaultUnlocked) return;
+    final before = _vaultPasswords.length;
     _vaultPasswords.removeWhere((p) => p.id == id);
-    unawaited(_writeVaultEncryptedNow());
-    notifyListeners();
+    if (_vaultPasswords.length != before) {
+      unawaited(_writeVaultEncryptedNow());
+      notifyListeners();
+    }
   }
 
   SwipeRecord? classifyNote(String noteId, NoteImportance importance) {
@@ -1430,6 +1572,9 @@ class NotesStore extends ChangeNotifier {
           targetSet.contains(_publicNotes[i].id)) {
         _publicNotes[i] = _publicNotes[i].copyWith(
           deletedAt: now,
+          pinnedToLockScreen: false,
+          pinnedHome: false,
+          pinnedInCollection: false,
           updatedAt: now,
         );
         count++;
@@ -1458,7 +1603,10 @@ class NotesStore extends ChangeNotifier {
         collectionId != null ? ensureValidCollection(collectionId) : null;
     var count = 0;
 
-    if (moveToVault == true && _vaultUnlocked) {
+    if (moveToVault == true) {
+      if (!_vaultUnlocked) {
+        throw StateError('Vault must be unlocked before moving notes to Vault.');
+      }
       final toMove = <StickyNote>[];
       _publicNotes.removeWhere((n) {
         if (!n.isDeleted && targetSet.contains(n.id)) {
@@ -1565,6 +1713,9 @@ class NotesStore extends ChangeNotifier {
           _publicNotes[i].importance == NoteImportance.unimportant) {
         _publicNotes[i] = _publicNotes[i].copyWith(
           deletedAt: now,
+          pinnedToLockScreen: false,
+          pinnedHome: false,
+          pinnedInCollection: false,
           updatedAt: now,
         );
         count++;
@@ -1614,7 +1765,7 @@ class NotesStore extends ChangeNotifier {
   void updateCollection(NoteCollection updated) {
     final idx = _collections.indexWhere((c) => c.id == updated.id);
     if (idx == -1) return;
-    _collections[idx] = updated;
+    _collections[idx] = updated.copyWith(updatedAt: DateTime.now());
     _schedulePersistPublic();
     notifyListeners();
   }
@@ -1643,29 +1794,38 @@ class NotesStore extends ChangeNotifier {
     return true;
   }
 
-  Future<void> _setPinHashInternal(String pin) async {
+  Future<void> _setPinHashInternal(String pin, {String? targetUid}) async {
+    final uid = targetUid ?? _activeAccountUid;
     final salt = VaultCrypto.randomBytes(16);
     final hash = await VaultCrypto.derivePinHash(
       pin,
       salt,
       useIsolate: _useCryptoIsolate,
     );
+    if (_activeAccountUid != uid) return;
     _pinSaltB64 = base64Encode(salt);
     _pinHashB64 = base64Encode(hash);
     _pinLength = pin.length;
     _failedPinAttempts = 0;
     _lockedUntilMs = 0;
-    await _writePinMetaNow();
+    _pinMetaCorrupted = false;
+    await _writePinMetaNow(targetUid: uid);
   }
 
   Future<void> setVaultPin(String pin) async {
     if (!RegExp(r'^\d{4,6}$').hasMatch(pin)) {
       throw ArgumentError('PIN must be 4 to 6 digits');
     }
-    await _setPinHashInternal(pin);
-    await _getOrCreateMasterKey();
+    final hadExistingBlob = hasEncryptedVaultOnDisk;
+    if (hadExistingBlob && !_vaultUnlocked) {
+      throw StateError('Vault must be unlocked before changing PIN.');
+    }
+    final uid = _activeAccountUid;
+    await _setPinHashInternal(pin, targetUid: uid);
+    await _getOrCreateMasterKey(targetUid: uid);
+    if (_activeAccountUid != uid) return;
     _vaultUnlocked = true;
-    await _writeVaultEncryptedNow();
+    await _writeVaultEncryptedNow(targetUid: uid);
     notifyListeners();
   }
 
@@ -1674,6 +1834,7 @@ class NotesStore extends ChangeNotifier {
     if (isVaultLockedOut) return false;
     if (!RegExp(r'^\d{4,6}$').hasMatch(pin)) return false;
 
+    final uid = _activeAccountUid;
     final salt = base64Decode(_pinSaltB64!);
     final expected = base64Decode(_pinHashB64!);
     final actual = await VaultCrypto.derivePinHash(
@@ -1681,23 +1842,24 @@ class NotesStore extends ChangeNotifier {
       salt,
       useIsolate: _useCryptoIsolate,
     );
+    if (_activeAccountUid != uid) return false;
     final matches = VaultCrypto.constantTimeEquals(actual, expected);
     if (!matches) {
       _failedPinAttempts++;
       if (_failedPinAttempts >= 5) {
-        final exponent = _failedPinAttempts - 5;
+        final exponent = (_failedPinAttempts - 5).clamp(0, 10);
         final lockoutSecs = (30 * (1 << exponent)).clamp(30, 3600);
         _lockedUntilMs =
             DateTime.now().millisecondsSinceEpoch + lockoutSecs * 1000;
       }
-      await _writePinMetaNow();
+      await _writePinMetaNow(targetUid: uid);
       notifyListeners();
       return false;
     }
 
     _failedPinAttempts = 0;
     _lockedUntilMs = 0;
-    await _writePinMetaNow();
+    await _writePinMetaNow(targetUid: uid);
     return true;
   }
 
@@ -1766,6 +1928,7 @@ class NotesStore extends ChangeNotifier {
 
   /// Forgot-PIN recovery: permanently wipes encrypted Vault blob and resets PIN.
   Future<void> resetVaultCompletely() async {
+    final uid = _activeAccountUid;
     _vaultUnlocked = false;
     _vaultNotes = [];
     _vaultPasswords = [];
@@ -1775,12 +1938,15 @@ class NotesStore extends ChangeNotifier {
     _pinLength = 4;
     _failedPinAttempts = 0;
     _lockedUntilMs = 0;
+    _pinMetaCorrupted = false;
     _inMemoryMasterKey = null;
     if (_prefs != null) {
-      await _prefs!.remove(_k(_vaultBlobKey));
-      await _prefs!.remove(_k(_pinMetaKey));
-      await _prefs!.remove(_k(_wrappedKeyKey));
-      await _writeSettingsNow();
+      await _enqueueIo(() async {
+        await _prefs!.remove(_scopedKey(_vaultBlobKey, uid));
+        await _prefs!.remove(_scopedKey(_pinMetaKey, uid));
+        await _prefs!.remove(_scopedKey(_wrappedKeyKey, uid));
+      });
+      await _writeSettingsNow(targetUid: uid);
     }
     notifyListeners();
   }
@@ -1817,6 +1983,19 @@ class NotesStore extends ChangeNotifier {
     String passphrase, {
     required bool replaceExisting,
   }) async {
+    final detail = await importEncryptedBackupDetailed(
+      backupText,
+      passphrase,
+      replaceExisting: replaceExisting,
+    );
+    return detail.importedCount;
+  }
+
+  Future<BackupImportResult> importEncryptedBackupDetailed(
+    String backupText,
+    String passphrase, {
+    required bool replaceExisting,
+  }) async {
     final jsonStr = await VaultCrypto.decryptBackupWithPassphrase(
       backupText,
       passphrase.trim(),
@@ -1829,9 +2008,12 @@ class NotesStore extends ChangeNotifier {
     if (replaceExisting) {
       if (cols.isNotEmpty) _collections = cols;
       _publicNotes = notes;
+      _deletedCollectionIds.clear();
+      _deletedNoteIds.clear();
     } else {
       final existingColIds = _collections.map((c) => c.id).toSet();
       for (final c in cols) {
+        _deletedCollectionIds.remove(c.id);
         if (!existingColIds.contains(c.id)) {
           _collections.add(c);
           existingColIds.add(c.id);
@@ -1839,6 +2021,7 @@ class NotesStore extends ChangeNotifier {
       }
       final existingNoteIds = _publicNotes.map((n) => n.id).toSet();
       for (final n in notes) {
+        _deletedNoteIds.remove(n.id);
         if (!existingNoteIds.contains(n.id)) {
           _publicNotes.add(n);
           existingNoteIds.add(n.id);
@@ -1847,7 +2030,11 @@ class NotesStore extends ChangeNotifier {
     }
 
     var importedCount = notes.length;
-    if (_vaultUnlocked && decoded['vaultIncluded'] == true) {
+    final backupHasVault = decoded['vaultIncluded'] == true;
+    var vaultSkippedBecauseLocked = false;
+    if (backupHasVault && !_vaultUnlocked) {
+      vaultSkippedBecauseLocked = true;
+    } else if (_vaultUnlocked && backupHasVault) {
       final vNotes =
           _parseNotesTolerant(decoded['vaultNotes'], inVaultDefault: true);
       final rawPwds = decoded['vaultPasswords'];
@@ -1883,7 +2070,11 @@ class NotesStore extends ChangeNotifier {
     await _writePublicNow();
     await _writeSettingsNow();
     notifyListeners();
-    return importedCount;
+    return BackupImportResult(
+      importedCount: importedCount,
+      vaultIncludedInBackup: backupHasVault,
+      vaultSkippedLocked: vaultSkippedBecauseLocked,
+    );
   }
 
   void resetToDemo() {
@@ -1893,35 +2084,36 @@ class NotesStore extends ChangeNotifier {
   }
 
   List<NoteCollection> _defaultCollections() {
-    final now = DateTime.now();
+    // Use a fixed baseline epoch so user-edited cloud collections always win in mergeFromCloud
+    final seedEpoch = DateTime.utc(2024, 1, 1);
     return [
       NoteCollection(
         id: 'weekly_ideas',
         name: 'Weekly Ideas',
         emoji: 'ic_bulb',
         colorId: 'cloud',
-        createdAt: now.subtract(const Duration(days: 5)),
+        createdAt: seedEpoch,
       ),
       NoteCollection(
         id: 'creative_reels',
         name: 'Creative Reels',
         emoji: 'ic_movie',
         colorId: 'pink',
-        createdAt: now.subtract(const Duration(days: 4)),
+        createdAt: seedEpoch,
       ),
       NoteCollection(
         id: 'work_sprint',
         name: 'Work & Sprint',
         emoji: 'ic_bolt',
         colorId: 'violet',
-        createdAt: now.subtract(const Duration(days: 3)),
+        createdAt: seedEpoch,
       ),
       NoteCollection(
         id: 'personal_life',
         name: 'Personal',
         emoji: 'ic_leaf',
         colorId: 'butter',
-        createdAt: now.subtract(const Duration(days: 2)),
+        createdAt: seedEpoch,
       ),
     ];
   }
@@ -2098,13 +2290,16 @@ class NotesStore extends ChangeNotifier {
     final now = DateTime.now();
     final nowMs = now.millisecondsSinceEpoch;
 
-    // 1. Flush / snapshot current account state before clearing memory.
+    // 1. Flush / snapshot current account state and wait for all pending disk I/O
+    //    before mutating _activeAccountUid so in-flight writes never contaminate nextUid.
     if (_prefs == null) {
       _memoryWorkspaces[_bucketFor(prevUid)] = _captureSnapshot();
     } else {
-      await _writePublicNow();
-      await _writeSettingsNow();
-      await _writePinMetaNow();
+      await _writePublicNow(targetUid: prevUid);
+      await _writeSettingsNow(targetUid: prevUid);
+      await _writePinMetaNow(targetUid: prevUid);
+      final pending = _activeIo;
+      if (pending != null) await pending;
     }
 
     // Lock Vault & scrub decrypted secrets immediately on any account switch.
@@ -2252,9 +2447,11 @@ class NotesStore extends ChangeNotifier {
     _pinLength = 4;
     _failedPinAttempts = 0;
     _lockedUntilMs = 0;
+    _pinMetaCorrupted = false;
     _inMemoryMasterKey = null;
     if (!preserveTheme) {
       _isDarkMode = true;
+      darkModeNotifier.value = true;
     }
     _adminForceFree = false;
     _viewMode = NotesViewMode.grid2;
@@ -2312,6 +2509,7 @@ class NotesStore extends ChangeNotifier {
     _failedPinAttempts = snap.failedPinAttempts;
     _lockedUntilMs = snap.lockedUntilMs;
     _isDarkMode = snap.isDarkMode;
+    darkModeNotifier.value = _isDarkMode;
     _adminForceFree = snap.adminForceFree;
     _viewMode = snap.viewMode;
     _lastBackupAt = snap.lastBackupAt;
@@ -2369,5 +2567,17 @@ class _AccountWorkspaceSnapshot {
     required this.dailyActions,
     required this.dailySeconds,
     required this.unsavedActiveSeconds,
+  });
+}
+
+class BackupImportResult {
+  final int importedCount;
+  final bool vaultIncludedInBackup;
+  final bool vaultSkippedLocked;
+
+  const BackupImportResult({
+    required this.importedCount,
+    required this.vaultIncludedInBackup,
+    required this.vaultSkippedLocked,
   });
 }

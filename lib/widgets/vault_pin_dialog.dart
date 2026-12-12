@@ -1,4 +1,7 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../services/security_bridge.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 
@@ -10,15 +13,41 @@ Future<bool> ensureVaultUnlockedWithPrompt({
   required NotesStore store,
 }) async {
   if (store.isVaultUnlocked) return true;
+  if (store.pinMetaCorrupted ||
+      (store.hasEncryptedVaultOnDisk && !store.hasVaultPin)) {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Vault PIN Metadata Damaged'),
+        content: const Text(
+          'An encrypted Vault exists on this device, but its PIN metadata could not be read. Please open the Vault tab to reset it safely before adding new Vault items.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('OK'),
+          ),
+        ],
+      ),
+    );
+    return false;
+  }
   final needsSetup = !store.hasVaultPin;
-  final unlocked = await showDialog<bool>(
-    context: context,
-    barrierDismissible: true,
-    builder: (ctx) => needsSetup
-        ? _SetupVaultPinDialog(store: store)
-        : _UnlockVaultPinDialog(store: store),
-  );
-  return unlocked == true || store.isVaultUnlocked;
+  final bridge = SecurityBridge();
+  unawaited(bridge.pushSecureScreen());
+  try {
+    if (!context.mounted) return false;
+    final unlocked = await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => needsSetup
+          ? _SetupVaultPinDialog(store: store)
+          : _UnlockVaultPinDialog(store: store),
+    );
+    return unlocked == true || store.isVaultUnlocked;
+  } finally {
+    unawaited(bridge.popSecureScreen());
+  }
 }
 
 class _SetupVaultPinDialog extends StatefulWidget {
@@ -58,9 +87,21 @@ class _SetupVaultPinDialogState extends State<_SetupVaultPinDialog> {
       _saving = true;
       _error = null;
     });
-    await widget.store.setVaultPin(p1);
-    if (!mounted) return;
-    Navigator.of(context).pop(true);
+    try {
+      await widget.store.setVaultPin(p1);
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString().replaceFirst('StateError: ', '');
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _saving = false);
+      }
+    }
   }
 
   @override
@@ -77,9 +118,10 @@ class _SetupVaultPinDialogState extends State<_SetupVaultPinDialog> {
         'Create Vault PIN',
         style: TextStyle(fontWeight: FontWeight.w700, color: inkPrimary),
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
           const Text(
             'Enter a 4–6 digit PIN to lock encrypted notes inside your Vault.',
             style: TextStyle(fontSize: 13),
@@ -97,6 +139,7 @@ class _SetupVaultPinDialogState extends State<_SetupVaultPinDialog> {
             key: const Key('vault_setup_pin_field'),
             controller: _pinController,
             keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             obscureText: true,
             maxLength: 6,
             autofocus: true,
@@ -133,6 +176,7 @@ class _SetupVaultPinDialogState extends State<_SetupVaultPinDialog> {
             key: const Key('vault_setup_confirm_field'),
             controller: _confirmController,
             keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             obscureText: true,
             maxLength: 6,
             decoration: InputDecoration(
@@ -167,6 +211,7 @@ class _SetupVaultPinDialogState extends State<_SetupVaultPinDialog> {
             ),
           ],
         ],
+      ),
       ),
       actions: [
         TextButton(
@@ -222,17 +267,28 @@ class _UnlockVaultPinDialogState extends State<_UnlockVaultPinDialog> {
       _verifying = true;
       _error = null;
     });
-    final ok = await widget.store.verifyVaultPin(pin);
-    if (!mounted) return;
-    if (ok) {
-      Navigator.of(context).pop(true);
-    } else {
-      setState(() {
-        _verifying = false;
-        _error = widget.store.isVaultLockedOut
-            ? 'Too many attempts. Locked for ${widget.store.vaultLockoutRemainingSeconds}s.'
-            : 'Incorrect PIN. Please try again.';
-      });
+    try {
+      final ok = await widget.store.verifyVaultPin(pin);
+      if (!mounted) return;
+      if (ok) {
+        Navigator.of(context).pop(true);
+      } else {
+        setState(() {
+          _error = widget.store.isVaultLockedOut
+              ? 'Too many attempts. Locked for ${widget.store.vaultLockoutRemainingSeconds}s.'
+              : 'Incorrect PIN. Please try again.';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _error = e.toString().replaceFirst('StateError: ', '');
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _verifying = false);
+      }
     }
   }
 
@@ -260,9 +316,10 @@ class _UnlockVaultPinDialogState extends State<_UnlockVaultPinDialog> {
           ),
         ],
       ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
           Text(
             'Enter your ${widget.store.pinLength}-digit Vault PIN to move notes into Vault.',
             style: const TextStyle(fontSize: 13),
@@ -280,6 +337,7 @@ class _UnlockVaultPinDialogState extends State<_UnlockVaultPinDialog> {
             key: const Key('vault_unlock_pin_field'),
             controller: _pinController,
             keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             obscureText: true,
             maxLength: 6,
             autofocus: true,
@@ -316,6 +374,7 @@ class _UnlockVaultPinDialogState extends State<_UnlockVaultPinDialog> {
             ),
           ],
         ],
+      ),
       ),
       actions: [
         TextButton(

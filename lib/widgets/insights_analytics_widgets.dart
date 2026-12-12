@@ -609,7 +609,11 @@ class _WeeklyTimeBars extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: List.generate(secondsPerDay.length, (i) {
-        final d = now.subtract(Duration(days: secondsPerDay.length - 1 - i));
+        final d = DateTime(
+          now.year,
+          now.month,
+          now.day - (secondsPerDay.length - 1 - i),
+        );
         final val = secondsPerDay[i];
         final frac = (val / maxSecs).clamp(0.08, 1.0);
         return Expanded(
@@ -657,9 +661,13 @@ class _ActivityHeatmapGrid extends StatelessWidget {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final endOffset = DateTime.sunday - today.weekday;
-    final gridEnd = today.add(Duration(days: endOffset));
+    final gridEnd = DateTime(today.year, today.month, today.day + endOffset);
     const totalCells = weeks * daysPerWeek;
-    final gridStart = gridEnd.subtract(const Duration(days: totalCells - 1));
+    final gridStart = DateTime(
+      gridEnd.year,
+      gridEnd.month,
+      gridEnd.day - (totalCells - 1),
+    );
 
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -671,8 +679,11 @@ class _ActivityHeatmapGrid extends StatelessWidget {
             padding: const EdgeInsets.only(right: 4),
             child: Column(
               children: List.generate(daysPerWeek, (d) {
-                final cellDate =
-                    gridStart.add(Duration(days: w * daysPerWeek + d));
+                final cellDate = DateTime(
+                  gridStart.year,
+                  gridStart.month,
+                  gridStart.day + (w * daysPerWeek + d),
+                );
                 final isFuture = cellDate.isAfter(today);
                 final key = NotesStore.dayKeyFor(cellDate);
                 final count = isFuture ? 0 : (countsByDay[key] ?? 0);

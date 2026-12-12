@@ -424,23 +424,32 @@ class NotesGridSkeleton extends StatelessWidget {
         : (viewMode == NotesViewMode.grid3 ? 3 : 2);
     final aspect = cols == 1 ? 1.8 : (cols == 3 ? 0.72 : 0.90);
 
+    final grid = GridView.builder(
+      padding: const EdgeInsets.only(top: 2, bottom: 96),
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: cols,
+        crossAxisSpacing: cols == 3 ? 10 : 14,
+        mainAxisSpacing: cols == 3 ? 12 : 16,
+        childAspectRatio: aspect,
+      ),
+      itemCount: count,
+      itemBuilder: (context, i) => StickyNoteSkeletonCard(
+        colorId: _tintCycle[i % _tintCycle.length],
+        compact: cols == 3,
+      ),
+    );
+
+    if (_ShimmerScopeInherited.maybeOf(context) != null) {
+      return KeyedSubtree(
+        key: const Key('notes_grid_skeleton'),
+        child: grid,
+      );
+    }
+
     return ShimmerScope(
       key: const Key('notes_grid_skeleton'),
-      child: GridView.builder(
-        padding: const EdgeInsets.only(top: 2, bottom: 96),
-        physics: const NeverScrollableScrollPhysics(),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: cols,
-          crossAxisSpacing: cols == 3 ? 10 : 14,
-          mainAxisSpacing: cols == 3 ? 12 : 16,
-          childAspectRatio: aspect,
-        ),
-        itemCount: count,
-        itemBuilder: (context, i) => StickyNoteSkeletonCard(
-          colorId: _tintCycle[i % _tintCycle.length],
-          compact: cols == 3,
-        ),
-      ),
+      child: grid,
     );
   }
 }
@@ -455,13 +464,13 @@ class AppStartupSkeletonScreen extends StatelessWidget {
     final inkPrimary = AppColors.inkPrimaryOf(context);
     final softBg = AppColors.surfaceSoftOf(context);
 
-    return Scaffold(
+    return ShimmerScope(
+      child: Scaffold(
       key: const Key('startup_skeleton_screen'),
       backgroundColor: canvasBg,
       body: SafeArea(
-        child: ShimmerScope(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -533,7 +542,6 @@ class AppStartupSkeletonScreen extends StatelessWidget {
               ],
             ),
           ),
-        ),
       ),
       bottomNavigationBar: Container(
         height: 58,
@@ -547,19 +555,18 @@ class AppStartupSkeletonScreen extends StatelessWidget {
             ),
           ),
         ),
-        child: const ShimmerScope(
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              ShimmerBox(width: 26, height: 26, borderRadius: 8),
-              ShimmerBox(width: 26, height: 26, borderRadius: 8),
-              ShimmerBox(width: 26, height: 26, borderRadius: 8),
-              ShimmerBox(width: 26, height: 26, borderRadius: 8),
-              ShimmerBox(width: 26, height: 26, borderRadius: 8),
-            ],
-          ),
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
+            ShimmerBox(width: 26, height: 26, borderRadius: 8),
+            ShimmerBox(width: 26, height: 26, borderRadius: 8),
+            ShimmerBox(width: 26, height: 26, borderRadius: 8),
+            ShimmerBox(width: 26, height: 26, borderRadius: 8),
+            ShimmerBox(width: 26, height: 26, borderRadius: 8),
+          ],
         ),
       ),
+    ),
     );
   }
 }

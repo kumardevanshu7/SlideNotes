@@ -1631,6 +1631,9 @@ void main() {
         email: 'buyer@gmail.com',
         plan: 'monthly_30d',
         status: 'active',
+        amountInr: 9,
+        lastOrderId: 'sn_test_buyer_9',
+        grantedAt: DateTime.now(),
         expiresAt: DateTime.now().add(const Duration(days: 30)),
       );
 
@@ -2189,6 +2192,11 @@ class _FakeAuthSyncBackend implements AuthSyncBackend {
   @override
   Future<ProEntitlement?> fetchProEntitlement(AuthUserProfile user) async {
     return remoteEntitlement;
+  }
+
+  @override
+  Future<void> clearCachedPro(AuthUserProfile user) async {
+    remoteEntitlement = null;
   }
 
   @override

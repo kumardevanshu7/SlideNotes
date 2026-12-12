@@ -30,7 +30,7 @@ class _AdminConsoleSheet extends StatefulWidget {
 class _AdminConsoleSheetState extends State<_AdminConsoleSheet> {
   int _tabIndex = 0; // 0 = Payments, 1 = Refunds, 2 = Users
   bool _loading = true;
-  String? _busyRefundOrderId;
+  final Set<String> _busyRefundOrderIds = <String>{};
   String? _error;
   AdminDashboardSnapshot? _snapshot;
 
@@ -62,7 +62,8 @@ class _AdminConsoleSheetState extends State<_AdminConsoleSheet> {
   }
 
   Future<void> _acceptRefund(RefundRequestRecord req) async {
-    setState(() => _busyRefundOrderId = req.orderId);
+    if (_busyRefundOrderIds.contains(req.orderId)) return;
+    setState(() => _busyRefundOrderIds.add(req.orderId));
     try {
       await widget.authSync.adminAcceptRefundRequest(
         orderId: req.orderId,
@@ -84,12 +85,37 @@ class _AdminConsoleSheetState extends State<_AdminConsoleSheet> {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text('Failed: $e')));
     } finally {
-      if (mounted) setState(() => _busyRefundOrderId = null);
+      if (mounted) setState(() => _busyRefundOrderIds.remove(req.orderId));
     }
   }
 
   Future<void> _completeRefund(RefundRequestRecord req) async {
-    setState(() => _busyRefundOrderId = req.orderId);
+    if (_busyRefundOrderIds.contains(req.orderId)) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Mark Order as Refunded?'),
+        content: Text(
+          'This will revoke Pro access for ${req.email} (Order ${req.orderId}, ₹${req.amountInr}). Proceed?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.unimpCoral,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Mark Refunded'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busyRefundOrderIds.add(req.orderId));
     try {
       await widget.authSync.adminCompleteRefundRequest(
         req: req,
@@ -111,7 +137,7 @@ class _AdminConsoleSheetState extends State<_AdminConsoleSheet> {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text('Failed: $e')));
     } finally {
-      if (mounted) setState(() => _busyRefundOrderId = null);
+      if (mounted) setState(() => _busyRefundOrderIds.remove(req.orderId));
     }
   }
 
@@ -324,7 +350,7 @@ class _AdminConsoleSheetState extends State<_AdminConsoleSheet> {
       separatorBuilder: (_, __) => const SizedBox(height: 10),
       itemBuilder: (context, idx) {
         final r = requests[idx];
-        final isBusy = _busyRefundOrderId == r.orderId;
+        final isBusy = _busyRefundOrderIds.contains(r.orderId);
         final isRequested = r.status == 'requested';
         final isAccepted = r.status == 'accepted';
         final isDone = r.status == 'refunded';

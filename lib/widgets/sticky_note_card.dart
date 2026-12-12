@@ -565,18 +565,18 @@ class StickyNoteListTile extends StatelessWidget {
         ),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(17),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Container(
-                  width: 6,
-                  color: palette.foldColor,
-                ),
-                Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
-                  child: Column(
+          child: Stack(
+            children: [
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: 6,
+                child: ColoredBox(color: palette.foldColor),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 12, 14),
+                child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
@@ -854,13 +854,11 @@ class StickyNoteListTile extends StatelessWidget {
                     ],
                   ),
                 ),
-              ),
             ],
           ),
         ),
       ),
-    ),
-  );
+    );
   }
 }
 

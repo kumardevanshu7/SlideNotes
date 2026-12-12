@@ -62,6 +62,7 @@ class _ProPlanSheet extends StatefulWidget {
 
 class _ProPlanSheetState extends State<_ProPlanSheet> {
   bool _showConvertedProLogo = false;
+  bool _wasActivePro = false;
   Timer? _morphTimer;
 
   AuthUserProfile? get _effectiveUser => widget.authSync?.user ?? widget.user;
@@ -85,9 +86,10 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
   @override
   void initState() {
     super.initState();
+    _wasActivePro = _hasActivePro;
     // Smoothly showcase the Unpro Cyan mascot converting to the Crowned Purple Pro logo
     // when Pro is active (or let user inspect it).
-    if (_hasActivePro) {
+    if (_wasActivePro) {
       _morphTimer = Timer(const Duration(milliseconds: 420), () {
         if (!mounted || !_hasActivePro) return;
         setState(() => _showConvertedProLogo = true);
@@ -155,7 +157,17 @@ class _ProPlanSheetState extends State<_ProPlanSheet> {
     final mediaH = MediaQuery.of(context).size.height;
 
     final activePro = _hasActivePro;
-    final logoIsPro = _showConvertedProLogo;
+    if (activePro && !_wasActivePro && !_showConvertedProLogo) {
+      _wasActivePro = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _hasActivePro && !_showConvertedProLogo) {
+          setState(() => _showConvertedProLogo = true);
+        }
+      });
+    } else if (!activePro && _wasActivePro) {
+      _wasActivePro = false;
+    }
+    final logoIsPro = activePro ? (_showConvertedProLogo || _wasActivePro) : false;
 
     final heroWashTop = isDark
         ? (activePro
@@ -1227,41 +1239,53 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
 
     var unlocked = false;
     String? verifyErr;
-    if (_orderSession != null) {
-      final res = await CashfreePaymentService.verifyOrderAndSync(
-        orderId: _orderSession!.orderId,
-        authSync: auth,
-      );
-      unlocked = res.paid;
-      if (!unlocked && (res.error?.trim().isNotEmpty ?? false)) {
-        verifyErr = res.error!.trim();
-      }
-    }
-    if (!unlocked && auth != null) {
-      unlocked = await auth.refreshProEntitlement(silent: false);
-    }
-
-    if (!mounted) return;
-    setState(() => _checkingPro = false);
-
-    if (unlocked) {
-      unawaited(AppBrandingService.markPendingProCelebration());
-      final messenger = ScaffoldMessenger.of(context);
-      Navigator.pop(context);
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content:
-                Text('Payment verified! Slide Notes Unlimited Pro is now active 🎉'),
-          ),
+    try {
+      if (_orderSession != null) {
+        final res = await CashfreePaymentService.verifyOrderAndSync(
+          orderId: _orderSession!.orderId,
+          authSync: auth,
         );
-    } else {
-      setState(() {
-        _statusFeedback = verifyErr != null
-            ? 'Verification issue: $verifyErr'
-            : 'Payment not confirmed yet. Finish paying in your UPI app, then tap Verify Payment again.';
-      });
+        unlocked = res.paid;
+        if (!unlocked && (res.error?.trim().isNotEmpty ?? false)) {
+          verifyErr = res.error!.trim();
+        }
+      }
+      if (!unlocked && auth != null) {
+        await AppBrandingService.markPendingProCelebration();
+        unlocked = await auth.refreshProEntitlement(silent: false);
+      }
+
+      if (!mounted) return;
+      if (unlocked) {
+        unawaited(AppBrandingService.markPendingProCelebration());
+        final messenger = ScaffoldMessenger.of(context);
+        Navigator.pop(context);
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text(
+                  'Payment verified! Slide Notes Unlimited Pro is now active 🎉'),
+            ),
+          );
+      } else {
+        setState(() {
+          _statusFeedback = verifyErr != null
+              ? 'Verification issue: $verifyErr'
+              : 'Payment not confirmed yet. Finish paying in your UPI app, then tap Verify Payment again.';
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _statusFeedback =
+              'Verification failed: ${e.toString().replaceFirst('Exception: ', '')}';
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _checkingPro = false);
+      }
     }
   }
 
@@ -1277,23 +1301,27 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
     final modalWash = isDark
         ? const Color(0xFF13221A)
         : const Color(0xFFE7FAEE);
+    final maxH = MediaQuery.of(context).size.height * 0.90;
 
-    return Container(
-      key: const Key('pro_pricing_modal'),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [modalWash, canvasBg],
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxH),
+      child: Container(
+        key: const Key('pro_pricing_modal'),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [modalWash, canvasBg],
+          ),
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         ),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
+        padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
             Container(
               width: 42,
               height: 4,
@@ -1343,7 +1371,7 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                     key: const Key('pricing_monthly_card'),
                     durationLabel: '30 Days',
                     priceLabel: '₹9',
-                    footerLabel: '₹9 / mo',
+                    footerLabel: 'Intro 30d',
                     selected: _tier == _BillingTier.monthly30d,
                     badgeText: null,
                     onTap: () => _selectTier(_BillingTier.monthly30d),
@@ -1367,7 +1395,7 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                     key: const Key('pricing_yearly_card'),
                     durationLabel: 'Annual',
                     priceLabel: '₹269',
-                    footerLabel: '₹22 / mo',
+                    footerLabel: '12 Months',
                     selected: _tier == _BillingTier.annual,
                     badgeText: 'Best Value',
                     onTap: () => _selectTier(_BillingTier.annual),
@@ -1538,7 +1566,9 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                   onPressed: _creatingOrder ? null : _startCheckout,
                   child: Text(
                     widget.hasActivePro
-                        ? 'Already Subscribed (Admin)'
+                        ? (widget.isAdmin
+                            ? 'Already Subscribed (Admin)'
+                            : 'Already Subscribed (Pro)')
                         : _creatingOrder
                             ? 'Starting UPI Checkout...'
                             : 'Continue ($_selectedPlanLabel)',
@@ -1573,7 +1603,9 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                 color: inkMuted,
               ),
             ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );

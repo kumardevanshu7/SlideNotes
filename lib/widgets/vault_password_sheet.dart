@@ -2,9 +2,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/note_models.dart';
+import '../services/clipboard_guard.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import 'pattern_lock_pad.dart';
+import 'vault_pin_dialog.dart';
 
 Future<VaultPasswordEntry?> showVaultPasswordSheet({
   required BuildContext context,
@@ -44,10 +46,9 @@ class _VaultPasswordSheetState extends State<_VaultPasswordSheet> {
   late VaultSecretType _type;
   late List<int> _patternPoints;
   late String _colorId;
-  bool _obscureText = false;
+  bool _obscureText = true;
   bool _isDrawingPattern = false;
   String? _error;
-  Timer? _clipboardClearTimer;
 
   bool get _isEditing => widget.existingEntry != null;
 
@@ -65,7 +66,6 @@ class _VaultPasswordSheetState extends State<_VaultPasswordSheet> {
 
   @override
   void dispose() {
-    _clipboardClearTimer?.cancel();
     _titleController.dispose();
     _subtitleController.dispose();
     _secretController.dispose();
@@ -75,11 +75,7 @@ class _VaultPasswordSheetState extends State<_VaultPasswordSheet> {
   void _copySecretWithAutoClear() {
     final text = _secretController.text;
     if (text.isEmpty) return;
-    Clipboard.setData(ClipboardData(text: text));
-    _clipboardClearTimer?.cancel();
-    _clipboardClearTimer = Timer(const Duration(seconds: 30), () {
-      Clipboard.setData(const ClipboardData(text: ''));
-    });
+    unawaited(ClipboardGuard.copySensitive(text));
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
         content: Text('Copied (clipboard clears automatically in 30s).'),
@@ -87,7 +83,7 @@ class _VaultPasswordSheetState extends State<_VaultPasswordSheet> {
     );
   }
 
-  void _save() {
+  Future<void> _save() async {
     final title = _titleController.text.trim();
     if (title.isEmpty) {
       setState(() => _error = 'Please enter a title (e.g., Phone Name).');
@@ -106,6 +102,15 @@ class _VaultPasswordSheetState extends State<_VaultPasswordSheet> {
       return;
     }
 
+    if (!widget.store.isVaultUnlocked &&
+        (widget.store.hasVaultPin || widget.store.hasEncryptedVaultOnDisk)) {
+      final unlocked = await ensureVaultUnlockedWithPrompt(
+        context: context,
+        store: widget.store,
+      );
+      if (!unlocked || !mounted) return;
+    }
+
     if (_isEditing) {
       final updated = widget.existingEntry!.copyWith(
         title: title,
@@ -118,7 +123,7 @@ class _VaultPasswordSheetState extends State<_VaultPasswordSheet> {
         colorId: _colorId,
       );
       widget.store.updateVaultPassword(updated);
-      Navigator.of(context).pop(updated);
+      if (mounted) Navigator.of(context).pop(updated);
     } else {
       final created = widget.store.addVaultPassword(
         title: title,
@@ -130,14 +135,46 @@ class _VaultPasswordSheetState extends State<_VaultPasswordSheet> {
             _type == VaultSecretType.pattern ? '' : _secretController.text.trim(),
         colorId: _colorId,
       );
-      Navigator.of(context).pop(created);
+      if (mounted) Navigator.of(context).pop(created);
     }
   }
 
-  void _delete() {
+  Future<void> _delete() async {
     if (!_isEditing) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Saved Password?'),
+        content: Text(
+          'Permanently remove "${widget.existingEntry!.title}" from Vault?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.unimpCoral,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    if (!widget.store.isVaultUnlocked &&
+        (widget.store.hasVaultPin || widget.store.hasEncryptedVaultOnDisk)) {
+      final unlocked = await ensureVaultUnlockedWithPrompt(
+        context: context,
+        store: widget.store,
+      );
+      if (!unlocked || !mounted) return;
+    }
     widget.store.deleteVaultPassword(widget.existingEntry!.id);
-    Navigator.of(context).pop();
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override
