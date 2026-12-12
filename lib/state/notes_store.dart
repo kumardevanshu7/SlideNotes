@@ -1258,6 +1258,72 @@ class NotesStore extends ChangeNotifier {
     return note;
   }
 
+  static const List<StarterTemplateSpec> starterTemplates = [
+    StarterTemplateSpec(
+      id: 'anime_watchlist',
+      badge: 'Points',
+      title: 'Anime Watchlist',
+      content:
+          '• Attack on Titan (AoT)\n• My Hero Academia (MHA)\n• Mob Psycho 100\n• Demon Slayer\n• Jujutsu Kaisen',
+      collectionId: 'weekly_ideas',
+      colorId: 'violet',
+      importance: NoteImportance.unreviewed,
+    ),
+    StarterTemplateSpec(
+      id: 'morning_routine',
+      badge: '5 Checklist',
+      title: 'Daily Routine Checklist',
+      content:
+          '[ ] Jaldi utho (6:00 AM)\n[ ] Exercise & stretching (20 min)\n[ ] Healthy breakfast & water\n[ ] Plan top 3 priority tasks\n[ ] Night review & wind down',
+      collectionId: 'personal_life',
+      colorId: 'mint',
+      importance: NoteImportance.unreviewed,
+    ),
+    StarterTemplateSpec(
+      id: 'loan_imp',
+      badge: 'IMP ★ Pinned',
+      title: 'Loan bhar doo',
+      content:
+          'Monthly EMI / loan payment clear karna hai — due date miss mat karna!',
+      collectionId: 'personal_life',
+      colorId: 'peach',
+      importance: NoteImportance.important,
+      pinToHome: true,
+    ),
+    StarterTemplateSpec(
+      id: 'weekend_reels',
+      badge: 'Ideas',
+      title: 'Weekend & Reels Ideas',
+      content:
+          '• Coffee walk & clean desk setup\n• Shoot a 30-sec transition reel\n• Shortlist top goals for Monday',
+      collectionId: 'creative_reels',
+      colorId: 'butter',
+      importance: NoteImportance.unreviewed,
+    ),
+  ];
+
+  StickyNote addStarterTemplate(StarterTemplateSpec spec) {
+    final note = addNote(
+      title: spec.title,
+      content: spec.content,
+      collectionId: spec.collectionId,
+      colorId: spec.colorId,
+      importance: spec.importance,
+    );
+    if (spec.pinToHome) {
+      toggleHomePin(note.id, hasPro: false);
+    }
+    return note;
+  }
+
+  List<StickyNote> addAllStarterTemplates() {
+    final added = <StickyNote>[];
+    for (final spec in starterTemplates.reversed) {
+      added.add(addStarterTemplate(spec));
+    }
+    return added;
+  }
+
   bool updateNote(StickyNote updated) {
     final safeCol = ensureValidCollection(updated.collectionId);
     final resolvedLevel = updated.importance == NoteImportance.important
@@ -2579,5 +2645,27 @@ class BackupImportResult {
     required this.importedCount,
     required this.vaultIncludedInBackup,
     required this.vaultSkippedLocked,
+  });
+}
+
+class StarterTemplateSpec {
+  final String id;
+  final String badge;
+  final String title;
+  final String content;
+  final String collectionId;
+  final String colorId;
+  final NoteImportance importance;
+  final bool pinToHome;
+
+  const StarterTemplateSpec({
+    required this.id,
+    required this.badge,
+    required this.title,
+    required this.content,
+    required this.collectionId,
+    required this.colorId,
+    required this.importance,
+    this.pinToHome = false,
   });
 }

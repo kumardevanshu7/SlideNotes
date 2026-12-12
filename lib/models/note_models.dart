@@ -550,3 +550,39 @@ class SwipeRecord {
     this.newImpLevel = 0,
   });
 }
+
+/// Formats a compact human-friendly date/time string for a note's `updatedAt`.
+String formatNoteEditedTime(DateTime dt) {
+  final local = dt.toLocal();
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final targetDay = DateTime(local.year, local.month, local.day);
+  final diffDays = today.difference(targetDay).inDays;
+
+  final hour24 = local.hour;
+  final hour12 = hour24 == 0 ? 12 : (hour24 > 12 ? hour24 - 12 : hour24);
+  final minStr = local.minute.toString().padLeft(2, '0');
+  final amPm = hour24 >= 12 ? 'PM' : 'AM';
+  final timeStr = '$hour12:$minStr $amPm';
+
+  if (diffDays == 0) return 'Today, $timeStr';
+  if (diffDays == 1) return 'Yesterday, $timeStr';
+
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  final monthStr = months[local.month - 1];
+  final yearPart = local.year == now.year ? '' : ' ${local.year}';
+  return '${local.day} $monthStr$yearPart, $timeStr';
+}

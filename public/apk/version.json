@@ -1,10 +1,21 @@
 {
-    "versionCode":  17,
-    "versionName":  "1.3.4",
+    "versionCode":  18,
+    "versionName":  "1.3.5",
     "apkUrl":  "https://slidenotes.vercel.app/apk/SlideNotes.apk",
-    "notes":  "Security, Vault encryption \u0026 stability hardening",
-    "updatedAt":  "2026-12-12T09:19:44Z",
+    "notes":  "Checkout CSP fix, Full-Page Category Picker, Starter Templates \u0026 Edited Time",
+    "updatedAt":  "2026-12-12T09:47:45Z",
     "releases":  [
+                     {
+                         "versionCode":  18,
+                         "versionName":  "1.3.5",
+                         "updatedAt":  "2026-12-12T09:47:45Z",
+                         "points":  [
+                                        "Fixed Cashfree UPI checkout webview CSP block (net::ERR_BLOCKED_BY_CSP)",
+                                        "Tap collection pill in Full-Page Editor to switch categories anytime",
+                                        "Added ready Starter Templates on Home (Anime Watchlist, 5-item Morning Routine, Loan bhar doo IMP★ Pin \u0026 Weekend Ideas)",
+                                        "Added compact Last Edited date \u0026 time badge inside Note Editor \u0026 Full-Page Editor"
+                                    ]
+                     },
                      {
                          "versionCode":  17,
                          "versionName":  "1.3.4",

@@ -19,13 +19,15 @@ function setSecurityHeaders(res, nonce) {
     'Content-Security-Policy',
     [
       "default-src 'none'",
-      "style-src 'unsafe-inline'",
-      `script-src 'nonce-${nonce}' https://sdk.cashfree.com`,
-      "connect-src 'self' https://api.cashfree.com https://sandbox.cashfree.com",
-      'frame-src https://payments.cashfree.com https://payments-test.cashfree.com https://sdk.cashfree.com',
-      "img-src 'self' data:",
+      "style-src 'self' 'unsafe-inline' https://*.cashfree.com",
+      `script-src 'nonce-${nonce}' https://sdk.cashfree.com https://*.cashfree.com`,
+      "connect-src 'self' https://*.cashfree.com",
+      "frame-src 'self' https://*.cashfree.com",
+      "child-src 'self' https://*.cashfree.com",
+      "img-src 'self' data: https: https://*.cashfree.com",
+      "font-src 'self' data: https://*.cashfree.com",
       "base-uri 'none'",
-      "form-action 'self' https://payments.cashfree.com https://payments-test.cashfree.com",
+      "form-action 'self' https://*.cashfree.com",
     ].join('; ')
   );
 }

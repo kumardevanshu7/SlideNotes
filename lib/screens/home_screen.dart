@@ -88,6 +88,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _checkedCelebration = false;
   Timer? _logoMorphTimer;
   String? _lastLockScreenSig;
+  bool _dismissedTemplateBanner = false;
   final List<(_BottomView, HomeCategoryTab)> _navHistory = [];
 
   void _navigateToSection({
@@ -1692,20 +1693,32 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           ),
         if (_selectedNoteIds.isNotEmpty) _buildBunchSelectionBar(notes),
+        if (notes.isNotEmpty &&
+            widget.store.totalPublicCount <= 1 &&
+            !_dismissedTemplateBanner &&
+            _searchQuery.isEmpty &&
+            _contentFilter == NoteContentFilter.all &&
+            _allFilter == AllNotesStatusFilter.all)
+          _buildStarterTemplatesBanner(),
         Expanded(
           child: (_authSync.isSyncing && notes.isEmpty)
               ? NotesGridSkeleton(viewMode: widget.store.viewMode)
               : notes.isEmpty
-                  ? _buildEmptyNotesState(
-                  title: _searchQuery.isNotEmpty ||
-                          _contentFilter != NoteContentFilter.all
-                      ? 'No matching notes'
-                      : 'No notes in this view',
-                  subtitle: _searchQuery.isNotEmpty ||
-                          _contentFilter != NoteContentFilter.all
-                      ? 'Try a different filter or search keyword.'
-                      : 'Tap + to jot down a sticky note, or switch filter.',
-                )
+                  ? (widget.store.totalPublicCount == 0 &&
+                          _searchQuery.isEmpty &&
+                          _contentFilter == NoteContentFilter.all &&
+                          _allFilter == AllNotesStatusFilter.all
+                      ? _buildEmptyTemplatesView()
+                      : _buildEmptyNotesState(
+                          title: _searchQuery.isNotEmpty ||
+                                  _contentFilter != NoteContentFilter.all
+                              ? 'No matching notes'
+                              : 'No notes in this view',
+                          subtitle: _searchQuery.isNotEmpty ||
+                                  _contentFilter != NoteContentFilter.all
+                              ? 'Try a different filter or search keyword.'
+                              : 'Tap + to jot down a sticky note, or switch filter.',
+                        ))
                   : DraggableNotesGrid(
                   store: widget.store,
                   notes: notes,
@@ -2684,6 +2697,273 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildStarterTemplatesBanner() {
+    final softBg = AppColors.surfaceSoftOf(context);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkSecondary = AppColors.inkSecondaryOf(context);
+    final canvasBg = AppColors.canvasOf(context);
+
+    return Container(
+      key: const Key('starter_templates_banner'),
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+      decoration: BoxDecoration(
+        color: softBg,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: AppColors.impGreen.withOpacity(0.35),
+        ),
+      ),
+      child: Row(
+        children: [
+          const Icon(
+            Icons.auto_awesome_rounded,
+            size: 18,
+            color: AppColors.impGreen,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Load Ready Starter Templates',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: inkPrimary,
+                  ),
+                ),
+                Text(
+                  'Anime points, 5-step morning checklist, Loan IMP ★ & more',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11, color: inkSecondary),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(
+            key: const Key('banner_load_templates_btn'),
+            style: FilledButton.styleFrom(
+              backgroundColor: inkPrimary,
+              foregroundColor: canvasBg,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            onPressed: () {
+              final added = widget.store.addAllStarterTemplates();
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      'Added ${added.length} starter templates to Home!',
+                    ),
+                  ),
+                );
+            },
+            child: const Text(
+              'Add',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+            ),
+          ),
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            onPressed: () => setState(() => _dismissedTemplateBanner = true),
+            icon: Icon(Icons.close_rounded, size: 16, color: inkSecondary),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEmptyTemplatesView() {
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkSecondary = AppColors.inkSecondaryOf(context);
+    final canvasBg = AppColors.canvasOf(context);
+    const specs = NotesStore.starterTemplates;
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(2, 6, 2, 96),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Start with Templates',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: inkPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Tap any card to add it, or load all 4 onto Home.',
+                      style: TextStyle(fontSize: 12.5, color: inkSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                key: const Key('load_all_templates_btn'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: inkPrimary,
+                  foregroundColor: canvasBg,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed: () {
+                  final added = widget.store.addAllStarterTemplates();
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Loaded ${added.length} starter templates onto Home!',
+                        ),
+                      ),
+                    );
+                },
+                icon: const Icon(Icons.auto_awesome_rounded, size: 15),
+                label: const Text(
+                  'Add All',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              crossAxisSpacing: 14,
+              mainAxisSpacing: 14,
+              childAspectRatio: 0.86,
+            ),
+            itemCount: specs.length,
+            itemBuilder: (context, index) {
+              final spec = specs[index];
+              final pal = spec.importance == NoteImportance.important
+                  ? AppColors.impLevelPalette(context, 1)
+                  : AppColors.paletteOf(context, spec.colorId);
+              return GestureDetector(
+                key: Key('starter_tpl_${spec.id}'),
+                onTap: () {
+                  widget.store.addStarterTemplate(spec);
+                  ScaffoldMessenger.of(context)
+                    ..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text('Added "${spec.title}" template to Home'),
+                      ),
+                    );
+                },
+                child: CustomPaint(
+                  painter: StickyNotePainter(
+                    backgroundColor: pal.background,
+                    foldColor: pal.foldColor,
+                    cornerRadius: 18,
+                    foldSize: 22,
+                    drawShadow: true,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: pal.foldColor.withOpacity(0.22),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            spec.badge,
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: pal.textColor,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          spec.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            color: pal.textColor,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Expanded(
+                          child: Text(
+                            spec.content,
+                            maxLines: 5,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.35,
+                              color: pal.mutedColor,
+                            ),
+                          ),
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            Icon(
+                              Icons.add_circle_outline_rounded,
+                              size: 16,
+                              color: pal.foldColor,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Use',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: pal.foldColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
       ),
     );
   }

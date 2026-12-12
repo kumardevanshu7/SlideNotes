@@ -417,6 +417,112 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
     );
   }
 
+  Future<void> _pickCollection() async {
+    final canvasBg = AppColors.canvasOf(context);
+    final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkMuted = AppColors.inkMutedOf(context);
+    final borderSubtle = AppColors.borderSubtleOf(context);
+    final cols = widget.store.collections;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: canvasBg,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: borderSubtle,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Text(
+                  'Choose Collection',
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: inkPrimary,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: cols.length,
+                  itemBuilder: (_, idx) {
+                    final col = cols[idx];
+                    final colPal = AppColors.paletteOf(context, col.colorId);
+                    final selected = col.id == _collectionId;
+                    return ListTile(
+                      key: Key('fullpage_col_opt_${col.id}'),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      leading: Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: colPal.background,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: colPal.foldColor.withOpacity(0.5),
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(
+                          col.iconData,
+                          size: 18,
+                          color: colPal.foldColor,
+                        ),
+                      ),
+                      title: Text(
+                        col.name,
+                        style: TextStyle(
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w600,
+                          color: inkPrimary,
+                        ),
+                      ),
+                      trailing: selected
+                          ? const Icon(
+                              Icons.check_circle_rounded,
+                              color: AppColors.impGreen,
+                            )
+                          : Icon(
+                              Icons.circle_outlined,
+                              size: 18,
+                              color: inkMuted.withOpacity(0.4),
+                            ),
+                      onTap: () {
+                        setState(() => _collectionId = col.id);
+                        Navigator.pop(ctx);
+                      },
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final basePalette = AppColors.paletteOf(context, _colorId);
@@ -457,25 +563,62 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
                       ),
                       tooltip: 'Back',
                     ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: palette.foldColor.withOpacity(0.18),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        widget.store.collectionName(_collectionId),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: palette.textColor,
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Material(
+                          color: Colors.transparent,
+                          child: InkWell(
+                            key: const Key('fullpage_collection_picker_btn'),
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: _pickCollection,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: palette.foldColor.withOpacity(0.18),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    widget.store
+                                            .collectionById(_collectionId)
+                                            ?.iconData ??
+                                        Icons.folder_outlined,
+                                    size: 14,
+                                    color: palette.textColor,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Flexible(
+                                    child: Text(
+                                      widget.store.collectionName(_collectionId),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: palette.textColor,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 16,
+                                    color: palette.textColor,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     if (_isEditing)
                       IconButton(
                         key: const Key('fullpage_delete_btn'),
@@ -528,6 +671,29 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
                           border: InputBorder.none,
                         ),
                       ),
+                      if (_isEditing)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Row(
+                            key: const Key('fullpage_last_edited_label'),
+                            children: [
+                              Icon(
+                                Icons.schedule_rounded,
+                                size: 12,
+                                color: palette.mutedColor.withOpacity(0.65),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Edited ${formatNoteEditedTime(widget.existingNote!.updatedAt)}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: palette.mutedColor.withOpacity(0.70),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       const SizedBox(height: 6),
                       Expanded(
                         child: _isChecklistMode

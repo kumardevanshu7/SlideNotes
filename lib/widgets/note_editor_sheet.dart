@@ -663,6 +663,28 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                                   const EdgeInsets.symmetric(vertical: 4),
                             ),
                           ),
+                        if (_isEditing) ...[
+                          const SizedBox(height: 10),
+                          Row(
+                            key: const Key('editor_last_edited_label'),
+                            children: [
+                              Icon(
+                                Icons.schedule_rounded,
+                                size: 12,
+                                color: palette.mutedColor.withOpacity(0.65),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Edited ${formatNoteEditedTime(widget.existingNote!.updatedAt)}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w500,
+                                  color: palette.mutedColor.withOpacity(0.72),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                         const SizedBox(height: 14),
                         Padding(
                           padding: const EdgeInsets.only(right: 22),

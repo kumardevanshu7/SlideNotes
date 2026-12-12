@@ -2,12 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slide_notes/models/note_models.dart';
+import 'package:slide_notes/screens/full_page_note_screen.dart';
 import 'package:slide_notes/services/auth_sync_service.dart';
 import 'package:slide_notes/services/clipboard_guard.dart';
 import 'package:slide_notes/services/security_bridge.dart';
 import 'package:slide_notes/state/notes_store.dart';
 import 'package:slide_notes/widgets/checklist_items_editor.dart';
 import 'package:slide_notes/widgets/draggable_notes_grid.dart';
+import 'package:slide_notes/widgets/note_editor_sheet.dart';
 import 'package:slide_notes/widgets/pro_invoice_sheet.dart';
 
 class _TestInvoiceBackend implements AuthSyncBackend {
@@ -249,6 +251,84 @@ void main() {
       expect(find.byKey(const Key('pro_invoice_sheet')), findsOneWidget);
       expect(find.byKey(const Key('request_refund_btn')), findsOneWidget);
       authSync.dispose();
+      store.dispose();
+    });
+
+    testWidgets('FullPageNoteScreen changes category and shows Last Edited timestamp',
+        (tester) async {
+      final store = NotesStore(useCryptoIsolate: false);
+      await store.load();
+      final note = store.publicNotes.first;
+      final targetCol = store.collections.last;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: FullPageNoteScreen(
+            store: store,
+            existingNote: note,
+            initialTitle: note.title,
+            initialContent: note.content,
+            initialColorId: note.colorId,
+            initialCollectionId: note.collectionId,
+            initialImportance: note.importance,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('fullpage_last_edited_label')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('fullpage_collection_picker_btn')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key('fullpage_col_opt_${targetCol.id}')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('fullpage_save_btn')));
+      await tester.pumpAndSettle();
+
+      expect(
+        store.publicNotes.firstWhere((n) => n.id == note.id).collectionId,
+        targetCol.id,
+      );
+      store.dispose();
+    });
+
+    testWidgets('NoteEditorSheet shows edited timestamp and StarterTemplates load Anime/Routine/Loan',
+        (tester) async {
+      final store = NotesStore(useCryptoIsolate: false);
+      await store.load();
+      final note = store.publicNotes.first;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () => showNoteEditorSheet(
+                  context: ctx,
+                  store: store,
+                  existingNote: note,
+                ),
+                child: const Text('OpenEditor'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('OpenEditor'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('editor_last_edited_label')), findsOneWidget);
+
+      final added = store.addAllStarterTemplates();
+      expect(added.length, 4);
+      final anime = store.publicNotes.firstWhere((n) => n.title == 'Anime Watchlist');
+      expect(anime.hasBullets, isTrue);
+      expect(anime.content, contains('Attack on Titan (AoT)'));
+      final routine =
+          store.publicNotes.firstWhere((n) => n.title == 'Daily Routine Checklist');
+      expect(routine.hasChecklist, isTrue);
+      expect(routine.parsedPoints.length, 5);
+      final loan = store.publicNotes.firstWhere((n) => n.title == 'Loan bhar doo');
+      expect(loan.importance, NoteImportance.important);
+      expect(loan.pinnedHome, isTrue);
       store.dispose();
     });
   });

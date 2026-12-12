@@ -265,6 +265,7 @@ test('A1 + A12: cashfree-checkout valid session escapes safely and returned=1 st
   await checkoutHandler(req1, res1);
   assert.equal(res1.statusCode, 200);
   assert.match(res1.rawBody, /"session_valid_1234567890"/);
+  assert.match(res1.headers['content-security-policy'], /form-action 'self' https:\/\/\*\.cashfree\.com/);
 
   const req2 = createRawReq({
     method: 'GET',
