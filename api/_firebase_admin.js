@@ -24,24 +24,130 @@ const PLANS = Object.freeze({
     plan: 'monthly_30d',
     durationDays: 30,
     amountInr: 9,
+    originalAmountInr: 29,
     title: '30-Day Pro Pass',
+    durationLabel: '30 Days',
+    footerLabel: 'Intro 30d',
+    badgeText: '',
     label: '30 Days (₹9)',
   }),
   quarterly: Object.freeze({
     plan: 'quarterly',
     durationDays: 90,
     amountInr: 199,
+    originalAmountInr: 249,
     title: 'Quarterly Pro (3 Months)',
+    durationLabel: 'Quarterly',
+    footerLabel: '3 Months',
+    badgeText: '',
     label: 'Quarterly (₹199)',
   }),
   annual: Object.freeze({
     plan: 'annual',
     durationDays: 365,
     amountInr: 269,
+    originalAmountInr: 499,
     title: 'Annual Pro (1 Year)',
+    durationLabel: 'Annual',
+    footerLabel: '12 Months',
+    badgeText: 'Best Value',
     label: 'Annual (₹269)',
   }),
 });
+
+const DEFAULT_PRICING_CONFIG = Object.freeze({
+  offerBannerEnabled: false,
+  offerBannerText: '',
+  highlightPlanId: 'annual',
+  plans: PLANS,
+});
+
+function sanitizeIntPrice(v, fallback, min = 1, max = 99999) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n < min || n > max) return fallback;
+  return n;
+}
+
+function normalizePricingConfig(raw = {}) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const rawPlans = src.plans && typeof src.plans === 'object' ? src.plans : {};
+  const plans = {};
+  for (const [id, def] of Object.entries(PLANS)) {
+    const incoming =
+      rawPlans[id] && typeof rawPlans[id] === 'object' ? rawPlans[id] : {};
+    const amountInr = sanitizeIntPrice(incoming.amountInr, def.amountInr, 1, 99999);
+    const origRaw = incoming.originalAmountInr;
+    const originalAmountInr =
+      origRaw != null && Number(origRaw) > amountInr
+        ? sanitizeIntPrice(origRaw, amountInr, amountInr, 999999)
+        : null;
+    const durationDays = sanitizeIntPrice(
+      incoming.durationDays,
+      def.durationDays,
+      1,
+      3650
+    );
+    const durationLabel =
+      String(incoming.durationLabel || def.durationLabel)
+        .trim()
+        .slice(0, 32) || def.durationLabel;
+    const title =
+      String(incoming.title || def.title)
+        .trim()
+        .slice(0, 60) || def.title;
+    const footerLabel =
+      String(incoming.footerLabel ?? def.footerLabel)
+        .trim()
+        .slice(0, 32) || def.footerLabel;
+    const badgeText = String(
+      incoming.badgeText !== undefined ? incoming.badgeText : def.badgeText
+    )
+      .trim()
+      .slice(0, 28);
+    plans[id] = {
+      plan: id,
+      durationDays,
+      amountInr,
+      originalAmountInr,
+      title,
+      durationLabel,
+      footerLabel,
+      badgeText,
+      label: `${durationLabel} (₹${amountInr})`,
+    };
+  }
+  const highlightRaw = String(src.highlightPlanId || 'annual').trim();
+  return {
+    offerBannerEnabled: Boolean(src.offerBannerEnabled),
+    offerBannerText: String(src.offerBannerText || '').trim().slice(0, 140),
+    highlightPlanId: Object.prototype.hasOwnProperty.call(plans, highlightRaw)
+      ? highlightRaw
+      : 'annual',
+    updatedAt: src.updatedAt || null,
+    plans,
+  };
+}
+
+async function getEffectivePricingConfig(dbOverride = null) {
+  try {
+    const db = dbOverride || getDb();
+    const snap = await db.collection('app_config').doc('pricing').get();
+    if (snap && snap.exists) {
+      return normalizePricingConfig(snap.data() || {});
+    }
+  } catch (err) {
+    console.warn('Pricing config read fallback to defaults:', err?.message);
+  }
+  return normalizePricingConfig(DEFAULT_PRICING_CONFIG);
+}
+
+function formatPersonalizedMessage(template, customerName = '') {
+  const cleanName = String(customerName || '').trim();
+  const firstName = cleanName ? cleanName.split(/\s+/)[0] : 'there';
+  return String(template || '')
+    .replace(/\{firstName\}/gi, firstName)
+    .replace(/\{name\}/gi, cleanName || 'there');
+}
 
 function getDb() {
   if (!admin.apps.length) {
@@ -91,19 +197,20 @@ function isValidTierId(tierId) {
   return Object.prototype.hasOwnProperty.call(PLANS, String(tierId || '').trim());
 }
 
-function resolvePlanMeta({ tierId, amountInr = 0, hint = '' }) {
+function resolvePlanMeta({ tierId, amountInr = 0, hint = '', plans = PLANS }) {
+  const activePlans = plans && typeof plans === 'object' ? plans : PLANS;
   const direct = String(tierId || '').trim();
-  if (Object.prototype.hasOwnProperty.call(PLANS, direct)) {
-    return { ...PLANS[direct] };
+  if (Object.prototype.hasOwnProperty.call(activePlans, direct)) {
+    return { ...activePlans[direct] };
   }
   const key = `${tierId || ''} ${hint || ''}`.toLowerCase();
   if (key.includes('annual') || key.includes('year') || amountInr >= 250) {
-    return { ...PLANS.annual };
+    return { ...(activePlans.annual || PLANS.annual) };
   }
   if (key.includes('quarter') || key.includes('3 month') || amountInr >= 150) {
-    return { ...PLANS.quarterly };
+    return { ...(activePlans.quarterly || PLANS.quarterly) };
   }
-  return { ...PLANS.monthly_30d };
+  return { ...(activePlans.monthly_30d || PLANS.monthly_30d) };
 }
 
 function sanitizeDocId(id) {
@@ -685,6 +792,7 @@ async function completeAdminMarkRefunded({
   refundId,
   refundAmount,
   adminMessage,
+  customerName,
 }, dbOverride = null) {
   const db = dbOverride || getDb();
   const cleanOrderId = String(orderId || '').trim();
@@ -702,37 +810,71 @@ async function completeAdminMarkRefunded({
     db
   );
 
-  const msg =
-    String(adminMessage || '').trim() ||
-    'Refund completed! Amount has been sent back to your UPI account and your Pro pass is now closed.';
+  const cleanDocId = sanitizeDocId(cleanOrderId);
+  const reqRef = db.collection('refund_requests').doc(cleanDocId);
+  const txRef = db.collection('payment_transactions').doc(cleanDocId);
+  const [reqSnap, txSnap] = await Promise.all([
+    reqRef.get().catch(() => null),
+    txRef.get().catch(() => null),
+  ]);
+  const existingReq = reqSnap && reqSnap.exists ? reqSnap.data() || {} : {};
+  const existingTx = txSnap && txSnap.exists ? txSnap.data() || {} : {};
+  const resolvedName =
+    String(
+      customerName || existingTx.customerName || existingReq.customerName || ''
+    ).trim() || 'there';
+
+  const defaultMsg = formatPersonalizedMessage(
+    'Hi {name}, your refund has been sent! Please check your bank account and UPI app — the amount will reflect shortly.',
+    resolvedName
+  );
+  const msg = bodyMessageOrDefault(adminMessage, defaultMsg, resolvedName);
   const nowIso = new Date().toISOString();
-  await db
-    .collection('refund_requests')
-    .doc(sanitizeDocId(cleanOrderId))
-    .set(
-      {
-        orderId: cleanOrderId,
-        ...(revoked.email ? { email: revoked.email } : {}),
-        status: 'refunded',
-        adminMessage: msg,
-        refundedAt: nowIso,
-        updatedAt: nowIso,
-      },
-      { merge: true }
-    );
+  await reqRef.set(
+    {
+      orderId: cleanOrderId,
+      ...(revoked.email ? { email: revoked.email } : {}),
+      ...(existingTx.plan && !existingReq.plan ? { plan: existingTx.plan } : {}),
+      ...(existingTx.productTitle && !existingReq.productTitle
+        ? { productTitle: existingTx.productTitle }
+        : {}),
+      ...(existingTx.amountInr && !existingReq.amountInr
+        ? { amountInr: existingTx.amountInr }
+        : {}),
+      ...(!existingReq.reason
+        ? { reason: 'Admin processed refund' }
+        : {}),
+      ...(!existingReq.requestedAt ? { requestedAt: nowIso } : {}),
+      status: 'refunded',
+      adminMessage: msg,
+      refundedAt: nowIso,
+      updatedAt: nowIso,
+    },
+    { merge: true }
+  );
 
   return revoked;
+}
+
+function bodyMessageOrDefault(rawMsg, defaultMsg, customerName) {
+  const trimmed = String(rawMsg || '').trim();
+  if (!trimmed) return defaultMsg;
+  return formatPersonalizedMessage(trimmed, customerName);
 }
 
 module.exports = {
   admin,
   getDb,
   PLANS,
+  DEFAULT_PRICING_CONFIG,
   CF_API_VERSION,
   FAILED_ORDER_STATES,
   ACTIVE_REFUND_STATES,
   isValidTierId,
   resolvePlanMeta,
+  normalizePricingConfig,
+  getEffectivePricingConfig,
+  formatPersonalizedMessage,
   sanitizeDocId,
   timingSafeStringEqual,
   getAdminEmails,

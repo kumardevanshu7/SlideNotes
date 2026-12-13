@@ -106,6 +106,10 @@ function createMockDb() {
         const prev = opts.merge && col.has(docId) ? col.get(docId) : {};
         col.set(docId, applyFieldOps(prev, payload));
       },
+      async delete() {
+        const col = getColMap(colName);
+        col.delete(docId);
+      },
     };
     return ref;
   }
@@ -184,6 +188,7 @@ const verifyHandler = require('../api/cashfree-verify');
 const createOrderHandler = require('../api/cashfree-create-order');
 const superprofileHandler = require('../api/superprofile-webhook');
 const adminHandler = require('../api/admin-payments');
+const pricingHandler = require('../api/pricing');
 
 function createRes() {
   const res = {
@@ -824,4 +829,189 @@ test('A8: admin-payments GET does not sync on ?sync=1, projects safe user fields
   } finally {
     global.fetch = origFetch;
   }
+});
+
+test('Dynamic pricing & offers: admin update_pricing drives GET /api/pricing and cashfree-create-order amount', async () => {
+  const rUpdate = createRes();
+  await adminHandler(
+    createRawReq({
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-token' },
+      body: {
+        action: 'update_pricing',
+        pricing: {
+          offerBannerEnabled: true,
+          offerBannerText: 'Diwali Sale — 50% OFF',
+          highlightPlanId: 'quarterly',
+          plans: {
+            monthly_30d: { amountInr: 19, originalAmountInr: 49, badgeText: 'Hot' },
+            quarterly: { amountInr: 149, originalAmountInr: 299, badgeText: '' },
+            annual: { amountInr: 249, originalAmountInr: 499, badgeText: 'Best Value' },
+          },
+        },
+      },
+    }),
+    rUpdate
+  );
+  assert.equal(rUpdate.statusCode, 200);
+  assert.equal(rUpdate.body.pricing.offerBannerEnabled, true);
+  assert.equal(rUpdate.body.pricing.plans.quarterly.amountInr, 149);
+
+  const rPublic = createRes();
+  await pricingHandler(createRawReq({ method: 'GET' }), rPublic);
+  assert.equal(rPublic.statusCode, 200);
+  assert.equal(rPublic.body.offerBannerText, 'Diwali Sale — 50% OFF');
+  assert.equal(rPublic.body.highlightPlanId, 'quarterly');
+  assert.equal(rPublic.body.plans.quarterly.amountInr, 149);
+
+  const origFetch = global.fetch;
+  try {
+    let chargedAmount = null;
+    global.fetch = async (_url, opts) => {
+      const payload = JSON.parse(opts.body);
+      chargedAmount = payload.link_amount;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          link_id: payload.link_id,
+          cf_link_id: 'cf_dyn_1',
+          link_url: 'https://payments-test.cashfree.com/links/dyn149',
+        }),
+      };
+    };
+    const rOrder = createRes();
+    await createOrderHandler(
+      createRawReq({
+        method: 'POST',
+        body: { email: 'buyer@example.com', tierId: 'quarterly' },
+      }),
+      rOrder
+    );
+    assert.equal(rOrder.statusCode, 200);
+    assert.equal(chargedAmount, 149);
+    assert.equal(rOrder.body.amountInr, 149);
+  } finally {
+    global.fetch = origFetch;
+  }
+});
+
+test('Refund personalization, snl_ Cashfree link refund, reason preservation, and safe order delete', async () => {
+  await fbHelper.grantProEntitlement({
+    email: 'aryan@example.com',
+    name: 'Aryan Sharma',
+    plan: 'monthly_30d',
+    durationDays: 30,
+    amountInr: 9,
+    orderId: 'snl_ref_1',
+    cfOrderId: 'cf_order_for_snl_1',
+  });
+  await mockDb.collection('refund_requests').doc('snl_ref_1').set({
+    orderId: 'snl_ref_1',
+    email: 'aryan@example.com',
+    customerName: 'Aryan Sharma',
+    reason: 'Accidental double charge',
+    requestedAt: '2026-12-10T10:00:00.000Z',
+    status: 'requested',
+  });
+
+  // 1) accept_refund personalizes {name} and preserves original reason/requestedAt
+  const rAccept = createRes();
+  await adminHandler(
+    createRawReq({
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-token' },
+      body: {
+        action: 'accept_refund',
+        orderId: 'snl_ref_1',
+        customerName: 'Aryan Sharma',
+        adminMessage:
+          'Hi {name}, your refund request has been accepted! Please wait 24 hours.',
+      },
+    }),
+    rAccept
+  );
+  assert.equal(rAccept.statusCode, 200);
+  assert.match(rAccept.body.adminMessage, /^Hi Aryan Sharma,/);
+  const reqAfterAccept = (
+    await mockDb.collection('refund_requests').doc('snl_ref_1').get()
+  ).data();
+  assert.equal(reqAfterAccept.reason, 'Accidental double charge');
+  assert.equal(reqAfterAccept.requestedAt, '2026-12-10T10:00:00.000Z');
+
+  // 2) trigger_cashfree_refund on snl_ resolves cf_order_for_snl_1 and sends personalized UPI message
+  const origFetch = global.fetch;
+  try {
+    let cfRefundUrl = null;
+    global.fetch = async (url, opts = {}) => {
+      if (url.endsWith('/orders/cf_order_for_snl_1/refunds') && opts.method === 'POST') {
+        cfRefundUrl = url;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            refund_id: 'snref_snl_ref_1_full',
+            refund_status: 'SUCCESS',
+          }),
+        };
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    };
+
+    const rCfRef = createRes();
+    await adminHandler(
+      createRawReq({
+        method: 'POST',
+        headers: { authorization: 'Bearer admin-token' },
+        body: {
+          action: 'trigger_cashfree_refund',
+          orderId: 'snl_ref_1',
+          amountInr: 9,
+          customerName: 'Aryan Sharma',
+          refundNote:
+            'Hi {name}, your refund has been sent! Check your bank account and UPI app.',
+        },
+      }),
+      rCfRef
+    );
+    assert.equal(rCfRef.statusCode, 200);
+    assert.match(cfRefundUrl, /\/orders\/cf_order_for_snl_1\/refunds$/);
+    assert.match(rCfRef.body.adminMessage, /^Hi Aryan Sharma,/);
+  } finally {
+    global.fetch = origFetch;
+  }
+
+  // 3) delete_transaction refuses REFUNDED order (409), allows FAILED duplicate
+  const rDelRefunded = createRes();
+  await adminHandler(
+    createRawReq({
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-token' },
+      body: { action: 'delete_transaction', orderId: 'snl_ref_1' },
+    }),
+    rDelRefunded
+  );
+  assert.equal(rDelRefunded.statusCode, 409);
+
+  await fbHelper.recordOrderAttempt({
+    orderId: 'sn_dup_failed_1',
+    email: 'aryan@example.com',
+    status: 'FAILED',
+    amountInr: 9,
+  });
+  const rDelFailed = createRes();
+  await adminHandler(
+    createRawReq({
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-token' },
+      body: { action: 'delete_transaction', orderId: 'sn_dup_failed_1' },
+    }),
+    rDelFailed
+  );
+  assert.equal(rDelFailed.statusCode, 200);
+  const failedAfter = await mockDb
+    .collection('payment_transactions')
+    .doc('sn_dup_failed_1')
+    .get();
+  assert.equal(failedAfter.exists, false);
 });

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow" />
-  <title>Slide Notes Console — Payments, Analytics &amp; Refunds</title>
+  <title>Slide Notes Console — Payments, Pricing &amp; Refunds</title>
   <link rel="icon" type="image/png" href="/assets/logo_mark.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -29,6 +29,7 @@
       --blue: #2563EB;
       --blue-soft: rgba(37, 99, 235, 0.12);
       --shadow: 0 10px 30px -14px rgba(17, 18, 24, 0.08);
+      --sidebar-w: 236px;
     }
 
     html[data-theme="dark"] {
@@ -64,18 +65,18 @@
     .topbar {
       position: sticky;
       top: 0;
-      z-index: 30;
-      background: rgba(255, 255, 255, 0.86);
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.88);
       backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--border);
-      padding: 12px 24px;
+      padding: 11px 20px;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 14px;
+      gap: 12px;
     }
     html[data-theme="dark"] .topbar {
-      background: rgba(11, 12, 16, 0.86);
+      background: rgba(11, 12, 16, 0.88);
     }
 
     .brand {
@@ -86,27 +87,27 @@
       color: var(--ink);
       font-weight: 800;
       font-size: 16px;
+      min-width: 0;
     }
-    .brand img { width: 32px; height: 32px; border-radius: 9px; }
+    .brand img { width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0; }
     .role-tag {
-      font-size: 10.5px;
+      font-size: 10px;
       font-weight: 800;
-      padding: 3px 9px;
+      padding: 3px 8px;
       border-radius: 999px;
       background: var(--purple-soft);
       color: var(--purple);
       letter-spacing: 0.05em;
     }
-
     .live-badge {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 700;
       color: var(--green);
       background: var(--green-soft);
-      padding: 4px 10px;
+      padding: 4px 9px;
       border-radius: 999px;
     }
     .live-dot {
@@ -148,16 +149,163 @@
     }
     .btn:hover { transform: translateY(-1px); border-color: var(--subtle); }
     .btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+    .btn-sm { padding: 6px 10px; font-size: 11.5px; border-radius: 9px; }
     .btn-primary { background: var(--ink); color: var(--bg); border-color: transparent; }
     .btn-purple { background: var(--purple); color: #FFFFFF; border-color: transparent; }
     .btn-green { background: var(--green); color: #FFFFFF; border-color: transparent; }
     .btn-amber { background: var(--amber-soft); color: var(--amber); border-color: rgba(217,119,6,0.3); }
     .btn-danger { background: var(--red-soft); color: var(--red); border-color: rgba(220,38,38,0.25); }
 
-    .container {
-      max-width: 1220px;
+    .auth-shell {
+      max-width: 1120px;
       margin: 0 auto;
-      padding: 24px 20px 72px;
+      padding: 24px 20px 64px;
+    }
+
+    /* Admin Dashboard Sidebar Layout */
+    .admin-shell {
+      display: flex;
+      min-height: calc(100vh - 57px);
+    }
+    .sidebar {
+      width: var(--sidebar-w);
+      flex-shrink: 0;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      padding: 16px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      position: sticky;
+      top: 57px;
+      height: calc(100vh - 57px);
+      transition: width 0.18s ease;
+      z-index: 25;
+    }
+    .sidebar.mini { width: 72px; padding: 16px 10px; }
+    .sidebar-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 2px 6px 10px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 6px;
+    }
+    .sidebar.mini .sidebar-head { justify-content: center; padding-inline: 0; }
+    .sidebar.mini .sidebar-section-lbl,
+    .sidebar.mini .nav-label,
+    .sidebar.mini .nav-badge,
+    .sidebar.mini .sidebar-foot-text {
+      display: none;
+    }
+    .sidebar-section-lbl {
+      font-size: 10.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--subtle);
+    }
+    .collapse-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--muted);
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      font-size: 14px;
+      font-weight: 800;
+    }
+    .collapse-btn:hover { color: var(--ink); border-color: var(--subtle); }
+
+    .side-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      width: 100%;
+      padding: 10px 11px;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      background: transparent;
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: left;
+      transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+    }
+    .sidebar.mini .side-item {
+      justify-content: center;
+      padding: 11px 0;
+    }
+    .side-item svg { width: 19px; height: 19px; flex-shrink: 0; }
+    .side-item:hover {
+      background: var(--surface-soft);
+      color: var(--ink);
+    }
+    .side-item.active {
+      background: var(--purple-soft);
+      color: var(--purple);
+      border-color: rgba(109, 40, 217, 0.22);
+    }
+    .nav-badge {
+      margin-left: auto;
+      font-size: 10.5px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--amber-soft);
+      color: var(--amber);
+    }
+    .nav-badge.zero { display: none; }
+    .nav-dot {
+      display: none;
+      position: absolute;
+      top: 8px;
+      right: 12px;
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--amber);
+    }
+    .sidebar.mini .nav-dot.has-items { display: block; }
+
+    .sidebar-foot {
+      margin-top: auto;
+      padding: 10px 8px 4px;
+      border-top: 1px solid var(--border);
+      font-size: 11px;
+      color: var(--subtle);
+    }
+
+    .admin-main {
+      flex: 1;
+      min-width: 0;
+      padding: 22px 24px 80px;
+      max-width: 1220px;
+    }
+
+    .page-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .page-title {
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+    }
+    .page-sub {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-top: 2px;
     }
 
     /* Login & Non-Admin Cards */
@@ -189,7 +337,6 @@
       margin-top: 18px;
     }
 
-    /* Alert Banner for New Refund Requests */
     .refund-alert-banner {
       background: linear-gradient(135deg, rgba(217, 119, 6, 0.14), rgba(109, 40, 217, 0.14));
       border: 1px solid rgba(217, 119, 6, 0.4);
@@ -214,10 +361,8 @@
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 18px;
-      padding: 16px 18px;
+      padding: 15px 16px;
       box-shadow: var(--shadow);
-      position: relative;
-      overflow: hidden;
     }
     .kpi-top {
       display: flex;
@@ -233,15 +378,10 @@
       letter-spacing: 0.04em;
     }
     .kpi-dot { width: 9px; height: 9px; border-radius: 999px; }
-    .kpi-val {
-      font-size: 26px;
-      font-weight: 900;
-      margin-top: 8px;
-      letter-spacing: -0.025em;
-    }
+    .kpi-val { font-size: 24px; font-weight: 900; margin-top: 8px; letter-spacing: -0.025em; }
     .kpi-sub { font-size: 11.5px; color: var(--subtle); margin-top: 3px; }
 
-    /* Analytics 2-Column Section */
+    /* Analytics 2-Column */
     .analytics-grid {
       display: grid;
       grid-template-columns: 1.45fr 1fr;
@@ -251,74 +391,65 @@
     .panel-card {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 20px;
-      padding: 18px 20px;
+      border-radius: 18px;
+      padding: 18px;
       box-shadow: var(--shadow);
     }
     .panel-head {
       display: flex;
-      align-items: center;
       justify-content: space-between;
-      gap: 10px;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 8px;
       margin-bottom: 14px;
     }
     .panel-title { font-size: 14.5px; font-weight: 800; }
-    .panel-sub { font-size: 12px; color: var(--muted); }
+    .panel-sub { font-size: 11.5px; color: var(--muted); }
 
-    /* 14-day Trend Bar Chart */
     .bar-chart {
-      display: grid;
-      grid-template-columns: repeat(14, minmax(0, 1fr));
+      display: flex;
+      align-items: flex-end;
       gap: 6px;
-      height: 138px;
-      align-items: end;
-      padding-top: 10px;
+      height: 132px;
+      padding-top: 12px;
     }
     .bar-col {
+      flex: 1;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: flex-end;
-      height: 100%;
       gap: 6px;
-      position: relative;
+      min-width: 14px;
+      cursor: pointer;
     }
     .bar-stack {
       width: 100%;
       max-width: 24px;
-      min-height: 4px;
-      border-radius: 7px 7px 4px 4px;
-      background: var(--surface-soft);
       display: flex;
       flex-direction: column-reverse;
+      border-radius: 6px;
       overflow: hidden;
-      transition: transform 0.15s ease;
+      background: var(--surface-soft);
+      min-height: 4px;
     }
-    .bar-col:hover .bar-stack { transform: scaleY(1.05); }
     .bar-seg-paid { background: var(--green); }
-    .bar-seg-ref { background: var(--purple); }
-    .bar-seg-fail { background: var(--red); }
     .bar-seg-pend { background: var(--amber); }
-    .bar-lbl {
-      font-size: 9.5px;
-      color: var(--subtle);
-      white-space: nowrap;
-    }
+    .bar-seg-fail { background: var(--red); }
+    .bar-seg-ref { background: var(--purple); }
+    .bar-lbl { font-size: 10px; color: var(--subtle); white-space: nowrap; }
 
-    /* Plan Breakdown Bars */
     .plan-row { margin-bottom: 12px; }
-    .plan-row:last-child { margin-bottom: 0; }
     .plan-row-top {
       display: flex;
       justify-content: space-between;
       font-size: 12.5px;
-      font-weight: 700;
+      font-weight: 600;
       margin-bottom: 5px;
     }
     .progress-track {
       height: 8px;
-      background: var(--surface-soft);
       border-radius: 999px;
+      background: var(--surface-soft);
       overflow: hidden;
     }
     .progress-fill {
@@ -331,55 +462,57 @@
       flex-wrap: wrap;
       gap: 8px;
       margin-top: 14px;
-      padding-top: 12px;
-      border-top: 1px solid var(--border);
     }
     .metric-chip {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 6px 10px;
       font-size: 11.5px;
       font-weight: 700;
-      padding: 5px 10px;
-      border-radius: 10px;
-      background: var(--surface-soft);
-      color: var(--ink);
     }
 
-    /* Filter Controls & Tables */
+    /* Controls & Tables */
     .controls {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      flex-wrap: wrap;
+      gap: 10px;
       margin-bottom: 14px;
     }
-    .tabs { display: flex; flex-wrap: wrap; gap: 7px; }
+    .tabs {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
     .tab-btn {
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--muted);
-      border-radius: 999px;
-      padding: 7px 14px;
-      font-size: 12.5px;
+      border-radius: 11px;
+      padding: 7px 12px;
+      font-size: 12px;
       font-weight: 700;
-      font-family: inherit;
       cursor: pointer;
     }
     .tab-btn.active {
       background: var(--ink);
       color: var(--bg);
-      border-color: var(--ink);
+      border-color: transparent;
     }
     .search-input {
-      min-width: 250px;
-      flex: 0 1 320px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--ink);
-      border-radius: 12px;
-      padding: 9px 13px;
+      border-radius: 11px;
+      padding: 8px 12px;
       font-size: 13px;
       font-family: inherit;
+      min-width: 240px;
+      outline: none;
     }
+    .search-input:focus { border-color: var(--purple); }
 
     .table-card {
       background: var(--surface);
@@ -389,43 +522,47 @@
       box-shadow: var(--shadow);
     }
     .table-scroll { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
     th {
       text-align: left;
-      padding: 13px 16px;
       font-size: 11px;
       font-weight: 800;
       text-transform: uppercase;
       letter-spacing: 0.04em;
       color: var(--muted);
-      background: var(--surface-soft);
+      padding: 13px 15px;
       border-bottom: 1px solid var(--border);
+      background: var(--surface-soft);
       white-space: nowrap;
     }
     td {
-      padding: 13px 16px;
+      padding: 13px 15px;
       border-bottom: 1px solid var(--border);
       vertical-align: middle;
     }
     tr:last-child td { border-bottom: none; }
-    tr.clickable:hover td { background: var(--surface-soft); cursor: pointer; }
+    tr.clickable { cursor: pointer; transition: background 0.1s ease; }
+    tr.clickable:hover { background: var(--surface-soft); }
 
     .status-pill {
       display: inline-flex;
       align-items: center;
       gap: 5px;
-      padding: 4px 10px;
-      border-radius: 999px;
       font-size: 11px;
       font-weight: 800;
-      letter-spacing: 0.03em;
+      padding: 3px 9px;
+      border-radius: 999px;
       white-space: nowrap;
     }
     .st-PAID, .st-PRO_ACTIVE { background: var(--green-soft); color: var(--green); }
     .st-PENDING, .st-ACCEPTED { background: var(--amber-soft); color: var(--amber); }
-    .st-FAILED, .st-DECLINED, .st-REQUESTED { background: var(--red-soft); color: var(--red); }
+    .st-FAILED, .st-REQUESTED, .st-DECLINED { background: var(--red-soft); color: var(--red); }
     .st-REFUNDED { background: var(--purple-soft); color: var(--purple); }
-    .st-FREE { background: var(--surface-soft); color: var(--muted); }
+    .st-FREE, .st-INACTIVE { background: var(--surface-soft); color: var(--muted); }
 
     .mono {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -433,50 +570,139 @@
       color: var(--muted);
     }
 
-    /* Refund Request Interactive Cards */
+    /* Refund Cards */
     .refund-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 14px;
-      padding: 16px;
     }
     .refund-card {
-      background: var(--bg);
+      background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 18px;
       padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
+      box-shadow: var(--shadow);
     }
     .reply-box {
       width: 100%;
+      margin: 10px 0 10px;
+      padding: 10px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 12.5px;
+      resize: vertical;
+      min-height: 58px;
+    }
+    .reply-box:focus { outline: none; border-color: var(--purple); }
+
+    /* Plans & Offers Manager Page */
+    .pricing-layout {
+      display: grid;
+      grid-template-columns: 1.35fr 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    .tier-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .tier-edit-card {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .field-lbl {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .field-input {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 10px;
       border: 1px solid var(--border);
       background: var(--surface);
       color: var(--ink);
-      border-radius: 11px;
-      padding: 9px 11px;
-      font-size: 12.5px;
       font-family: inherit;
-      resize: vertical;
-      min-height: 62px;
-    }
-    .quick-chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 6px;
-    }
-    .quick-chip {
-      border: 1px solid var(--border);
-      background: var(--surface);
-      color: var(--muted);
-      border-radius: 8px;
-      padding: 4px 8px;
-      font-size: 11px;
+      font-size: 13px;
       font-weight: 600;
-      cursor: pointer;
+      outline: none;
     }
-    .quick-chip:hover { color: var(--ink); border-color: var(--subtle); }
+    .field-input:focus { border-color: var(--purple); }
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+    }
+
+    .preview-phone {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 18px;
+    }
+    .preview-offer-banner {
+      background: linear-gradient(135deg, rgba(22, 163, 74, 0.16), rgba(109, 40, 217, 0.16));
+      border: 1px solid rgba(22, 163, 74, 0.35);
+      border-radius: 12px;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--green);
+      text-align: center;
+      margin-bottom: 14px;
+    }
+    .preview-cards {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .preview-card {
+      position: relative;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 16px;
+      padding: 14px 8px 10px;
+      text-align: center;
+    }
+    .preview-card.highlight {
+      border-color: var(--green);
+      box-shadow: 0 6px 18px -10px rgba(22, 163, 74, 0.45);
+    }
+    .preview-badge {
+      position: absolute;
+      top: -9px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--green);
+      color: #fff;
+      font-size: 9.5px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .preview-strike {
+      font-size: 11px;
+      color: var(--subtle);
+      text-decoration: line-through;
+    }
 
     /* Non-admin App CTA */
     .app-banner {
@@ -495,7 +721,7 @@
       color: var(--muted);
     }
 
-    /* Modal & Toast */
+    /* Modal & Confirm Dialog & Toast */
     .modal-backdrop {
       position: fixed;
       inset: 0;
@@ -529,7 +755,6 @@
     }
     .detail-row:last-child { border-bottom: none; }
 
-    /* Branded Confirmation & Alert Dialog */
     #actionConfirmModal { z-index: 70; }
     .confirm-box {
       width: 100%;
@@ -545,12 +770,7 @@
       from { opacity: 0; transform: scale(0.96) translateY(6px); }
       to { opacity: 1; transform: scale(1) translateY(0); }
     }
-    .confirm-head {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      margin-bottom: 12px;
-    }
+    .confirm-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
     .confirm-icon {
       width: 42px;
       height: 42px;
@@ -574,16 +794,8 @@
       gap: 5px;
       font-size: 12.5px;
     }
-    .confirm-meta-row {
-      display: flex;
-      justify-content: space-between;
-      gap: 10px;
-    }
-    .confirm-actions {
-      display: flex;
-      justify-content: flex-end;
-      gap: 10px;
-    }
+    .confirm-meta-row { display: flex; justify-content: space-between; gap: 10px; }
+    .confirm-actions { display: flex; justify-content: flex-end; gap: 10px; }
 
     .toast {
       position: fixed;
@@ -603,14 +815,54 @@
       transform: translateY(8px);
     }
     .toast.show { opacity: 1; transform: translateY(0); }
-
     .hidden { display: none !important; }
 
-    @media (max-width: 980px) {
+    @media (max-width: 1080px) {
+      .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .analytics-grid, .pricing-layout { grid-template-columns: 1fr; }
+      .tier-grid { grid-template-columns: 1fr; }
+    }
+
+    @media (max-width: 768px) {
+      .topbar { padding: 10px 14px; }
+      .live-badge, .role-tag, .hide-xs { display: none !important; }
       .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .analytics-grid { grid-template-columns: 1fr; }
       .refund-grid { grid-template-columns: 1fr; }
       .app-features { grid-template-columns: 1fr; }
+      .admin-shell { flex-direction: column; }
+      /* Mobile mini icon dock: icons only, zero text shrinking or wrapping */
+      .sidebar {
+        position: fixed;
+        top: auto;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        width: 100% !important;
+        height: 60px;
+        flex-direction: row;
+        justify-content: space-around;
+        align-items: center;
+        padding: 6px 10px calc(6px + env(safe-area-inset-bottom, 0px));
+        border-right: none;
+        border-top: 1px solid var(--border);
+        background: var(--surface);
+        box-shadow: 0 -8px 24px -12px rgba(0, 0, 0, 0.25);
+        z-index: 45;
+      }
+      .sidebar-head, .sidebar-foot, .sidebar .nav-label, .sidebar .nav-badge {
+        display: none !important;
+      }
+      .side-item {
+        width: 48px;
+        height: 44px;
+        justify-content: center !important;
+        padding: 0 !important;
+        border-radius: 13px;
+      }
+      .side-item .nav-dot.has-items { display: block !important; top: 7px; right: 9px; }
+      .admin-main { padding: 16px 14px 88px; }
+      .search-input { min-width: 100%; }
+      .toast { bottom: 74px; right: 14px; left: 14px; text-align: center; }
     }
   </style>
 </head>
@@ -623,27 +875,26 @@
       <span class="live-badge hidden" id="liveBadge"><span class="live-dot"></span>Live</span>
     </a>
     <div class="top-actions">
-      <button type="button" class="btn btn-amber hidden" id="openRefundsNavBtn">0 Pending Refunds</button>
-      <button type="button" class="btn" id="themeToggleBtn">Theme</button>
-      <a href="/" class="btn">Website</a>
-      <button type="button" class="btn btn-danger hidden" id="signOutBtn">Sign Out</button>
+      <button type="button" class="btn btn-amber btn-sm hidden" id="openRefundsNavBtn">0 Refunds</button>
+      <button type="button" class="btn btn-sm" id="themeToggleBtn">Theme</button>
+      <a href="/" class="btn btn-sm hide-xs">Website</a>
+      <button type="button" class="btn btn-danger btn-sm hidden" id="signOutBtn">Sign Out</button>
     </div>
   </header>
 
-  <main class="container">
-    <!-- Loading View -->
+  <!-- Public / Auth Views -->
+  <main id="authShell" class="auth-shell">
     <section id="loadingView" class="center-card">
       <img src="/assets/logo_mark.png" width="54" height="54" style="border-radius:14px; margin-bottom:12px;" alt="Slide Notes" />
       <h2 style="font-size:20px; font-weight:800;">Checking your Google Account...</h2>
       <p style="font-size:13.5px; color:var(--muted); margin-top:6px;">Connecting securely to Slide Notes</p>
     </section>
 
-    <!-- Signed Out View -->
     <section id="loginView" class="center-card hidden">
       <img src="/assets/logo_mark_pro.png" width="60" height="60" style="border-radius:16px; margin-bottom:14px;" alt="Slide Notes Pro" />
       <h1 style="font-size:24px; font-weight:900; letter-spacing:-0.02em;">Sign in to Slide Notes</h1>
       <p style="font-size:13.5px; color:var(--muted); margin-top:8px;">
-        Admin sees live Cashfree analytics &amp; refund controls. Members see their personal Pro pass &amp; Android app download.
+        Admin sees live Cashfree analytics, refund controls &amp; pricing manager. Members see their Pro pass &amp; Android app download.
       </p>
       <button type="button" class="google-btn" id="googleSignInBtn">
         <span>Sign in with Google</span>
@@ -651,7 +902,6 @@
       <p id="loginErrorText" style="font-size:12.5px; color:var(--red); margin-top:12px;"></p>
     </section>
 
-    <!-- Non-Admin User Experience -->
     <section id="userPortalView" class="center-card center-card--wide hidden">
       <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
         <div>
@@ -682,125 +932,255 @@
       <h3 style="font-size:15px; font-weight:800; margin:18px 0 10px;">Your Pro Invoices &amp; Refund Status</h3>
       <div id="userInvoicesList" style="font-size:13px; color:var(--muted);">Loading your receipts...</div>
     </section>
-
-    <!-- Admin Payment & Analytics Dashboard -->
-    <section id="adminDashboardView" class="hidden">
-      <div id="refundAlertBanner" class="refund-alert-banner hidden">
-        <div>
-          <strong id="refundAlertTitle" style="font-size:14px;">New Refund Request waiting</strong>
-          <div id="refundAlertSub" style="font-size:12.5px; color:var(--muted);">Review and send a reply directly to the user's app.</div>
-        </div>
-        <button type="button" class="btn btn-purple" id="jumpToRefundsBtn">Review &amp; Reply →</button>
-      </div>
-
-      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:18px;">
-        <div>
-          <h1 style="font-size:24px; font-weight:900; letter-spacing:-0.02em;">Payments, Analytics &amp; Refunds Console</h1>
-          <p id="adminSubline" style="font-size:13px; color:var(--muted);">Real-time Cashfree orders, conversion funnel &amp; instant user refund responses</p>
-        </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-purple" id="syncCashfreeBtn">Sync Cashfree Status</button>
-          <button type="button" class="btn" id="exportCsvBtn">Export CSV</button>
-        </div>
-      </div>
-
-      <!-- KPI Strip -->
-      <div class="kpi-grid">
-        <div class="kpi-card">
-          <div class="kpi-top"><span class="kpi-label">Net Revenue</span><span class="kpi-dot" style="background:var(--green);"></span></div>
-          <div class="kpi-val" id="kpiRevenue">₹0</div>
-          <div class="kpi-sub" id="kpiGrossSub">Gross ₹0 • Active passes</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-top"><span class="kpi-label">Success</span><span class="kpi-dot" style="background:var(--green);"></span></div>
-          <div class="kpi-val" style="color:var(--green);" id="kpiSuccess">0</div>
-          <div class="kpi-sub" id="kpiConvSub">0% checkout conversion</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-top"><span class="kpi-label">Pending</span><span class="kpi-dot" style="background:var(--amber);"></span></div>
-          <div class="kpi-val" style="color:var(--amber);" id="kpiPending">0</div>
-          <div class="kpi-sub" id="kpiPendingSub">₹0 awaiting UPI</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-top"><span class="kpi-label">Failed / Dropped</span><span class="kpi-dot" style="background:var(--red);"></span></div>
-          <div class="kpi-val" style="color:var(--red);" id="kpiFailed">0</div>
-          <div class="kpi-sub" id="kpiFailedSub">₹0 incomplete attempts</div>
-        </div>
-        <div class="kpi-card">
-          <div class="kpi-top"><span class="kpi-label">Refunded</span><span class="kpi-dot" style="background:var(--purple);"></span></div>
-          <div class="kpi-val" style="color:var(--purple);" id="kpiRefunded">0</div>
-          <div class="kpi-sub" id="kpiRefundSub">0% refund rate • ₹0 returned</div>
-        </div>
-      </div>
-
-      <!-- Visual Analytics Row -->
-      <div class="analytics-grid">
-        <div class="panel-card">
-          <div class="panel-head">
-            <div>
-              <div class="panel-title">14-Day Payment Activity</div>
-              <div class="panel-sub" id="trendHoverInfo">Hover any bar for daily breakdown</div>
-            </div>
-            <div style="display:flex; gap:10px; font-size:11px; color:var(--muted);">
-              <span><strong style="color:var(--green);">●</strong> Paid</span>
-              <span><strong style="color:var(--amber);">●</strong> Pending</span>
-              <span><strong style="color:var(--red);">●</strong> Failed</span>
-              <span><strong style="color:var(--purple);">●</strong> Refunded</span>
-            </div>
-          </div>
-          <div class="bar-chart" id="dailyBarChart"></div>
-        </div>
-
-        <div class="panel-card">
-          <div class="panel-head">
-            <div>
-              <div class="panel-title">Plans &amp; User Funnel</div>
-              <div class="panel-sub">Active Pro adoption &amp; tier split</div>
-            </div>
-          </div>
-          <div id="planMixBars"></div>
-          <div class="metric-chips" id="funnelChips"></div>
-        </div>
-      </div>
-
-      <!-- Filter Tabs & Search -->
-      <div class="controls">
-        <div class="tabs" id="filterTabs">
-          <button type="button" class="tab-btn active" data-tab="ALL">All Orders</button>
-          <button type="button" class="tab-btn" data-tab="PAID">Success</button>
-          <button type="button" class="tab-btn" data-tab="PENDING">Pending</button>
-          <button type="button" class="tab-btn" data-tab="FAILED">Failed</button>
-          <button type="button" class="tab-btn" data-tab="REFUNDED">Refunded</button>
-          <button type="button" class="tab-btn" data-tab="REFUND_REQS">Refund Requests</button>
-          <button type="button" class="tab-btn" data-tab="USERS">App Users</button>
-        </div>
-        <input type="search" class="search-input" id="searchInput" placeholder="Search email, order ID, name, plan..." />
-      </div>
-
-      <div class="table-card">
-        <div class="table-scroll" id="tableHost">
-          <p style="padding:24px; color:var(--muted);">Loading live console data...</p>
-        </div>
-      </div>
-    </section>
   </main>
 
-  <!-- Transaction Detail + Two-Way Reply Modal -->
+  <!-- Admin Dashboard with Sidebar + Mobile Mini Icon Rail -->
+  <div id="adminDashboardView" class="admin-shell hidden">
+    <aside class="sidebar" id="adminSidebar" aria-label="Admin navigation">
+      <div class="sidebar-head">
+        <span class="sidebar-section-lbl">Console</span>
+        <button type="button" class="collapse-btn" id="sidebarToggleBtn" title="Toggle mini sidebar">⇄</button>
+      </div>
+
+      <button type="button" class="side-item active" data-section="OVERVIEW" title="Overview &amp; Analytics">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>
+        <span class="nav-label">Overview</span>
+      </button>
+
+      <button type="button" class="side-item" data-section="ORDERS" title="Orders &amp; Logs">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6"/><path d="M9 16h4"/></svg>
+        <span class="nav-label">Orders</span>
+      </button>
+
+      <button type="button" class="side-item" data-section="REFUNDS" title="Refund Requests">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 8v8"/><path d="M9.5 10.5C9.5 9.4 10.6 8.5 12 8.5s2.5.9 2.5 2-1.1 2-2.5 2-2.5.9-2.5 2 1.1 2 2.5 2 2.5-.9 2.5-2"/></svg>
+        <span class="nav-label">Refunds</span>
+        <span class="nav-badge zero" id="sideRefundBadge">0</span>
+        <span class="nav-dot" id="sideRefundDot"></span>
+      </button>
+
+      <button type="button" class="side-item" data-section="PRICING" title="Plans &amp; Offers">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
+        <span class="nav-label">Plans &amp; Offers</span>
+      </button>
+
+      <button type="button" class="side-item" data-section="USERS" title="App Users">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span class="nav-label">Users</span>
+      </button>
+
+      <div class="sidebar-foot">
+        <div class="sidebar-foot-text">Slide Notes Admin v2</div>
+      </div>
+    </aside>
+
+    <main class="admin-main">
+      <!-- Page 1: Overview -->
+      <section id="secOverview">
+        <div id="refundAlertBanner" class="refund-alert-banner hidden">
+          <div>
+            <strong id="refundAlertTitle" style="font-size:14px;">New Refund Request waiting</strong>
+            <div id="refundAlertSub" style="font-size:12.5px; color:var(--muted);">Review and send a reply directly to the user's app.</div>
+          </div>
+          <button type="button" class="btn btn-purple" id="jumpToRefundsBtn">Review Refunds →</button>
+        </div>
+
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Overview &amp; Analytics</h1>
+            <p class="page-sub">Real-time revenue, Cashfree checkout conversion &amp; active Pro growth</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-purple" id="syncCashfreeBtn">Sync Cashfree</button>
+            <button type="button" class="btn" id="exportCsvBtn">Export CSV</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-top"><span class="kpi-label">Net Revenue</span><span class="kpi-dot" style="background:var(--green);"></span></div>
+            <div class="kpi-val" id="kpiRevenue">₹0</div>
+            <div class="kpi-sub" id="kpiGrossSub">Gross ₹0 • Active passes</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-top"><span class="kpi-label">Success</span><span class="kpi-dot" style="background:var(--green);"></span></div>
+            <div class="kpi-val" style="color:var(--green);" id="kpiSuccess">0</div>
+            <div class="kpi-sub" id="kpiConvSub">0% checkout conversion</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-top"><span class="kpi-label">Pending</span><span class="kpi-dot" style="background:var(--amber);"></span></div>
+            <div class="kpi-val" style="color:var(--amber);" id="kpiPending">0</div>
+            <div class="kpi-sub" id="kpiPendingSub">₹0 awaiting UPI</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-top"><span class="kpi-label">Failed / Dropped</span><span class="kpi-dot" style="background:var(--red);"></span></div>
+            <div class="kpi-val" style="color:var(--red);" id="kpiFailed">0</div>
+            <div class="kpi-sub" id="kpiFailedSub">₹0 incomplete attempts</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-top"><span class="kpi-label">Refunded</span><span class="kpi-dot" style="background:var(--purple);"></span></div>
+            <div class="kpi-val" style="color:var(--purple);" id="kpiRefunded">0</div>
+            <div class="kpi-sub" id="kpiRefundSub">0% refund rate • ₹0 returned</div>
+          </div>
+        </div>
+
+        <div class="analytics-grid">
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">14-Day Payment Activity</div>
+                <div class="panel-sub" id="trendHoverInfo">Hover any bar for daily breakdown</div>
+              </div>
+              <div style="display:flex; gap:10px; font-size:11px; color:var(--muted);">
+                <span><strong style="color:var(--green);">●</strong> Paid</span>
+                <span><strong style="color:var(--amber);">●</strong> Pending</span>
+                <span><strong style="color:var(--red);">●</strong> Failed</span>
+                <span><strong style="color:var(--purple);">●</strong> Refunded</span>
+              </div>
+            </div>
+            <div class="bar-chart" id="dailyBarChart"></div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">Plans &amp; User Funnel</div>
+                <div class="panel-sub">Active Pro adoption &amp; tier split</div>
+              </div>
+            </div>
+            <div id="planMixBars"></div>
+            <div class="metric-chips" id="funnelChips"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Page 2: Orders & Logs -->
+      <section id="secOrders" class="hidden">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Orders &amp; Payment Logs</h1>
+            <p class="page-sub">Inspect receipts, sync status from Cashfree, or clean failed/duplicate pending attempts</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-danger" id="cleanupIncompleteBtn">Clean Failed / Pending</button>
+            <button type="button" class="btn btn-purple" id="syncOrdersPageBtn">Sync Pending</button>
+          </div>
+        </div>
+
+        <div class="controls">
+          <div class="tabs" id="filterTabs">
+            <button type="button" class="tab-btn active" data-tab="ALL">All Orders</button>
+            <button type="button" class="tab-btn" data-tab="PAID">Success</button>
+            <button type="button" class="tab-btn" data-tab="PENDING">Pending</button>
+            <button type="button" class="tab-btn" data-tab="FAILED">Failed</button>
+            <button type="button" class="tab-btn" data-tab="REFUNDED">Refunded</button>
+          </div>
+          <input type="search" class="search-input" id="ordersSearchInput" placeholder="Search email, order ID, name, plan..." />
+        </div>
+
+        <div class="table-card">
+          <div class="table-scroll" id="ordersTableHost">
+            <p style="padding:24px; color:var(--muted);">Loading orders...</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Page 3: Refunds -->
+      <section id="secRefunds" class="hidden">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Refund Requests</h1>
+            <p class="page-sub">Personalized replies with {name} + instant Cashfree API refund or manual completion</p>
+          </div>
+          <input type="search" class="search-input" id="refundsSearchInput" placeholder="Search customer, reason, order ID..." />
+        </div>
+        <div id="refundsHost"></div>
+      </section>
+
+      <!-- Page 4: Plans & Discount Offers (Separate Dedicated Page) -->
+      <section id="secPricing" class="hidden">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Plans &amp; Discount Offers</h1>
+            <p class="page-sub">Set live Pro plan prices, strikethrough discounts, and promotional banners synced directly to the Slide Notes app &amp; Cashfree checkout</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="btn" id="resetPricingBtn">Reset Defaults</button>
+            <button type="button" class="btn btn-green" id="savePricingBtn">Save &amp; Publish Live</button>
+          </div>
+        </div>
+
+        <div class="pricing-layout">
+          <div class="panel-card">
+            <div class="panel-title" style="margin-bottom:12px;">Offer Banner &amp; Tier Configuration</div>
+
+            <div class="switch-row" style="margin-bottom:12px;">
+              <div>
+                <div style="font-size:13px; font-weight:700;">Enable Promo Offer Banner</div>
+                <div style="font-size:11.5px; color:var(--muted);">Shows an eye-catching sale strip inside the app's Go Unlimited modal</div>
+              </div>
+              <input type="checkbox" id="offerBannerEnabled" style="width:20px; height:20px; accent-color:var(--green); cursor:pointer;" />
+            </div>
+
+            <div style="display:grid; grid-template-columns: 1.6fr 1fr; gap:10px;">
+              <div>
+                <label class="field-lbl" for="offerBannerText">Offer Banner Headline</label>
+                <input type="text" class="field-input" id="offerBannerText" maxlength="120" placeholder="🔥 Launch Offer — Save up to 65% Today!" />
+              </div>
+              <div>
+                <label class="field-lbl" for="highlightPlanId">Highlighted Plan</label>
+                <select class="field-input" id="highlightPlanId">
+                  <option value="monthly_30d">30 Days Plan</option>
+                  <option value="quarterly">Quarterly Plan</option>
+                  <option value="annual">Annual Plan</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="tier-grid" id="tierEditorsGrid"></div>
+          </div>
+
+          <div class="panel-card">
+            <div class="panel-head">
+              <div>
+                <div class="panel-title">Live App Preview</div>
+                <div class="panel-sub">Updates instantly as you edit</div>
+              </div>
+            </div>
+            <div class="preview-phone" id="pricingPreviewBox"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Page 5: App Users -->
+      <section id="secUsers" class="hidden">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">App Users</h1>
+            <p class="page-sub">Registered Google accounts, Pro status, and total spend</p>
+          </div>
+          <input type="search" class="search-input" id="usersSearchInput" placeholder="Search user email, name, @username..." />
+        </div>
+        <div class="table-card">
+          <div class="table-scroll" id="usersTableHost">
+            <p style="padding:24px; color:var(--muted);">Loading users...</p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Transaction Detail + Action Modal -->
   <div class="modal-backdrop" id="detailModal">
     <div class="modal-box">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-        <h3 style="font-size:18px; font-weight:900;">Order &amp; Response Details</h3>
-        <button type="button" class="btn" onclick="window.__closeDetailModal()">Close</button>
+        <h3 style="font-size:18px; font-weight:900;">Order &amp; Refund Details</h3>
+        <button type="button" class="btn btn-sm" onclick="window.__closeDetailModal()">Close</button>
       </div>
       <div id="detailRows"></div>
       <div id="detailReplyBox" style="margin-top:14px; padding-top:14px; border-top:1px solid var(--border);">
-        <label style="display:block; font-size:12px; font-weight:800; margin-bottom:6px;">Response Message to User (Shows inside their App Invoice)</label>
-        <div class="quick-chips" style="margin-bottom:8px;">
-          <button type="button" class="quick-chip" onclick="window.__fillModalMsg('Request accepted. Please wait 24 hours while we process your refund.')">Accepted • Wait 24h</button>
-          <button type="button" class="quick-chip" onclick="window.__fillModalMsg('Refund completed! Amount has been sent back to your UPI account.')">Refund Completed</button>
-          <button type="button" class="quick-chip" onclick="window.__fillModalMsg('Your payment has been checked. Reply to support if amount was debited.')">Payment Update</button>
-        </div>
-        <textarea id="modalReplyInput" class="reply-box" placeholder="Write a short message for the user..."></textarea>
+        <label style="display:block; font-size:12px; font-weight:800; margin-bottom:6px;">Optional Custom Message ({name} auto-fills customer name)</label>
+        <textarea id="modalReplyInput" class="reply-box" placeholder="Leave blank to send the smart personalized {name} message automatically..."></textarea>
       </div>
       <div id="detailActions" style="display:flex; gap:8px; flex-wrap:wrap; margin-top:12px;"></div>
     </div>
@@ -876,6 +1256,17 @@
       localStorage.setItem("sn_web_theme", cur);
     });
 
+    // Mini Sidebar persistence
+    const sidebarEl = document.getElementById("adminSidebar");
+    if (localStorage.getItem("sn_admin_mini_sidebar") === "1") {
+      sidebarEl.classList.add("mini");
+    }
+    document.getElementById("sidebarToggleBtn").addEventListener("click", () => {
+      sidebarEl.classList.toggle("mini");
+      localStorage.setItem("sn_admin_mini_sidebar", sidebarEl.classList.contains("mini") ? "1" : "0");
+    });
+
+    const authShell = document.getElementById("authShell");
     const loadingView = document.getElementById("loadingView");
     const loginView = document.getElementById("loginView");
     const userPortalView = document.getElementById("userPortalView");
@@ -887,9 +1278,13 @@
     const loginErrorText = document.getElementById("loginErrorText");
 
     let currentUser = null;
-    let activeTab = "ALL";
-    let searchTerm = "";
-    let adminData = { transactions: [], refundRequests: [], users: [], summary: {}, analytics: {} };
+    let currentSection = "OVERVIEW";
+    let ordersTab = "ALL";
+    let ordersSearch = "";
+    let refundsSearch = "";
+    let usersSearch = "";
+    let adminData = { transactions: [], refundRequests: [], users: [], summary: {}, analytics: {}, pricing: null };
+    let draftPricing = null;
     let unsubRefunds = null;
     let unsubTx = null;
     let liveReloadTimer = null;
@@ -902,11 +1297,33 @@
       window.__toastTimer = setTimeout(() => t.classList.remove("show"), 3200);
     }
 
-    function showOnly(section) {
-      [loadingView, loginView, userPortalView, adminDashboardView].forEach((el) =>
-        el.classList.add("hidden")
-      );
+    function showOnlyAuthSection(section) {
+      adminDashboardView.classList.add("hidden");
+      authShell.classList.remove("hidden");
+      [loadingView, loginView, userPortalView].forEach((el) => el.classList.add("hidden"));
       section.classList.remove("hidden");
+    }
+
+    function showAdminConsole() {
+      authShell.classList.add("hidden");
+      adminDashboardView.classList.remove("hidden");
+    }
+
+    function switchSection(sectionName) {
+      currentSection = sectionName;
+      document.querySelectorAll(".side-item").forEach((el) =>
+        el.classList.toggle("active", el.dataset.section === sectionName)
+      );
+      const map = {
+        OVERVIEW: "secOverview",
+        ORDERS: "secOrders",
+        REFUNDS: "secRefunds",
+        PRICING: "secPricing",
+        USERS: "secUsers",
+      };
+      Object.values(map).forEach((id) => document.getElementById(id).classList.add("hidden"));
+      document.getElementById(map[sectionName] || "secOverview").classList.remove("hidden");
+      renderActiveSection();
     }
 
     function escapeHtml(str) {
@@ -985,7 +1402,7 @@
         stopLiveListeners();
         signOutBtn.classList.add("hidden");
         roleBadge.textContent = "PORTAL";
-        showOnly(loginView);
+        showOnlyAuthSection(loginView);
         return;
       }
 
@@ -996,12 +1413,13 @@
         stopLiveListeners();
         roleBadge.textContent = "MEMBER";
         await loadMemberPortal(user, emailLower);
-        showOnly(userPortalView);
+        showOnlyAuthSection(userPortalView);
         return;
       }
 
       roleBadge.textContent = "ADMIN";
-      showOnly(adminDashboardView);
+      showAdminConsole();
+      switchSection(currentSection);
       await loadAdminDashboard(false);
       startLiveListeners();
     });
@@ -1085,8 +1503,9 @@
 
     async function loadAdminDashboard(syncLive = false) {
       const syncBtn = document.getElementById("syncCashfreeBtn");
-      syncBtn.disabled = true;
-      syncBtn.textContent = syncLive ? "Syncing Cashfree..." : "Refreshing...";
+      const syncOrdersBtn = document.getElementById("syncOrdersPageBtn");
+      [syncBtn, syncOrdersBtn].forEach((b) => { if (b) b.disabled = true; });
+      if (syncBtn) syncBtn.textContent = syncLive ? "Syncing..." : "Refreshing...";
       try {
         const data = await callAdminApi(
           "/api/admin-payments",
@@ -1098,15 +1517,18 @@
             : {}
         );
         adminData = data;
+        if (!draftPricing && data.pricing) {
+          draftPricing = JSON.parse(JSON.stringify(data.pricing));
+        }
         renderOverview(data);
-        renderCurrentTable();
+        renderActiveSection();
         if (syncLive) showToast("Synced live order statuses from Cashfree!");
       } catch (err) {
-        document.getElementById("tableHost").innerHTML =
+        document.getElementById("ordersTableHost").innerHTML =
           `<p style="padding:24px; color:var(--red);">Could not load console: ${escapeHtml(err.message)}</p>`;
       } finally {
-        syncBtn.disabled = false;
-        syncBtn.textContent = "Sync Cashfree Status";
+        [syncBtn, syncOrdersBtn].forEach((b) => { if (b) b.disabled = false; });
+        if (syncBtn) syncBtn.textContent = "Sync Cashfree";
       }
     }
 
@@ -1115,30 +1537,26 @@
       const analytics = data.analytics || {};
 
       document.getElementById("kpiRevenue").textContent = `₹${s.netRevenueInr || 0}`;
-      document.getElementById("kpiGrossSub").textContent =
-        `Gross ₹${s.grossVolumeInr || 0} • ${s.activeProUsersCount || 0} active Pro`;
-
+      document.getElementById("kpiGrossSub").textContent = `Gross ₹${s.grossVolumeInr || 0} • ${s.activeProUsersCount || 0} active Pro`;
       document.getElementById("kpiSuccess").textContent = String(s.successCount || 0);
-      document.getElementById("kpiConvSub").textContent =
-        `${s.conversionRatePct || 0}% checkout completion`;
-
+      document.getElementById("kpiConvSub").textContent = `${s.conversionRatePct || 0}% checkout completion`;
       document.getElementById("kpiPending").textContent = String(s.pendingCount || 0);
-      document.getElementById("kpiPendingSub").textContent =
-        `₹${s.pendingInr || 0} awaiting UPI`;
-
+      document.getElementById("kpiPendingSub").textContent = `₹${s.pendingInr || 0} awaiting UPI`;
       document.getElementById("kpiFailed").textContent = String(s.failedCount || 0);
-      document.getElementById("kpiFailedSub").textContent =
-        `₹${s.failedInr || 0} dropped / expired`;
-
+      document.getElementById("kpiFailedSub").textContent = `₹${s.failedInr || 0} dropped / expired`;
       document.getElementById("kpiRefunded").textContent = String(s.refundedCount || 0);
-      document.getElementById("kpiRefundSub").textContent =
-        `${s.refundRatePct || 0}% refund rate • ₹${s.refundedInr || 0} returned`;
+      document.getElementById("kpiRefundSub").textContent = `${s.refundRatePct || 0}% refund rate • ₹${s.refundedInr || 0} returned`;
 
-      // Open Refund Requests Alerts
-      const openReqs = (data.refundRequests || []).filter(
-        (r) => String(r.status || "").toLowerCase() !== "refunded" &&
-               String(r.status || "").toLowerCase() !== "declined"
-      );
+      const openReqs = (data.refundRequests || []).filter((r) => {
+        const st = String(r.status || "").toLowerCase();
+        return st !== "refunded" && st !== "declined";
+      });
+      const sideBadge = document.getElementById("sideRefundBadge");
+      const sideDot = document.getElementById("sideRefundDot");
+      sideBadge.textContent = String(openReqs.length);
+      sideBadge.classList.toggle("zero", openReqs.length === 0);
+      sideDot.classList.toggle("has-items", openReqs.length > 0);
+
       const alertBanner = document.getElementById("refundAlertBanner");
       if (openReqs.length > 0) {
         openRefundsNavBtn.classList.remove("hidden");
@@ -1148,13 +1566,12 @@
         document.getElementById("refundAlertTitle").textContent =
           `${openReqs.length} Refund Request${openReqs.length === 1 ? "" : "s"} Needs Attention`;
         document.getElementById("refundAlertSub").textContent =
-          `Latest: ${first.customerName || first.email} • ₹${first.amountInr || 9} (${first.reason || "Refund"})`;
+          `Latest: ${first.customerName || first.email} • ₹${first.amountInr || 9} (${first.reason || "Requested within 7 days"})`;
       } else {
         openRefundsNavBtn.classList.add("hidden");
         alertBanner.classList.add("hidden");
       }
 
-      // Tabs counts
       document.querySelectorAll("#filterTabs .tab-btn").forEach((b) => {
         const tab = b.dataset.tab;
         if (tab === "ALL") b.textContent = `All (${s.total || 0})`;
@@ -1162,18 +1579,11 @@
         if (tab === "PENDING") b.textContent = `Pending (${s.pendingCount || 0})`;
         if (tab === "FAILED") b.textContent = `Failed (${s.failedCount || 0})`;
         if (tab === "REFUNDED") b.textContent = `Refunded (${s.refundedCount || 0})`;
-        if (tab === "REFUND_REQS") b.textContent = `Refund Requests (${(data.refundRequests || []).length})`;
-        if (tab === "USERS") b.textContent = `App Users (${s.usersCount || 0})`;
       });
 
-      // 14-day chart
       const trend = analytics.dailyTrend || [];
-      const maxDay = Math.max(
-        1,
-        ...trend.map((d) => d.paidCount + d.refundedCount + d.failedCount + d.pendingCount)
-      );
-      const chartHost = document.getElementById("dailyBarChart");
-      chartHost.innerHTML = trend
+      const maxDay = Math.max(1, ...trend.map((d) => d.paidCount + d.refundedCount + d.failedCount + d.pendingCount));
+      document.getElementById("dailyBarChart").innerHTML = trend
         .map((d, idx) => {
           const totalDay = d.paidCount + d.refundedCount + d.failedCount + d.pendingCount;
           const pct = (n) => (totalDay === 0 ? 0 : Math.round((n / maxDay) * 100));
@@ -1191,7 +1601,6 @@
         })
         .join("");
 
-      // Plan Mix
       const plans = analytics.planMix || [];
       const maxPlanTotal = Math.max(1, ...plans.map((p) => p.total));
       document.getElementById("planMixBars").innerHTML = plans
@@ -1215,114 +1624,26 @@
       `;
     }
 
-    function matchesSearch(obj) {
-      if (!searchTerm) return true;
-      return JSON.stringify(obj).toLowerCase().includes(searchTerm);
+    function matchesSearch(obj, term) {
+      if (!term) return true;
+      return JSON.stringify(obj).toLowerCase().includes(term);
     }
 
-    function switchTab(tabName) {
-      activeTab = tabName;
-      document.querySelectorAll("#filterTabs .tab-btn").forEach((el) =>
-        el.classList.toggle("active", el.dataset.tab === tabName)
-      );
-      renderCurrentTable();
+    function renderActiveSection() {
+      if (currentSection === "ORDERS") renderOrdersTable();
+      else if (currentSection === "REFUNDS") renderRefundsPage();
+      else if (currentSection === "PRICING") renderPricingPage();
+      else if (currentSection === "USERS") renderUsersTable();
     }
 
-    function renderCurrentTable() {
-      const host = document.getElementById("tableHost");
-      if (activeTab === "USERS") {
-        const rows = (adminData.users || []).filter(matchesSearch);
-        if (!rows.length) {
-          host.innerHTML = `<p style="padding:24px; color:var(--muted);">No matching registered users.</p>`;
-          return;
-        }
-        host.innerHTML = `
-          <table>
-            <thead>
-              <tr>
-                <th>User</th>
-                <th>Profile</th>
-                <th>Plan Status</th>
-                <th>Orders &amp; Spend</th>
-                <th>Last Sync</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rows
-                .map(
-                  (u) => `
-                <tr>
-                  <td>
-                    <div style="font-weight:700;">${escapeHtml(u.displayName || "Slide Notes User")}</div>
-                    <div class="mono">${escapeHtml(u.email)}</div>
-                  </td>
-                  <td>${u.username ? `@${escapeHtml(u.username)}` : "—"} ${u.profession ? `• ${escapeHtml(u.profession)}` : ""}</td>
-                  <td><span class="status-pill st-${escapeHtml(u.proStatus || "FREE")}">${escapeHtml((u.proStatus || "FREE").replace("_", " "))}</span></td>
-                  <td><strong>₹${u.totalSpentInr || 0}</strong> <span style="color:var(--muted);">(${u.txCount || 0} orders)</span></td>
-                  <td>${escapeHtml(fmtDate(u.lastSyncAt || u.updatedAt))}</td>
-                </tr>`
-                )
-                .join("")}
-            </tbody>
-          </table>`;
-        return;
-      }
-
-      if (activeTab === "REFUND_REQS") {
-        const rows = (adminData.refundRequests || []).filter(matchesSearch);
-        if (!rows.length) {
-          host.innerHTML = `<p style="padding:24px; color:var(--muted);">No 7-day refund requests yet.</p>`;
-          return;
-        }
-        host.innerHTML = `
-          <div class="refund-grid">
-            ${rows
-              .map((r) => {
-                const st = String(r.status || "requested").toLowerCase();
-                const safeId = escapeHtml(r.orderId);
-                const msgId = `reply_txt_${r.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
-                return `
-                  <div class="refund-card">
-                    <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
-                      <div>
-                        <div style="font-weight:800; font-size:14.5px;">${escapeHtml(r.customerName || r.email)}</div>
-                        <div class="mono">${escapeHtml(r.email)} • ${r.username ? `@${escapeHtml(r.username)}` : ""}</div>
-                      </div>
-                      <span class="status-pill st-${escapeHtml(st.toUpperCase())}">${escapeHtml(st.toUpperCase())}</span>
-                    </div>
-                    <div style="font-size:12.5px; color:var(--muted);">
-                      <strong>${escapeHtml(r.productTitle || r.plan)}</strong> • <strong>₹${escapeHtml(r.amountInr || 9)}</strong><br/>
-                      Reason: <strong style="color:var(--ink);">${escapeHtml(r.reason || "Requested")}</strong><br/>
-                      Requested: ${escapeHtml(fmtDate(r.requestedAt))}<br/>
-                      Order ID: <span class="mono">${safeId}</span>
-                    </div>
-                    <div class="quick-chips">
-                      <button type="button" class="quick-chip" onclick="document.getElementById('${msgId}').value='Request accepted. Please wait 24 hours while we process your refund.'">Wait 24h</button>
-                      <button type="button" class="quick-chip" onclick="document.getElementById('${msgId}').value='Refund completed! Amount has been sent back to your UPI account.'">Refund Sent</button>
-                      <button type="button" class="quick-chip" onclick="document.getElementById('${msgId}').value='Please check your UPI app or reply to support@arigatolabs.'">Check UPI</button>
-                    </div>
-                    <textarea id="${msgId}" class="reply-box" placeholder="Type reply for user (shows inside Slide Notes app)...">${escapeHtml(r.adminMessage || "")}</textarea>
-                    <div style="display:flex; flex-wrap:wrap; gap:6px;">
-                      <button type="button" class="btn" onclick="window.__sendReply('${safeId}', '${escapeHtml(r.email)}', '${msgId}')">Send Reply</button>
-                      ${st === "requested" ? `<button type="button" class="btn btn-amber" onclick="window.__acceptRefund('${safeId}', '${msgId}')">Accept 24h</button>` : ""}
-                      ${st !== "refunded" && !String(r.orderId || "").startsWith("snl_") ? `<button type="button" class="btn btn-purple" onclick="window.__autoCashfreeRefund('${safeId}', '${escapeHtml(r.email)}', ${Number(r.amountInr || 9)}, '${msgId}')">Cashfree Refund</button>` : ""}
-                      ${st !== "refunded" ? `<button type="button" class="btn btn-danger" onclick="window.__markRefunded('${safeId}', '${escapeHtml(r.email)}', ${Number(r.amountInr || 9)}, '${msgId}')">Mark Refunded</button>` : ""}
-                      ${st !== "refunded" && st !== "declined" ? `<button type="button" class="btn" onclick="window.__declineRefund('${safeId}', '${msgId}')">Decline</button>` : ""}
-                    </div>
-                  </div>`;
-              })
-              .join("")}
-          </div>`;
-        return;
-      }
-
+    function renderOrdersTable() {
+      const host = document.getElementById("ordersTableHost");
       const txs = (adminData.transactions || []).filter((t) => {
-        if (activeTab !== "ALL" && t.status !== activeTab) return false;
-        return matchesSearch(t);
+        if (ordersTab !== "ALL" && t.status !== ordersTab) return false;
+        return matchesSearch(t, ordersSearch);
       });
-
       if (!txs.length) {
-        host.innerHTML = `<p style="padding:24px; color:var(--muted);">No ${activeTab === "ALL" ? "" : activeTab.toLowerCase()} transactions found.</p>`;
+        host.innerHTML = `<p style="padding:24px; color:var(--muted);">No ${ordersTab === "ALL" ? "" : ordersTab.toLowerCase()} transactions found.</p>`;
         return;
       }
 
@@ -1340,14 +1661,15 @@
               <th>Method</th>
               <th>Status</th>
               <th>Order ID</th>
-              <th></th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
             ${txs
               .map((t) => {
-                const primaryName = t.customerName || (t.username ? `@${t.username}` : t.email.split("@")[0]);
+                const primaryName = t.customerName || (t.username ? `@${t.username}` : (t.email || "user").split("@")[0]);
                 const hasRefReq = t.refundRequest != null;
+                const canDelete = t.status === "PENDING" || t.status === "FAILED";
                 return `
                 <tr class="clickable" onclick="window.__openDetail('${escapeHtml(t.orderId)}')">
                   <td style="white-space:nowrap;">${escapeHtml(fmtDate(t.paidAt || t.createdAt || t.refundedAt || t.updatedAt))}</td>
@@ -1361,11 +1683,16 @@
                   <td>
                     <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                       <span class="status-pill st-${escapeHtml(t.status)}">${labelFor(t.status)}</span>
-                      ${hasRefReq ? `<span class="status-pill st-${escapeHtml(String(t.refundRequest.status || 'requested').toUpperCase())}">REQ</span>` : ""}
+                      ${hasRefReq ? `<span class="status-pill st-${escapeHtml(String(t.refundRequest.status || "requested").toUpperCase())}">REQ</span>` : ""}
                     </div>
                   </td>
                   <td class="mono">${escapeHtml(t.orderId)}</td>
-                  <td><button type="button" class="btn" style="padding:6px 11px; font-size:12px;">Details →</button></td>
+                  <td>
+                    <div style="display:flex; gap:6px;" onclick="event.stopPropagation()">
+                      <button type="button" class="btn btn-sm" onclick="window.__openDetail('${escapeHtml(t.orderId)}')">Details</button>
+                      ${canDelete ? `<button type="button" class="btn btn-danger btn-sm" onclick="window.__deleteTx('${escapeHtml(t.orderId)}', '${escapeHtml(t.status)}')">Delete</button>` : ""}
+                    </div>
+                  </td>
                 </tr>`;
               })
               .join("")}
@@ -1373,13 +1700,251 @@
         </table>`;
     }
 
-    window.__fillModalMsg = (text) => {
-      document.getElementById("modalReplyInput").value = text;
-    };
+    function renderRefundsPage() {
+      const host = document.getElementById("refundsHost");
+      const rows = (adminData.refundRequests || []).filter((r) => matchesSearch(r, refundsSearch));
+      if (!rows.length) {
+        host.innerHTML = `<div class="panel-card"><p style="color:var(--muted);">No 7-day refund requests yet.</p></div>`;
+        return;
+      }
+      host.innerHTML = `
+        <div class="refund-grid">
+          ${rows
+            .map((r) => {
+              const st = String(r.status || "requested").toLowerCase();
+              const pillClass =
+                st === "refunded" ? "st-REFUNDED" :
+                st === "accepted" ? "st-ACCEPTED" :
+                st === "declined" ? "st-DECLINED" : "st-REQUESTED";
+              const safeId = escapeHtml(r.orderId || r.id);
+              const rawCustomerName = r.customerName || (r.username ? `@${r.username}` : (r.email || "").split("@")[0] || "Customer");
+              const safeName = escapeHtml(rawCustomerName);
+              const msgId = `msg_${escapeHtml(r.id).replace(/[^a-zA-Z0-9_]/g, "_")}`;
+              return `
+                <div class="refund-card">
+                  <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px;">
+                    <div>
+                      <div style="font-weight:800; font-size:15px;">${safeName}</div>
+                      <div class="mono">${escapeHtml(r.email)}${r.username ? ` • @${escapeHtml(r.username)}` : ""}</div>
+                    </div>
+                    <span class="status-pill ${pillClass}">${escapeHtml(st.toUpperCase())}</span>
+                  </div>
+                  <div style="margin-top:10px; font-size:12.5px; color:var(--muted); line-height:1.55;">
+                    <strong style="color:var(--ink);">${escapeHtml(r.productTitle || "Slide Notes Pro")}</strong> • ₹${escapeHtml(r.amountInr || 9)}<br/>
+                    Reason: <strong style="color:var(--ink);">${escapeHtml(r.reason || "Requested within 7 days")}</strong><br/>
+                    Requested: ${escapeHtml(fmtDate(r.requestedAt))}<br/>
+                    Order ID: <span class="mono">${safeId}</span>
+                  </div>
+                  <textarea id="${msgId}" class="reply-box" placeholder="Optional custom message — leave empty to auto-personalize with {name} (${safeName})...">${escapeHtml(r.adminMessage || "")}</textarea>
+                  <div style="display:flex; flex-wrap:wrap; gap:6px;">
+                    ${st === "requested" ? `<button type="button" class="btn btn-amber" onclick="window.__acceptRefund('${safeId}', '${msgId}', '${safeName}')">Accept 24h</button>` : ""}
+                    ${st !== "refunded" ? `<button type="button" class="btn btn-purple" onclick="window.__autoCashfreeRefund('${safeId}', '${escapeHtml(r.email)}', ${Number(r.amountInr || 9)}, '${msgId}', '${safeName}')">Cashfree Refund</button>` : ""}
+                    ${st !== "refunded" ? `<button type="button" class="btn btn-danger" onclick="window.__markRefunded('${safeId}', '${escapeHtml(r.email)}', ${Number(r.amountInr || 9)}, '${msgId}', '${safeName}')">Mark Refunded</button>` : ""}
+                    ${st !== "refunded" && st !== "declined" ? `<button type="button" class="btn" onclick="window.__declineRefund('${safeId}', '${msgId}', '${safeName}')">Decline</button>` : ""}
+                  </div>
+                </div>`;
+            })
+            .join("")}
+        </div>`;
+    }
 
+    function renderUsersTable() {
+      const host = document.getElementById("usersTableHost");
+      const rows = (adminData.users || []).filter((u) => matchesSearch(u, usersSearch));
+      if (!rows.length) {
+        host.innerHTML = `<p style="padding:24px; color:var(--muted);">No matching registered users.</p>`;
+        return;
+      }
+      host.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>User</th>
+              <th>Profile</th>
+              <th>Plan Status</th>
+              <th>Orders &amp; Spend</th>
+              <th>Last Sync</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows
+              .map(
+                (u) => `
+              <tr>
+                <td>
+                  <div style="font-weight:700;">${escapeHtml(u.displayName || "Slide Notes User")}</div>
+                  <div class="mono">${escapeHtml(u.email)}</div>
+                </td>
+                <td>${u.username ? `@${escapeHtml(u.username)}` : "—"} ${u.profession ? `• ${escapeHtml(u.profession)}` : ""}</td>
+                <td><span class="status-pill st-${escapeHtml(u.proStatus || "FREE")}">${escapeHtml((u.proStatus || "FREE").replace("_", " "))}</span></td>
+                <td><strong>₹${u.totalSpentInr || 0}</strong> <span style="color:var(--muted);">(${u.txCount || 0} orders)</span></td>
+                <td>${escapeHtml(fmtDate(u.lastSyncAt || u.updatedAt))}</td>
+              </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>`;
+    }
+
+    function ensureDraftPricing() {
+      if (draftPricing && draftPricing.plans) return draftPricing;
+      draftPricing = {
+        offerBannerEnabled: false,
+        offerBannerText: "🔥 Limited Launch Offer — Save up to 65%",
+        highlightPlanId: "annual",
+        plans: {
+          monthly_30d: { plan: "monthly_30d", title: "30-Day Pro Pass", durationLabel: "30 Days", footerLabel: "Intro 30d", durationDays: 30, originalAmountInr: 29, amountInr: 9, badgeText: "" },
+          quarterly: { plan: "quarterly", title: "Quarterly Pro (3 Months)", durationLabel: "Quarterly", footerLabel: "3 Months", durationDays: 90, originalAmountInr: 249, amountInr: 199, badgeText: "" },
+          annual: { plan: "annual", title: "Annual Pro (1 Year)", durationLabel: "Annual", footerLabel: "12 Months", durationDays: 365, originalAmountInr: 499, amountInr: 269, badgeText: "Best Value" },
+        },
+      };
+      return draftPricing;
+    }
+
+    function renderPricingPreview() {
+      const cfg = ensureDraftPricing();
+      const box = document.getElementById("pricingPreviewBox");
+      const order = ["monthly_30d", "quarterly", "annual"];
+      box.innerHTML = `
+        ${cfg.offerBannerEnabled && cfg.offerBannerText ? `<div class="preview-offer-banner">${escapeHtml(cfg.offerBannerText)}</div>` : ""}
+        <div class="preview-cards">
+          ${order
+            .map((id) => {
+              const p = cfg.plans[id];
+              const isHi = cfg.highlightPlanId === id;
+              const orig = Number(p.originalAmountInr) || 0;
+              const sale = Number(p.amountInr) || 0;
+              const offPct = orig > sale && orig > 0 ? Math.round(((orig - sale) / orig) * 100) : 0;
+              const badge = String(p.badgeText || "").trim() || (offPct > 0 ? `${offPct}% OFF` : "");
+              return `
+                <div class="preview-card ${isHi ? "highlight" : ""}">
+                  ${badge ? `<div class="preview-badge">${escapeHtml(badge)}</div>` : ""}
+                  <div style="font-size:11.5px; font-weight:800;">${escapeHtml(p.durationLabel)}</div>
+                  ${orig > sale ? `<div class="preview-strike">₹${orig}</div>` : `<div style="height:16px;"></div>`}
+                  <div style="font-size:21px; font-weight:900; margin:2px 0;">₹${sale}</div>
+                  <div style="font-size:10.5px; color:var(--muted); font-weight:700;">${escapeHtml(p.footerLabel)}</div>
+                </div>`;
+            })
+            .join("")}
+        </div>`;
+    }
+
+    function renderPricingPage() {
+      const cfg = ensureDraftPricing();
+      document.getElementById("offerBannerEnabled").checked = Boolean(cfg.offerBannerEnabled);
+      document.getElementById("offerBannerText").value = cfg.offerBannerText || "";
+      document.getElementById("highlightPlanId").value = cfg.highlightPlanId || "annual";
+
+      const order = ["monthly_30d", "quarterly", "annual"];
+      const grid = document.getElementById("tierEditorsGrid");
+      grid.innerHTML = order
+        .map((id) => {
+          const p = cfg.plans[id];
+          const orig = Number(p.originalAmountInr) || 0;
+          const sale = Number(p.amountInr) || 0;
+          const offPct = orig > sale && orig > 0 ? Math.round(((orig - sale) / orig) * 100) : 0;
+          return `
+            <div class="tier-edit-card">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <strong style="font-size:13px;">${escapeHtml(id === "monthly_30d" ? "Starter 30d" : id === "quarterly" ? "Quarterly 90d" : "Annual 365d")}</strong>
+                ${offPct > 0 ? `<span class="status-pill st-PAID" id="off_${id}">${offPct}% OFF</span>` : `<span class="status-pill st-FREE" id="off_${id}">No Cut</span>`}
+              </div>
+              <div>
+                <label class="field-lbl">Sale Price (₹) — Charged by Cashfree</label>
+                <input type="number" min="1" max="99999" class="field-input" data-plan="${id}" data-key="amountInr" value="${sale}" />
+              </div>
+              <div>
+                <label class="field-lbl">Original / MRP Cut Price (₹, optional)</label>
+                <input type="number" min="0" max="999999" class="field-input" data-plan="${id}" data-key="originalAmountInr" value="${orig || ""}" placeholder="e.g. 499" />
+              </div>
+              <div>
+                <label class="field-lbl">Duration Label</label>
+                <input type="text" maxlength="32" class="field-input" data-plan="${id}" data-key="durationLabel" value="${escapeHtml(p.durationLabel)}" />
+              </div>
+              <div>
+                <label class="field-lbl">Footer Tag</label>
+                <input type="text" maxlength="32" class="field-input" data-plan="${id}" data-key="footerLabel" value="${escapeHtml(p.footerLabel)}" />
+              </div>
+              <div>
+                <label class="field-lbl">Badge Pill (optional)</label>
+                <input type="text" maxlength="28" class="field-input" data-plan="${id}" data-key="badgeText" value="${escapeHtml(p.badgeText || "")}" placeholder="Best Value / Save 45%" />
+              </div>
+            </div>`;
+        })
+        .join("");
+
+      grid.querySelectorAll("input").forEach((inp) => {
+        inp.addEventListener("input", () => {
+          const planId = inp.dataset.plan;
+          const key = inp.dataset.key;
+          if (!planId || !key) return;
+          if (key === "amountInr" || key === "originalAmountInr") {
+            const val = Number(inp.value);
+            cfg.plans[planId][key] = Number.isFinite(val) ? Math.max(0, Math.round(val)) : 0;
+            const orig = Number(cfg.plans[planId].originalAmountInr) || 0;
+            const sale = Number(cfg.plans[planId].amountInr) || 0;
+            const badgeEl = document.getElementById(`off_${planId}`);
+            if (badgeEl) {
+              const off = orig > sale && orig > 0 ? Math.round(((orig - sale) / orig) * 100) : 0;
+              badgeEl.textContent = off > 0 ? `${off}% OFF` : "No Cut";
+              badgeEl.className = `status-pill ${off > 0 ? "st-PAID" : "st-FREE"}`;
+            }
+          } else {
+            cfg.plans[planId][key] = inp.value;
+          }
+          renderPricingPreview();
+        });
+      });
+      renderPricingPreview();
+    }
+
+    document.getElementById("offerBannerEnabled").addEventListener("change", (e) => {
+      ensureDraftPricing().offerBannerEnabled = e.target.checked;
+      renderPricingPreview();
+    });
+    document.getElementById("offerBannerText").addEventListener("input", (e) => {
+      ensureDraftPricing().offerBannerText = e.target.value;
+      renderPricingPreview();
+    });
+    document.getElementById("highlightPlanId").addEventListener("change", (e) => {
+      ensureDraftPricing().highlightPlanId = e.target.value;
+      renderPricingPreview();
+    });
+
+    document.getElementById("savePricingBtn").addEventListener("click", async () => {
+      const cfg = ensureDraftPricing();
+      const btn = document.getElementById("savePricingBtn");
+      btn.disabled = true;
+      btn.textContent = "Saving...";
+      try {
+        const res = await callAdminApi("/api/admin-payments", {
+          method: "POST",
+          body: JSON.stringify({ action: "update_pricing", pricing: cfg }),
+        });
+        draftPricing = JSON.parse(JSON.stringify(res.pricing));
+        adminData.pricing = res.pricing;
+        renderPricingPage();
+        showToast("Plans & discount offers published live!");
+      } catch (err) {
+        showToast(err.message || "Could not save pricing");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Save & Publish Live";
+      }
+    });
+
+    document.getElementById("resetPricingBtn").addEventListener("click", () => {
+      draftPricing = null;
+      ensureDraftPricing();
+      renderPricingPage();
+      showToast("Reset draft to defaults (click Save & Publish to apply)");
+    });
+
+    // Order Details Modal
     window.__openDetail = (orderId) => {
       const tx = (adminData.transactions || []).find((x) => x.orderId === orderId);
       if (!tx) return;
+      const customerName = tx.customerName || (tx.username ? `@${tx.username}` : (tx.email || "Customer").split("@")[0]);
       const rows = [
         ["Order ID", tx.orderId],
         ["Status", `${tx.status} (${tx.rawStatus || tx.status})`],
@@ -1412,137 +1977,99 @@
         )
         .join("");
 
-      document.getElementById("modalReplyInput").value =
-        (tx.refundRequest && tx.refundRequest.adminMessage) || "";
+      document.getElementById("modalReplyInput").value = (tx.refundRequest && tx.refundRequest.adminMessage) || "";
 
       const actions = [];
-      actions.push(`<button type="button" class="btn btn-purple" onclick="window.__refreshSingle('${escapeHtml(tx.orderId)}')">Refresh Cashfree</button>`);
-      actions.push(`<button type="button" class="btn" onclick="window.__sendReply('${escapeHtml(tx.orderId)}', '${escapeHtml(tx.email)}', 'modalReplyInput')">Send Reply to App</button>`);
+      actions.push(`<button type="button" class="btn btn-purple" onclick="window.__refreshSingle('${escapeHtml(tx.orderId)}')">Sync Cashfree</button>`);
       if (tx.refundRequest && tx.refundRequest.status === "requested") {
-        actions.push(`<button type="button" class="btn btn-amber" onclick="window.__acceptRefund('${escapeHtml(tx.orderId)}', 'modalReplyInput')">Accept 24h</button>`);
+        actions.push(`<button type="button" class="btn btn-amber" onclick="window.__acceptRefund('${escapeHtml(tx.orderId)}', 'modalReplyInput', '${escapeHtml(customerName)}')">Accept 24h</button>`);
       }
       if (tx.status === "PAID") {
-        if (!tx.orderId.startsWith("snl_")) {
-          actions.push(`<button type="button" class="btn btn-purple" onclick="window.__autoCashfreeRefund('${escapeHtml(tx.orderId)}','${escapeHtml(tx.email)}',${Number(tx.amountInr || 0)},'modalReplyInput')">Refund via Cashfree API</button>`);
-        }
-        actions.push(`<button type="button" class="btn btn-danger" onclick="window.__markRefunded('${escapeHtml(tx.orderId)}','${escapeHtml(tx.email)}',${Number(tx.amountInr || 0)},'modalReplyInput')">Mark Refunded</button>`);
+        actions.push(`<button type="button" class="btn btn-purple" onclick="window.__autoCashfreeRefund('${escapeHtml(tx.orderId)}','${escapeHtml(tx.email)}',${Number(tx.amountInr || 0)},'modalReplyInput','${escapeHtml(customerName)}')">Cashfree Refund</button>`);
+        actions.push(`<button type="button" class="btn btn-danger" onclick="window.__markRefunded('${escapeHtml(tx.orderId)}','${escapeHtml(tx.email)}',${Number(tx.amountInr || 0)},'modalReplyInput','${escapeHtml(customerName)}')">Mark Refunded</button>`);
+      }
+      if (tx.status === "PENDING" || tx.status === "FAILED") {
+        actions.push(`<button type="button" class="btn btn-danger" onclick="window.__deleteTx('${escapeHtml(tx.orderId)}', '${escapeHtml(tx.status)}')">Delete Order</button>`);
       }
       document.getElementById("detailActions").innerHTML = actions.join("");
       document.getElementById("detailModal").classList.add("open");
     };
 
-    window.__closeDetailModal = () => {
-      document.getElementById("detailModal").classList.remove("open");
-    };
+    window.__closeDetailModal = () => document.getElementById("detailModal").classList.remove("open");
 
     function getInputValue(inputId) {
-      const el = inputId ? document.getElementById(inputId) : null;
+      const el = document.getElementById(inputId);
       return el ? String(el.value || "").trim() : "";
     }
 
-    window.__refreshSingle = async (orderId) => {
-      await callAdminApi("/api/admin-payments", {
-        method: "POST",
-        body: JSON.stringify({ action: "sync_order", orderId }),
+    function showActionDialog({ title, subtitle = "Slide Notes Admin Action", body, meta = [], confirmLabel = "Confirm", tone = "danger", iconText = "!", alertOnly = false }) {
+      return new Promise((resolve) => {
+        document.getElementById("confirmTitle").textContent = title;
+        document.getElementById("confirmSubtitle").textContent = subtitle;
+        document.getElementById("confirmBody").textContent = body;
+        const icon = document.getElementById("confirmIcon");
+        icon.className = `confirm-icon ${tone}`;
+        icon.textContent = iconText;
+        const okBtn = document.getElementById("confirmOkBtn");
+        const cancelBtn = document.getElementById("confirmCancelBtn");
+        const modal = document.getElementById("actionConfirmModal");
+        okBtn.textContent = confirmLabel;
+        okBtn.className = `btn ${tone === "purple" ? "btn-purple" : tone === "amber" ? "btn-amber" : "btn-danger"}`;
+        cancelBtn.classList.toggle("hidden", alertOnly);
+
+        const metaEl = document.getElementById("confirmMeta");
+        if (meta.length > 0) {
+          metaEl.innerHTML = meta
+            .map(([k, v]) => `<div class="confirm-meta-row"><span style="color:var(--muted);">${escapeHtml(k)}</span><strong class="mono" style="color:var(--ink); font-size:12px;">${escapeHtml(v)}</strong></div>`)
+            .join("");
+          metaEl.classList.remove("hidden");
+        } else {
+          metaEl.innerHTML = "";
+          metaEl.classList.add("hidden");
+        }
+
+        const cleanup = (result) => {
+          modal.classList.remove("open");
+          okBtn.onclick = null;
+          cancelBtn.onclick = null;
+          modal.onclick = null;
+          document.removeEventListener("keydown", onKey);
+          resolve(result);
+        };
+        const onKey = (e) => { if (e.key === "Escape") cleanup(false); };
+        okBtn.onclick = () => cleanup(true);
+        cancelBtn.onclick = () => cleanup(false);
+        modal.onclick = (e) => { if (e.target === modal) cleanup(false); };
+        document.addEventListener("keydown", onKey);
+        modal.classList.add("open");
+        okBtn.focus();
       });
+    }
+
+    window.__refreshSingle = async (orderId) => {
+      await callAdminApi("/api/admin-payments", { method: "POST", body: JSON.stringify({ action: "sync_order", orderId }) });
       window.__closeDetailModal();
       showToast("Refreshed status from Cashfree");
       await loadAdminDashboard(false);
     };
 
-    window.__sendReply = async (orderId, email, inputId) => {
-      const msg = getInputValue(inputId);
-      if (!msg) { showToast("Write a response message first"); return; }
-      await callAdminApi("/api/admin-payments", {
-        method: "POST",
-        body: JSON.stringify({ action: "update_refund_message", orderId, email, adminMessage: msg }),
-      });
-      showToast("Reply sent — visible in user's App Invoice!");
-      await loadAdminDashboard(false);
-    };
-
-    window.__acceptRefund = async (orderId, inputId) => {
+    window.__acceptRefund = async (orderId, inputId, customerName = "") => {
       const msg = getInputValue(inputId);
       await callAdminApi("/api/admin-payments", {
         method: "POST",
-        body: JSON.stringify({ action: "accept_refund", orderId, adminMessage: msg }),
+        body: JSON.stringify({ action: "accept_refund", orderId, customerName, adminMessage: msg }),
       });
       window.__closeDetailModal();
-      showToast("Refund request accepted (24h notice sent)");
+      showToast(`Accepted 24h notice sent to ${customerName || "user"}!`);
       await loadAdminDashboard(false);
     };
 
-    const actionConfirmModal = document.getElementById("actionConfirmModal");
-    const confirmIcon = document.getElementById("confirmIcon");
-    const confirmTitle = document.getElementById("confirmTitle");
-    const confirmSubtitle = document.getElementById("confirmSubtitle");
-    const confirmBody = document.getElementById("confirmBody");
-    const confirmMeta = document.getElementById("confirmMeta");
-    const confirmCancelBtn = document.getElementById("confirmCancelBtn");
-    const confirmOkBtn = document.getElementById("confirmOkBtn");
-
-    function showActionDialog({
-      title,
-      subtitle = "Slide Notes Admin Action",
-      body,
-      meta = [],
-      confirmLabel = "Confirm",
-      tone = "danger",
-      iconText = "!",
-      alertOnly = false,
-    }) {
-      return new Promise((resolve) => {
-        confirmTitle.textContent = title;
-        confirmSubtitle.textContent = subtitle;
-        confirmBody.textContent = body;
-        confirmIcon.className = `confirm-icon ${tone}`;
-        confirmIcon.textContent = iconText;
-        confirmOkBtn.textContent = confirmLabel;
-        confirmOkBtn.className = `btn ${tone === "purple" ? "btn-purple" : tone === "amber" ? "btn-amber" : "btn-danger"}`;
-        confirmCancelBtn.classList.toggle("hidden", alertOnly);
-
-        if (meta.length > 0) {
-          confirmMeta.innerHTML = meta
-            .map(([k, v]) => `<div class="confirm-meta-row"><span style="color:var(--muted);">${escapeHtml(k)}</span><strong class="mono" style="color:var(--ink); font-size:12px;">${escapeHtml(v)}</strong></div>`)
-            .join("");
-          confirmMeta.classList.remove("hidden");
-        } else {
-          confirmMeta.innerHTML = "";
-          confirmMeta.classList.add("hidden");
-        }
-
-        const cleanup = (result) => {
-          actionConfirmModal.classList.remove("open");
-          confirmOkBtn.onclick = null;
-          confirmCancelBtn.onclick = null;
-          actionConfirmModal.onclick = null;
-          document.removeEventListener("keydown", onKey);
-          resolve(result);
-        };
-        const onKey = (e) => {
-          if (e.key === "Escape") cleanup(false);
-        };
-        confirmOkBtn.onclick = () => cleanup(true);
-        confirmCancelBtn.onclick = () => cleanup(false);
-        actionConfirmModal.onclick = (e) => {
-          if (e.target === actionConfirmModal) cleanup(false);
-        };
-        document.addEventListener("keydown", onKey);
-        actionConfirmModal.classList.add("open");
-        confirmOkBtn.focus();
-      });
-    }
-
-    window.__autoCashfreeRefund = async (orderId, email, amountInr, inputId) => {
+    window.__autoCashfreeRefund = async (orderId, email, amountInr, inputId, customerName = "") => {
       const ok = await showActionDialog({
         title: "Trigger Live Cashfree Refund?",
         subtitle: "Instant Gateway Refund + Pro Revocation",
-        body: "This will initiate a live refund via Cashfree PG back to the user's UPI/payment method and immediately revoke their Pro access.",
-        meta: [
-          ["Order ID", orderId],
-          ["Customer", email],
-          ["Refund Amount", `₹${amountInr}`],
-        ],
+        body: "This sends a live refund via Cashfree API directly back to the user's UPI/account and revokes Pro immediately (no need to open Cashfree Dashboard).",
+        meta: [["Order ID", orderId], ["Customer", `${customerName || email}`], ["Refund Amount", `₹${amountInr}`]],
         confirmLabel: `Refund ₹${amountInr} Now`,
         tone: "purple",
         iconText: "₹",
@@ -1552,10 +2079,10 @@
       try {
         await callAdminApi("/api/admin-payments", {
           method: "POST",
-          body: JSON.stringify({ action: "trigger_cashfree_refund", orderId, email, amountInr, adminMessage: msg }),
+          body: JSON.stringify({ action: "trigger_cashfree_refund", orderId, email, amountInr, customerName, adminMessage: msg }),
         });
         window.__closeDetailModal();
-        showToast("Cashfree refund triggered & Pro revoked!");
+        showToast("Cashfree refund sent & Pro revoked!");
         await loadAdminDashboard(false);
       } catch (err) {
         await showActionDialog({
@@ -1571,16 +2098,12 @@
       }
     };
 
-    window.__markRefunded = async (orderId, email, amountInr, inputId) => {
+    window.__markRefunded = async (orderId, email, amountInr, inputId, customerName = "") => {
       const ok = await showActionDialog({
-        title: "Mark Order as Refunded?",
-        subtitle: "Updates records & revokes Pro access",
-        body: "Use this when you have already refunded via Cashfree Dashboard. Pro access will be revoked immediately.",
-        meta: [
-          ["Order ID", orderId],
-          ["Customer", email],
-          ["Amount", `₹${amountInr || 0}`],
-        ],
+        title: "Mark Order Refunded?",
+        subtitle: "Updates Database & Revokes Pro",
+        body: "Marks this order as REFUNDED in database, closes Pro access, and shows the refund-sent UPI confirmation message inside the user's app.",
+        meta: [["Order ID", orderId], ["Customer", customerName || email], ["Amount", `₹${amountInr || 0}`]],
         confirmLabel: "Mark Refunded & Revoke",
         tone: "danger",
         iconText: "!",
@@ -1590,31 +2113,23 @@
       try {
         await callAdminApi("/api/admin-payments", {
           method: "POST",
-          body: JSON.stringify({ action: "mark_refunded", orderId, email, amountInr, adminMessage: msg }),
+          body: JSON.stringify({ action: "mark_refunded", orderId, email, amountInr, customerName, adminMessage: msg }),
         });
         window.__closeDetailModal();
-        showToast("Marked Refunded & Pro Revoked!");
+        showToast("Marked Refunded & UPI confirmation sent!");
         await loadAdminDashboard(false);
       } catch (err) {
-        await showActionDialog({
-          title: "Action Failed",
-          subtitle: "Could not mark order as refunded",
-          body: err.message || "Request failed.",
-          confirmLabel: "Close",
-          tone: "danger",
-          iconText: "!",
-          alertOnly: true,
-        });
+        await showActionDialog({ title: "Action Failed", body: err.message || "Request failed.", confirmLabel: "Close", alertOnly: true });
       }
     };
 
-    window.__declineRefund = async (orderId, inputId) => {
+    window.__declineRefund = async (orderId, inputId, customerName = "") => {
       const msg = getInputValue(inputId);
       const ok = await showActionDialog({
         title: "Decline Refund Request?",
         subtitle: "User keeps active Pro pass",
-        body: "The user will see your response message in their App Invoice and their Pro access will remain active.",
-        meta: [["Order ID", orderId]],
+        body: "The user will see your response in their App Invoice and their Pro access will remain active.",
+        meta: [["Order ID", orderId], ["Customer", customerName || "Customer"]],
         confirmLabel: "Decline Request",
         tone: "amber",
         iconText: "!",
@@ -1623,38 +2138,90 @@
       try {
         await callAdminApi("/api/admin-payments", {
           method: "POST",
-          body: JSON.stringify({ action: "decline_refund", orderId, adminMessage: msg }),
+          body: JSON.stringify({ action: "decline_refund", orderId, customerName, adminMessage: msg }),
         });
-        showToast("Refund request updated");
+        showToast("Refund request declined");
         await loadAdminDashboard(false);
       } catch (err) {
-        await showActionDialog({
-          title: "Action Failed",
-          subtitle: "Could not decline refund request",
-          body: err.message || "Request failed.",
-          confirmLabel: "Close",
-          tone: "danger",
-          iconText: "!",
-          alertOnly: true,
-        });
+        await showActionDialog({ title: "Action Failed", body: err.message || "Request failed.", confirmLabel: "Close", alertOnly: true });
       }
     };
 
+    window.__deleteTx = async (orderId, statusLabel) => {
+      const ok = await showActionDialog({
+        title: "Delete Incomplete Order?",
+        subtitle: "Cleanup test/abandoned attempt",
+        body: `Deletes this ${statusLabel} order from the Orders list. Paid and Refunded records can never be deleted.`,
+        meta: [["Order ID", orderId]],
+        confirmLabel: "Delete Order",
+        tone: "danger",
+        iconText: "✕",
+      });
+      if (!ok) return;
+      try {
+        await callAdminApi("/api/admin-payments", {
+          method: "POST",
+          body: JSON.stringify({ action: "delete_transaction", orderId }),
+        });
+        window.__closeDetailModal();
+        showToast("Deleted incomplete order");
+        await loadAdminDashboard(false);
+      } catch (err) {
+        showToast(err.message || "Delete failed");
+      }
+    };
+
+    document.getElementById("cleanupIncompleteBtn").addEventListener("click", async () => {
+      const ok = await showActionDialog({
+        title: "Clean Failed & Pending Orders?",
+        subtitle: "Keeps all Paid & Refunded records safe",
+        body: "Deletes all Failed/Dropped orders and abandoned Pending attempts so your console stays clean.",
+        confirmLabel: "Clean Now",
+        tone: "danger",
+        iconText: "!",
+      });
+      if (!ok) return;
+      try {
+        const res = await callAdminApi("/api/admin-payments", {
+          method: "POST",
+          body: JSON.stringify({ action: "cleanup_incomplete_orders", includeAllPending: true }),
+        });
+        showToast(`Cleaned ${res.deletedCount || 0} incomplete orders`);
+        await loadAdminDashboard(false);
+      } catch (err) {
+        showToast(err.message || "Cleanup failed");
+      }
+    });
+
+    // Event bindings
+    document.querySelectorAll(".side-item").forEach((btn) => {
+      btn.addEventListener("click", () => switchSection(btn.dataset.section));
+    });
     document.getElementById("filterTabs").addEventListener("click", (e) => {
       const btn = e.target.closest(".tab-btn");
       if (!btn) return;
-      switchTab(btn.dataset.tab);
+      ordersTab = btn.dataset.tab;
+      document.querySelectorAll("#filterTabs .tab-btn").forEach((el) => el.classList.toggle("active", el === btn));
+      renderOrdersTable();
     });
+    openRefundsNavBtn.addEventListener("click", () => switchSection("REFUNDS"));
+    document.getElementById("jumpToRefundsBtn").addEventListener("click", () => switchSection("REFUNDS"));
 
-    openRefundsNavBtn.addEventListener("click", () => switchTab("REFUND_REQS"));
-    document.getElementById("jumpToRefundsBtn").addEventListener("click", () => switchTab("REFUND_REQS"));
-
-    document.getElementById("searchInput").addEventListener("input", (e) => {
-      searchTerm = String(e.target.value || "").trim().toLowerCase();
-      renderCurrentTable();
+    document.getElementById("ordersSearchInput").addEventListener("input", (e) => {
+      ordersSearch = String(e.target.value || "").trim().toLowerCase();
+      renderOrdersTable();
+    });
+    document.getElementById("refundsSearchInput").addEventListener("input", (e) => {
+      refundsSearch = String(e.target.value || "").trim().toLowerCase();
+      renderRefundsPage();
+    });
+    document.getElementById("usersSearchInput").addEventListener("input", (e) => {
+      usersSearch = String(e.target.value || "").trim().toLowerCase();
+      renderUsersTable();
     });
 
     document.getElementById("syncCashfreeBtn").addEventListener("click", () => loadAdminDashboard(true));
+    document.getElementById("syncOrdersPageBtn").addEventListener("click", () => loadAdminDashboard(true));
 
     document.getElementById("exportCsvBtn").addEventListener("click", () => {
       const txs = adminData.transactions || [];

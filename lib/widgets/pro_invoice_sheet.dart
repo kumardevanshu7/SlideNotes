@@ -328,6 +328,71 @@ class _ProInvoiceModalState extends State<_ProInvoiceModal> {
                 ],
               ),
               const SizedBox(height: 18),
+              if (_isRefunded) ...[
+                Container(
+                  key: const Key('invoice_refund_success_card'),
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(bottom: 14),
+                  padding: const EdgeInsets.all(15),
+                  decoration: BoxDecoration(
+                    color: AppColors.isDark(context)
+                        ? AppColors.impGreen.withOpacity(0.16)
+                        : const Color(0xFFECFDF5),
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: AppColors.impGreen.withOpacity(0.55),
+                      width: 1.4,
+                    ),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: AppColors.impGreen.withOpacity(0.18),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.check_circle_rounded,
+                          color: AppColors.impGreen,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Refund Successful! · ₹${_selectedEntitlement.resolvedAmountInr}',
+                              style: const TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.impGreen,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              (_refundReq?.adminMessage.trim().isNotEmpty ??
+                                      false)
+                                  ? _refundReq!.adminMessage.trim()
+                                  : 'Your refund of ₹${_selectedEntitlement.resolvedAmountInr} has been sent! Please check your bank account and UPI app — it will reflect shortly.',
+                              style: TextStyle(
+                                fontSize: 12.2,
+                                height: 1.4,
+                                fontWeight: FontWeight.w500,
+                                color: inkPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(16),

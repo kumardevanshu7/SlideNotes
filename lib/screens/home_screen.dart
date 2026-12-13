@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/collection_icons.dart';
 import '../models/note_models.dart';
 import '../services/app_branding_service.dart';
@@ -89,6 +90,13 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Timer? _logoMorphTimer;
   String? _lastLockScreenSig;
   bool _dismissedTemplateBanner = false;
+  bool _dismissedOtaLaunchPopup = false;
+  bool _otaTileHighlighted = false;
+  bool _checkedRefundNoticeThisSession = false;
+  Timer? _otaHighlightTimer;
+  Timer? _otaScrollTimer;
+  final ScrollController _statsScrollController = ScrollController();
+  final GlobalKey _otaTileKey = GlobalKey();
   final List<(_BottomView, HomeCategoryTab)> _navHistory = [];
 
   void _navigateToSection({
@@ -196,6 +204,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     _usageTimer?.cancel();
     _logoMorphTimer?.cancel();
+    _otaHighlightTimer?.cancel();
+    _otaScrollTimer?.cancel();
+    _statsScrollController.dispose();
     widget.store.removeListener(_onStoreChanged);
     _otaController.removeListener(_onOtaStateChanged);
     if (_ownsOtaController) {
@@ -292,6 +303,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _syncBrandingState();
     setState(() {});
     _syncLockScreenPreview();
+    unawaited(_maybeShowRefundSuccessNotice());
     final user = _authSync.user;
     if (user != null &&
         _authSync.needsOnboarding &&
@@ -373,6 +385,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     );
     if (!paid) {
       await _authSync.refreshProEntitlement(silent: true);
+      await _maybeShowRefundSuccessNotice();
     } else if (mounted) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -384,6 +397,109 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           ),
         );
     }
+  }
+
+  Future<void> _maybeShowRefundSuccessNotice() async {
+    if (!mounted || _checkedRefundNoticeThisSession) return;
+    final user = _authSync.user;
+    final ent = _authSync.proEntitlement;
+    if (user == null || ent == null) return;
+    if (widget.store.adminForceFree || ProAccess.isAdmin(user)) return;
+    if (ent.status.toLowerCase() != 'refunded') return;
+
+    final orderKey = (ent.lastOrderId?.trim().isNotEmpty ?? false)
+        ? ent.lastOrderId!.trim()
+        : (ent.expiresAt?.toIso8601String() ?? 'latest');
+    final prefKey =
+        'sn_seen_refund_notice_${user.email.trim().toLowerCase()}_$orderKey';
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (prefs.getBool(prefKey) == true) {
+        _checkedRefundNoticeThisSession = true;
+        return;
+      }
+      await prefs.setBool(prefKey, true);
+    } catch (_) {}
+
+    _checkedRefundNoticeThisSession = true;
+    if (!mounted) return;
+    final parts = user.displayName.trim().split(RegExp(r'\s+'));
+    final greeting =
+        (parts.isNotEmpty && parts.first.isNotEmpty) ? parts.first : 'there';
+    final cleanOrderId = ent.lastOrderId?.trim() ?? '';
+    final refundReq = cleanOrderId.isNotEmpty
+        ? await _authSync.fetchMyRefundRequest(cleanOrderId)
+        : null;
+    if (!mounted) return;
+    final msg = (refundReq?.adminMessage.trim().isNotEmpty ?? false)
+        ? refundReq!.adminMessage.trim()
+        : 'Hi $greeting, your refund of ₹${ent.resolvedAmountInr} has been sent! Please check your bank account and UPI app — it will reflect shortly.';
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('refund_success_launch_dialog'),
+        backgroundColor: AppColors.canvasOf(ctx),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+        title: const Row(
+          children: [
+            Icon(Icons.check_circle_rounded, color: AppColors.impGreen),
+            SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Refund Successful!',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          msg,
+          style: TextStyle(
+            fontSize: 13.5,
+            height: 1.45,
+            color: AppColors.inkSecondaryOf(ctx),
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.impGreen),
+            child: const Text('Got it'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _goToOtaUpdateFromPopup() {
+    _otaHighlightTimer?.cancel();
+    _otaScrollTimer?.cancel();
+    setState(() {
+      _dismissedOtaLaunchPopup = true;
+      _otaTileHighlighted = true;
+    });
+    _navigateToSection(bottomView: _BottomView.stats);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _otaScrollTimer = Timer(const Duration(milliseconds: 60), () {
+        if (!mounted) return;
+        final ctx = _otaTileKey.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(
+            ctx,
+            duration: const Duration(milliseconds: 520),
+            curve: Curves.easeOutCubic,
+            alignment: 0.35,
+          );
+        }
+      });
+    });
+    _otaHighlightTimer = Timer(const Duration(milliseconds: 2800), () {
+      if (mounted) {
+        setState(() => _otaTileHighlighted = false);
+      }
+    });
   }
 
   @override
@@ -1396,6 +1512,120 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 ),
               ),
             ),
+            if (_otaController.hasAvailableUpdate &&
+                !_dismissedOtaLaunchPopup &&
+                _bottomView != _BottomView.stats)
+              Positioned(
+                top: MediaQuery.paddingOf(context).top + 10,
+                left: 16,
+                right: 16,
+                child: Material(
+                  key: const Key('ota_launch_popup_card'),
+                  elevation: 10,
+                  shadowColor: Colors.black.withOpacity(0.22),
+                  borderRadius: BorderRadius.circular(18),
+                  color: AppColors.canvasOf(context),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 11,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: AppColors.impGreen.withOpacity(0.55),
+                        width: 1.4,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: AppColors.impGreen.withOpacity(0.14),
+                            borderRadius: BorderRadius.circular(11),
+                          ),
+                          child: const Icon(
+                            Icons.system_update_rounded,
+                            color: AppColors.impGreen,
+                            size: 20,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'New Update • v${_otaController.availableUpdate?.versionName ?? ''}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.2,
+                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.inkPrimaryOf(context),
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                'Latest features & fixes ready',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: AppColors.inkSecondaryOf(context),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        FilledButton(
+                          key: const Key('ota_go_to_update_btn'),
+                          onPressed: _goToOtaUpdateFromPopup,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: AppColors.impGreen,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          child: const Text(
+                            'Go to Update',
+                            style: TextStyle(
+                              fontSize: 11.8,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          key: const Key('ota_dismiss_launch_popup_btn'),
+                          onPressed: () {
+                            setState(() => _dismissedOtaLaunchPopup = true);
+                          },
+                          icon: Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: AppColors.inkSecondaryOf(context),
+                          ),
+                          padding: const EdgeInsets.all(4),
+                          constraints: const BoxConstraints(),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             if (_showProCelebration)
               Positioned.fill(
                 child: ProUnlockCelebrationOverlay(
@@ -2183,6 +2413,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final lastBackup = widget.store.lastBackupAt;
 
     return SingleChildScrollView(
+      controller: _statsScrollController,
       padding: const EdgeInsets.only(top: 12, bottom: 32),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -2543,44 +2774,61 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: _showTrashSheet,
                 ),
-                ListTile(
-                  key: const Key('ota_header_btn'),
-                  contentPadding: EdgeInsets.zero,
-                  leading: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Icon(
-                        _otaController.hasAvailableUpdate
-                            ? Icons.system_update_rounded
-                            : Icons.system_update_outlined,
-                        color: _otaController.hasAvailableUpdate
-                            ? AppColors.impGreen
-                            : null,
-                      ),
-                      if (_otaController.hasAvailableUpdate)
-                        Positioned(
-                          key: const Key('ota_update_dot'),
-                          right: -1,
-                          top: -1,
-                          child: Container(
-                            width: 7.5,
-                            height: 7.5,
-                            decoration: const BoxDecoration(
-                              color: AppColors.impGreen,
-                              shape: BoxShape.circle,
+                AnimatedContainer(
+                  key: _otaTileKey,
+                  duration: const Duration(milliseconds: 350),
+                  curve: Curves.easeOutCubic,
+                  padding: _otaTileHighlighted
+                      ? const EdgeInsets.symmetric(horizontal: 10, vertical: 2)
+                      : EdgeInsets.zero,
+                  decoration: BoxDecoration(
+                    color: _otaTileHighlighted
+                        ? AppColors.impGreen.withOpacity(0.14)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                    border: _otaTileHighlighted
+                        ? Border.all(color: AppColors.impGreen, width: 1.6)
+                        : null,
+                  ),
+                  child: ListTile(
+                    key: const Key('ota_header_btn'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Icon(
+                          _otaController.hasAvailableUpdate
+                              ? Icons.system_update_rounded
+                              : Icons.system_update_outlined,
+                          color: _otaController.hasAvailableUpdate
+                              ? AppColors.impGreen
+                              : null,
+                        ),
+                        if (_otaController.hasAvailableUpdate)
+                          Positioned(
+                            key: const Key('ota_update_dot'),
+                            right: -1,
+                            top: -1,
+                            child: Container(
+                              width: 7.5,
+                              height: 7.5,
+                              decoration: const BoxDecoration(
+                                color: AppColors.impGreen,
+                                shape: BoxShape.circle,
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
+                    title: const Text('Check for App Updates (OTA)'),
+                    subtitle: Text(
+                      _otaController.hasAvailableUpdate
+                          ? 'Update v${_otaController.availableUpdate!.versionName} ready • Tap to install'
+                          : 'In-app OTA • Multi-mirror GitHub & CDN',
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: _checkForOtaUpdate,
                   ),
-                  title: const Text('Check for App Updates (OTA)'),
-                  subtitle: Text(
-                    _otaController.hasAvailableUpdate
-                        ? 'Update v${_otaController.availableUpdate!.versionName} ready • Tap to install'
-                        : 'In-app OTA • Multi-mirror GitHub & CDN',
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: _checkForOtaUpdate,
                 ),
                 if (unimp > 0)
                   ListTile(

@@ -1094,10 +1094,25 @@ class _ProPricingBottomModal extends StatefulWidget {
 
 class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
   _BillingTier _tier = _BillingTier.monthly30d;
+  AppPricingConfig _pricing = AppPricingConfig.defaults();
   CashfreeOrderSession? _orderSession;
   bool _creatingOrder = false;
   bool _checkingPro = false;
   String? _statusFeedback;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLivePricing();
+  }
+
+  Future<void> _loadLivePricing() async {
+    final cfg = await CashfreePaymentService.fetchPricingConfig();
+    if (!mounted) return;
+    setState(() {
+      _pricing = cfg;
+    });
+  }
 
   void _selectTier(_BillingTier nextTier) {
     if (_tier == nextTier) return;
@@ -1122,11 +1137,11 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
   String get _selectedPlanLabel {
     switch (_tier) {
       case _BillingTier.monthly30d:
-        return '₹9 / 30 days';
+        return '₹${_pricing.monthly30d.amountInr} / 30 days';
       case _BillingTier.quarterly:
-        return '₹199 / quarter';
+        return '₹${_pricing.quarterly.amountInr} / quarter';
       case _BillingTier.annual:
-        return '₹269 / year';
+        return '₹${_pricing.annual.amountInr} / year';
     }
   }
 
@@ -1362,6 +1377,30 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                 color: inkSecondary,
               ),
             ),
+            if (_pricing.offerBannerEnabled &&
+                _pricing.offerBannerText.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                key: const Key('pro_offer_banner'),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF16A34A), Color(0xFF0D9488)],
+                  ),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(
+                  _pricing.offerBannerText,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 22),
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
@@ -1369,11 +1408,17 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                 Expanded(
                   child: _PricingCard(
                     key: const Key('pricing_monthly_card'),
-                    durationLabel: '30 Days',
-                    priceLabel: '₹9',
-                    footerLabel: 'Intro 30d',
+                    durationLabel: _pricing.monthly30d.durationLabel,
+                    priceLabel: '₹${_pricing.monthly30d.amountInr}',
+                    originalPriceLabel: _pricing.monthly30d.hasDiscount
+                        ? '₹${_pricing.monthly30d.originalAmountInr}'
+                        : null,
+                    footerLabel: _pricing.monthly30d.footerLabel,
                     selected: _tier == _BillingTier.monthly30d,
-                    badgeText: null,
+                    highlighted: _pricing.highlightPlanId == 'monthly_30d',
+                    badgeText: _pricing.monthly30d.effectiveBadge.isEmpty
+                        ? null
+                        : _pricing.monthly30d.effectiveBadge,
                     onTap: () => _selectTier(_BillingTier.monthly30d),
                   ),
                 ),
@@ -1381,11 +1426,17 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                 Expanded(
                   child: _PricingCard(
                     key: const Key('pricing_quarterly_card'),
-                    durationLabel: 'Quarterly',
-                    priceLabel: '₹199',
-                    footerLabel: '3 Months',
+                    durationLabel: _pricing.quarterly.durationLabel,
+                    priceLabel: '₹${_pricing.quarterly.amountInr}',
+                    originalPriceLabel: _pricing.quarterly.hasDiscount
+                        ? '₹${_pricing.quarterly.originalAmountInr}'
+                        : null,
+                    footerLabel: _pricing.quarterly.footerLabel,
                     selected: _tier == _BillingTier.quarterly,
-                    badgeText: null,
+                    highlighted: _pricing.highlightPlanId == 'quarterly',
+                    badgeText: _pricing.quarterly.effectiveBadge.isEmpty
+                        ? null
+                        : _pricing.quarterly.effectiveBadge,
                     onTap: () => _selectTier(_BillingTier.quarterly),
                   ),
                 ),
@@ -1393,11 +1444,17 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
                 Expanded(
                   child: _PricingCard(
                     key: const Key('pricing_yearly_card'),
-                    durationLabel: 'Annual',
-                    priceLabel: '₹269',
-                    footerLabel: '12 Months',
+                    durationLabel: _pricing.annual.durationLabel,
+                    priceLabel: '₹${_pricing.annual.amountInr}',
+                    originalPriceLabel: _pricing.annual.hasDiscount
+                        ? '₹${_pricing.annual.originalAmountInr}'
+                        : null,
+                    footerLabel: _pricing.annual.footerLabel,
                     selected: _tier == _BillingTier.annual,
-                    badgeText: 'Best Value',
+                    highlighted: _pricing.highlightPlanId == 'annual',
+                    badgeText: _pricing.annual.effectiveBadge.isEmpty
+                        ? null
+                        : _pricing.annual.effectiveBadge,
                     onTap: () => _selectTier(_BillingTier.annual),
                   ),
                 ),
@@ -1595,7 +1652,7 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
             ],
             const SizedBox(height: 8),
             Text(
-              'Cancel anytime. Plans: ₹9 (30 days), ₹199 (Quarterly), ₹269 (Annual). Instant activation via Cashfree UPI Payments.',
+              'Cancel anytime. Plans: ₹${_pricing.monthly30d.amountInr} (${_pricing.monthly30d.durationDays} days), ₹${_pricing.quarterly.amountInr} (${_pricing.quarterly.durationLabel}), ₹${_pricing.annual.amountInr} (${_pricing.annual.durationLabel}). Instant activation via Cashfree UPI Payments.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 10.5,
@@ -1615,8 +1672,10 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
 class _PricingCard extends StatelessWidget {
   final String durationLabel;
   final String priceLabel;
+  final String? originalPriceLabel;
   final String footerLabel;
   final bool selected;
+  final bool highlighted;
   final String? badgeText;
   final VoidCallback onTap;
 
@@ -1624,8 +1683,10 @@ class _PricingCard extends StatelessWidget {
     super.key,
     required this.durationLabel,
     required this.priceLabel,
+    this.originalPriceLabel,
     required this.footerLabel,
     required this.selected,
+    this.highlighted = false,
     required this.badgeText,
     required this.onTap,
   });
@@ -1654,8 +1715,12 @@ class _PricingCard extends StatelessWidget {
               color: selected ? canvasBg : softBg,
               borderRadius: BorderRadius.circular(18),
               border: Border.all(
-                color: selected ? activeGreen : borderSubtle,
-                width: selected ? 2 : 1,
+                color: selected
+                    ? activeGreen
+                    : highlighted
+                        ? activeGreen.withOpacity(0.5)
+                        : borderSubtle,
+                width: selected ? 2 : (highlighted ? 1.5 : 1),
               ),
               boxShadow: selected
                   ? [
@@ -1682,7 +1747,20 @@ class _PricingCard extends StatelessWidget {
                     color: inkSecondary,
                   ),
                 ),
-                const SizedBox(height: 6),
+                if (originalPriceLabel != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    originalPriceLabel!,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: inkSecondary.withOpacity(0.75),
+                      decoration: TextDecoration.lineThrough,
+                    ),
+                  ),
+                ] else
+                  const SizedBox(height: 6),
                 Text(
                   priceLabel,
                   maxLines: 1,

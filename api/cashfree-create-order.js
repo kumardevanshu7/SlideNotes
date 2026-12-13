@@ -5,6 +5,7 @@ const {
   getCashfreeConfig,
   isValidTierId,
   resolvePlanMeta,
+  getEffectivePricingConfig,
   recordOrderAttempt,
   verifyOptionalUserToken,
 } = require('./_firebase_admin');
@@ -147,7 +148,9 @@ module.exports = async function handler(req, res) {
     });
   }
 
-  const meta = resolvePlanMeta({ tierId });
+  const db = getDb();
+  const pricing = await getEffectivePricingConfig(db);
+  const meta = resolvePlanMeta({ tierId, plans: pricing.plans });
   const linkId = `snl_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const orderId = `sn_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const host = getAppBaseUrl();

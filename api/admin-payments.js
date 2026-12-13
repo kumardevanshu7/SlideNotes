@@ -6,7 +6,11 @@ const {
   getCashfreeConfig,
   sanitizeDocId,
   resolvePlanMeta,
+  normalizePricingConfig,
+  getEffectivePricingConfig,
+  formatPersonalizedMessage,
   verifyAdminCaller,
+  fetchCashfreeLinkOrdersAndRefunds,
   revokeProEntitlement,
   completeAdminMarkRefunded,
 } = require('./_firebase_admin');
@@ -60,24 +64,44 @@ async function handleTriggerCashfreeRefund(db, body, orderId) {
     return { status: 500, payload: { ok: false, error: 'Missing Cashfree credentials' } };
   }
 
-  const amount = Number(body.amountInr) || 0;
+  const amount = Math.round((Number(body.amountInr) || 0) * 100) / 100;
   if (!Number.isFinite(amount) || amount <= 0) {
     return { status: 400, payload: { ok: false, error: 'Valid refund amount required' } };
-  }
-
-  if (orderId.startsWith('snl_')) {
-    return {
-      status: 400,
-      payload: {
-        ok: false,
-        error: 'Payment Link refunds must be initiated on Cashfree Dashboard, then click Mark Refunded.',
-      },
-    };
   }
 
   const cleanId = sanitizeDocId(orderId);
   const txRef = db.collection('payment_transactions').doc(cleanId);
   const reqRef = db.collection('refund_requests').doc(cleanId);
+
+  let resolvedCfOrderId = orderId;
+  if (orderId.startsWith('snl_')) {
+    const txPreSnap = await txRef.get();
+    const preData = txPreSnap.exists ? txPreSnap.data() || {} : {};
+    resolvedCfOrderId = preData.cfOrderId ? String(preData.cfOrderId).trim() : '';
+    if (!resolvedCfOrderId) {
+      try {
+        const linkInfo = await fetchCashfreeLinkOrdersAndRefunds(orderId);
+        resolvedCfOrderId = linkInfo.cfOrderId ? String(linkInfo.cfOrderId).trim() : '';
+      } catch (lookupErr) {
+        return {
+          status: 502,
+          payload: {
+            ok: false,
+            error: lookupErr.message || 'Could not resolve Cashfree order ID for this payment link',
+          },
+        };
+      }
+    }
+    if (!resolvedCfOrderId) {
+      return {
+        status: 400,
+        payload: {
+          ok: false,
+          error: 'No paid Cashfree order found for this payment link yet.',
+        },
+      };
+    }
+  }
 
   let lockedInfo;
   try {
@@ -120,13 +144,21 @@ async function handleTriggerCashfreeRefund(db, body, orderId) {
 
       const attemptNum = (Number(reqData.refundAttemptCount) || 0) + 1;
       const deterministicRefundId = `snref_${cleanId}_${attemptNum}`;
-      const txEmail = String(txData.email || '').trim().toLowerCase();
+      const txEmail = String(txData.email || reqData.email || '').trim().toLowerCase();
+      const customerName = String(
+        body.customerName || txData.customerName || reqData.customerName || ''
+      ).trim();
 
       tx.set(
         reqRef,
         {
           orderId,
           ...(txEmail ? { email: txEmail } : {}),
+          ...(txData.plan && !reqData.plan ? { plan: txData.plan } : {}),
+          ...(txData.productTitle && !reqData.productTitle
+            ? { productTitle: txData.productTitle }
+            : {}),
+          ...(txAmount && !reqData.amountInr ? { amountInr: txAmount } : {}),
           status: 'processing',
           prevStatusBeforeProcessing: prevReqStatus,
           refundAttemptCount: attemptNum,
@@ -139,6 +171,7 @@ async function handleTriggerCashfreeRefund(db, body, orderId) {
       return {
         deterministicRefundId,
         txEmail,
+        customerName,
         prevReqStatus,
       };
     });
@@ -149,13 +182,21 @@ async function handleTriggerCashfreeRefund(db, body, orderId) {
     };
   }
 
-  const { deterministicRefundId, txEmail, prevReqStatus } = lockedInfo;
+  const { deterministicRefundId, txEmail, customerName, prevReqStatus } = lockedInfo;
+  const defaultRefundMsg = formatPersonalizedMessage(
+    `Hi {name}, your refund of ₹${amount} has been sent! Please check your bank account and UPI app — it will reflect shortly.`,
+    customerName
+  );
+  const rawIncomingMsg = String(body.adminMessage || '').trim();
+  const resolvedRefundMsg = rawIncomingMsg
+    ? formatPersonalizedMessage(rawIncomingMsg, customerName)
+    : defaultRefundMsg;
 
   let cfRefRes;
   let cfRefJson = {};
   try {
     cfRefRes = await fetch(
-      `${baseUrl}/orders/${encodeURIComponent(orderId)}/refunds`,
+      `${baseUrl}/orders/${encodeURIComponent(resolvedCfOrderId)}/refunds`,
       {
         method: 'POST',
         headers: {
@@ -167,9 +208,7 @@ async function handleTriggerCashfreeRefund(db, body, orderId) {
         body: JSON.stringify({
           refund_amount: amount,
           refund_id: deterministicRefundId,
-          refund_note:
-            String(body.adminMessage || '').trim() ||
-            'Slide Notes 7-day customer refund',
+          refund_note: resolvedRefundMsg.slice(0, 240),
         }),
       }
     );
@@ -188,11 +227,12 @@ async function handleTriggerCashfreeRefund(db, body, orderId) {
     await reqRef
       .set({ status: prevReqStatus, updatedAt: new Date().toISOString() }, { merge: true })
       .catch((e) => console.warn('Could not revert refund lock:', e?.message));
+    const detail = cfRefJson.code ? `${cfRefJson.message || 'Rejected'} (${cfRefJson.code})` : cfRefJson.message;
     return {
       status: cfRefRes.status || 502,
       payload: {
         ok: false,
-        error: cfRefJson.message || 'Cashfree refund API rejected this request',
+        error: detail || 'Cashfree refund API rejected this request',
       },
     };
   }
@@ -211,17 +251,19 @@ async function handleTriggerCashfreeRefund(db, body, orderId) {
       db
     );
 
+    const nowIso = new Date().toISOString();
     await reqRef.set(
       {
         orderId,
         ...(txEmail ? { email: txEmail } : {}),
         status: revoked.partialRefund ? 'accepted' : 'refunded',
         refundId: finalRefundId,
+        cfOrderId: resolvedCfOrderId,
+        refundStatus: cfRefJson.refund_status || 'PENDING',
         refundAmount: amount,
-        adminMessage:
-          String(body.adminMessage || '').trim() ||
-          `Refund of ₹${amount} initiated via Cashfree (${finalRefundId}).`,
-        refundedAt: new Date().toISOString(),
+        adminMessage: resolvedRefundMsg,
+        refundedAt: nowIso,
+        updatedAt: nowIso,
       },
       { merge: true }
     );
@@ -232,6 +274,8 @@ async function handleTriggerCashfreeRefund(db, body, orderId) {
         ok: true,
         status: revoked.partialRefund ? 'PARTIAL_REFUND' : 'REFUNDED',
         refundId: finalRefundId,
+        refundStatus: cfRefJson.refund_status || 'PENDING',
+        adminMessage: resolvedRefundMsg,
         ...revoked,
       },
     };
@@ -252,11 +296,12 @@ async function handleTriggerCashfreeRefund(db, body, orderId) {
 
 async function buildDashboardPayload(db, queryLimit = 1000) {
   const limit = Math.min(Math.max(Number(queryLimit) || 1000, 1), 2000);
-  const [txSnap, entSnap, refSnap, usersSnap] = await Promise.all([
+  const [txSnap, entSnap, refSnap, usersSnap, pricing] = await Promise.all([
     db.collection('payment_transactions').limit(limit).get(),
     db.collection('pro_entitlements').limit(limit).get(),
     db.collection('refund_requests').limit(limit).get(),
     db.collection('users').limit(limit).get(),
+    getEffectivePricingConfig(db),
   ]);
 
   const users = usersSnap.docs
@@ -284,27 +329,23 @@ async function buildDashboardPayload(db, queryLimit = 1000) {
   }
 
   const refundByOrder = new Map();
-  const refundRequests = refSnap.docs
-    .map((d) => {
-      const data = d.data() || {};
-      const em = String(data.email || '').trim().toLowerCase();
-      const u = userByEmail.get(em) || {};
-      const rec = {
-        id: d.id,
-        ...data,
-        email: em,
-        customerName: u.displayName || '',
-        username: u.username || '',
-        profession: u.profession || '',
-      };
-      if (rec.orderId) refundByOrder.set(String(rec.orderId), rec);
-      return rec;
-    })
-    .sort(
-      (a, b) =>
-        (Date.parse(b.requestedAt || '') || 0) -
-        (Date.parse(a.requestedAt || '') || 0)
-    );
+  const refundRequestsRaw = refSnap.docs.map((d) => {
+    const data = d.data() || {};
+    const em = String(data.email || '').trim().toLowerCase();
+    const u = userByEmail.get(em) || {};
+    return {
+      id: d.id,
+      ...data,
+      orderId: String(data.orderId || d.id),
+      email: em,
+      customerName: data.customerName || u.displayName || '',
+      username: u.username || '',
+      profession: u.profession || '',
+    };
+  });
+  for (const rec of refundRequestsRaw) {
+    if (rec.orderId) refundByOrder.set(rec.orderId, rec);
+  }
 
   const txById = new Map();
   for (const d of txSnap.docs) {
@@ -316,6 +357,7 @@ async function buildDashboardPayload(db, queryLimit = 1000) {
       tierId: data.plan,
       amountInr: Number(data.amountInr) || 0,
       hint: data.productTitle || '',
+      plans: pricing.plans,
     });
     const rawStatus = String(data.status || 'PAID').toUpperCase();
     let normalizedStatus = 'PAID';
@@ -474,10 +516,73 @@ async function buildDashboardPayload(db, queryLimit = 1000) {
   let pendingInr = 0;
   let failedInr = 0;
 
+  const refundRequests = refundRequestsRaw
+    .map((rec) => {
+      const linkedTx = txById.get(rec.orderId) || null;
+      const mergedEmail = rec.email || (linkedTx ? linkedTx.email : '');
+      const u = userByEmail.get(mergedEmail) || {};
+      const resolvedMeta = resolvePlanMeta({
+        tierId: rec.plan || (linkedTx ? linkedTx.plan : ''),
+        amountInr: Number(rec.amountInr || (linkedTx ? linkedTx.amountInr : 0)) || 0,
+        hint: rec.productTitle || (linkedTx ? linkedTx.productTitle : ''),
+        plans: pricing.plans,
+      });
+      const enriched = {
+        ...rec,
+        email: mergedEmail,
+        customerName:
+          rec.customerName || (linkedTx ? linkedTx.customerName : '') || u.displayName || '',
+        username: rec.username || u.username || '',
+        profession: rec.profession || u.profession || '',
+        plan: rec.plan || (linkedTx ? linkedTx.plan : resolvedMeta.plan),
+        productTitle:
+          rec.productTitle ||
+          (linkedTx ? linkedTx.productTitle : '') ||
+          `Slide Notes ${resolvedMeta.title}`,
+        amountInr:
+          Number(rec.amountInr) ||
+          (linkedTx ? Number(linkedTx.amountInr) : 0) ||
+          resolvedMeta.amountInr,
+        reason:
+          String(rec.reason || '').trim() || 'Requested within 7 days',
+        requestedAt:
+          rec.requestedAt ||
+          rec.acceptedAt ||
+          rec.updatedAt ||
+          (linkedTx ? linkedTx.createdAt : null) ||
+          null,
+      };
+      refundByOrder.set(enriched.orderId, enriched);
+      if (linkedTx) {
+        linkedTx.refundRequest = enriched;
+      }
+      return enriched;
+    })
+    .sort(
+      (a, b) =>
+        (Date.parse(b.requestedAt || '') || 0) -
+        (Date.parse(a.requestedAt || '') || 0)
+    );
+
   const planMix = {
-    monthly_30d: { label: PLANS.monthly_30d.label, paid: 0, total: 0, revenueInr: 0 },
-    quarterly: { label: PLANS.quarterly.label, paid: 0, total: 0, revenueInr: 0 },
-    annual: { label: PLANS.annual.label, paid: 0, total: 0, revenueInr: 0 },
+    monthly_30d: {
+      label: (pricing.plans.monthly_30d || PLANS.monthly_30d).label,
+      paid: 0,
+      total: 0,
+      revenueInr: 0,
+    },
+    quarterly: {
+      label: (pricing.plans.quarterly || PLANS.quarterly).label,
+      paid: 0,
+      total: 0,
+      revenueInr: 0,
+    },
+    annual: {
+      label: (pricing.plans.annual || PLANS.annual).label,
+      paid: 0,
+      total: 0,
+      revenueInr: 0,
+    },
   };
 
   const dailyMap = new Map();
@@ -564,6 +669,7 @@ async function buildDashboardPayload(db, queryLimit = 1000) {
       planMix: Object.entries(planMix).map(([id, v]) => ({ id, ...v })),
       dailyTrend: dailyKeys.map((k) => dailyMap.get(k)),
     },
+    pricing,
     transactions,
     refundRequests,
     users: enrichedUsers,
@@ -603,19 +709,54 @@ module.exports = async function handler(req, res) {
 
       if (action === 'accept_refund' && orderId) {
         const cleanId = sanitizeDocId(orderId);
-        const msg =
-          String(body.adminMessage || '').trim() ||
-          'Request accepted. Please wait 24 hours while we process your refund.';
-        await db.collection('refund_requests').doc(cleanId).set(
+        const reqRef = db.collection('refund_requests').doc(cleanId);
+        const [reqSnap, txSnap] = await Promise.all([
+          reqRef.get(),
+          db.collection('payment_transactions').doc(cleanId).get(),
+        ]);
+        const existingReq = reqSnap.exists ? reqSnap.data() || {} : {};
+        const existingTx = txSnap.exists ? txSnap.data() || {} : {};
+        const resolvedName =
+          String(
+            body.customerName ||
+              existingReq.customerName ||
+              existingTx.customerName ||
+              ''
+          ).trim() || 'there';
+        const defaultAcceptMsg = formatPersonalizedMessage(
+          'Hi {name}, your refund request has been accepted! Please wait 24 hours while we process your refund.',
+          resolvedName
+        );
+        const rawMsg = String(body.adminMessage || '').trim();
+        const msg = rawMsg
+          ? formatPersonalizedMessage(rawMsg, resolvedName)
+          : defaultAcceptMsg;
+        const nowIso = new Date().toISOString();
+        await reqRef.set(
           {
             orderId,
+            ...(existingTx.email && !existingReq.email
+              ? { email: String(existingTx.email).trim().toLowerCase() }
+              : {}),
+            ...(existingTx.plan && !existingReq.plan ? { plan: existingTx.plan } : {}),
+            ...(existingTx.productTitle && !existingReq.productTitle
+              ? { productTitle: existingTx.productTitle }
+              : {}),
+            ...(existingTx.amountInr && !existingReq.amountInr
+              ? { amountInr: existingTx.amountInr }
+              : {}),
+            ...(!existingReq.reason
+              ? { reason: 'Requested within 7 days' }
+              : {}),
+            ...(!existingReq.requestedAt ? { requestedAt: nowIso } : {}),
             status: 'accepted',
             adminMessage: msg,
-            acceptedAt: new Date().toISOString(),
+            acceptedAt: nowIso,
+            updatedAt: nowIso,
           },
           { merge: true }
         );
-        return res.status(200).json({ ok: true, status: 'accepted' });
+        return res.status(200).json({ ok: true, status: 'accepted', adminMessage: msg });
       }
 
       if (action === 'update_refund_message' && orderId) {
@@ -626,14 +767,25 @@ module.exports = async function handler(req, res) {
             .status(400)
             .json({ ok: false, error: 'Message cannot be empty' });
         }
-        await db.collection('refund_requests').doc(cleanId).set(
+        const reqRef = db.collection('refund_requests').doc(cleanId);
+        const existing = await reqRef.get();
+        const existingData = existing.exists ? existing.data() || {} : {};
+        const resolvedName = String(
+          body.customerName || existingData.customerName || ''
+        ).trim();
+        const nowIso = new Date().toISOString();
+        await reqRef.set(
           {
             orderId,
             ...(body.email
               ? { email: String(body.email).trim().toLowerCase() }
               : {}),
-            adminMessage: msg,
-            updatedAt: new Date().toISOString(),
+            ...(!existingData.reason
+              ? { reason: 'Admin update' }
+              : {}),
+            ...(!existingData.requestedAt ? { requestedAt: nowIso } : {}),
+            adminMessage: formatPersonalizedMessage(msg, resolvedName),
+            updatedAt: nowIso,
           },
           { merge: true }
         );
@@ -643,29 +795,54 @@ module.exports = async function handler(req, res) {
       if (action === 'decline_refund' && orderId) {
         const cleanId = sanitizeDocId(orderId);
         const reqRef = db.collection('refund_requests').doc(cleanId);
-        const existing = await reqRef.get();
+        const [existing, txSnap] = await Promise.all([
+          reqRef.get(),
+          db.collection('payment_transactions').doc(cleanId).get(),
+        ]);
+        const existingData = existing.exists ? existing.data() || {} : {};
+        const txData = txSnap.exists ? txSnap.data() || {} : {};
         if (
           existing.exists &&
-          String((existing.data() || {}).status || '').toLowerCase() === 'refunded'
+          String(existingData.status || '').toLowerCase() === 'refunded'
         ) {
           return res.status(409).json({
             ok: false,
             error: 'Already refunded orders cannot be declined',
           });
         }
-        const msg =
-          String(body.adminMessage || '').trim() ||
-          'Refund request could not be approved. Please contact support for details.';
+        const resolvedName =
+          String(
+            body.customerName ||
+              existingData.customerName ||
+              txData.customerName ||
+              ''
+          ).trim() || 'there';
+        const defaultDeclineMsg = formatPersonalizedMessage(
+          'Hi {name}, your refund request could not be approved. Please contact support for details.',
+          resolvedName
+        );
+        const rawMsg = String(body.adminMessage || '').trim();
+        const msg = rawMsg
+          ? formatPersonalizedMessage(rawMsg, resolvedName)
+          : defaultDeclineMsg;
+        const nowIso = new Date().toISOString();
         await reqRef.set(
           {
             orderId,
+            ...(txData.email && !existingData.email
+              ? { email: String(txData.email).trim().toLowerCase() }
+              : {}),
+            ...(!existingData.reason
+              ? { reason: 'Requested within 7 days' }
+              : {}),
+            ...(!existingData.requestedAt ? { requestedAt: nowIso } : {}),
             status: 'declined',
             adminMessage: msg,
-            updatedAt: new Date().toISOString(),
+            updatedAt: nowIso,
           },
           { merge: true }
         );
-        return res.status(200).json({ ok: true, status: 'declined' });
+        return res.status(200).json({ ok: true, status: 'declined', adminMessage: msg });
       }
 
       if (action === 'trigger_cashfree_refund' && orderId) {
@@ -681,10 +858,80 @@ module.exports = async function handler(req, res) {
             refundId: body.refundId || `admin_ref_${orderId}`,
             refundAmount: body.amountInr,
             adminMessage: body.adminMessage,
+            customerName: body.customerName,
           },
           db
         );
         return res.status(200).json({ ok: true, status: 'REFUNDED', ...revoked });
+      }
+
+      if (action === 'delete_transaction' && orderId) {
+        const cleanId = sanitizeDocId(orderId);
+        const txRef = db.collection('payment_transactions').doc(cleanId);
+        const txSnap = await txRef.get();
+        if (!txSnap.exists) {
+          return res.status(404).json({ ok: false, error: 'Transaction not found' });
+        }
+        const txData = txSnap.data() || {};
+        const st = String(txData.status || '').toUpperCase();
+        if (st === 'PAID' || st === 'REFUNDED') {
+          return res.status(409).json({
+            ok: false,
+            error: `Cannot delete a ${st} ledger transaction.`,
+          });
+        }
+        await txRef.delete();
+        // Clean up any orphaned refund stub attached strictly to this non-paid order
+        const reqRef = db.collection('refund_requests').doc(cleanId);
+        const reqSnap = await reqRef.get().catch(() => null);
+        if (
+          reqSnap &&
+          reqSnap.exists &&
+          String((reqSnap.data() || {}).status || '').toLowerCase() !== 'refunded'
+        ) {
+          await reqRef.delete();
+        }
+        return res.status(200).json({ ok: true, deleted: cleanId });
+      }
+
+      if (action === 'cleanup_incomplete_orders') {
+        const includeAllPending = Boolean(body.includeAllPending);
+        const cutoffMs = Date.now() - 15 * 60 * 1000;
+        const txSnap = await db.collection('payment_transactions').limit(500).get();
+        let deletedCount = 0;
+        for (const doc of txSnap.docs) {
+          const d = doc.data() || {};
+          const st = String(d.status || '').toUpperCase();
+          if (st === 'PAID' || st === 'REFUNDED') continue;
+          const isFailed = FAILED_ORDER_STATES.has(st) || st === 'FAILED';
+          const ts = Date.parse(d.updatedAt || d.createdAt || '');
+          const isOldPending =
+            (st === 'PENDING' || st === 'ACTIVE' || st === 'CREATED') &&
+            (includeAllPending || Number.isNaN(ts) || ts < cutoffMs);
+          if (isFailed || isOldPending) {
+            await doc.ref.delete();
+            const reqRef = db.collection('refund_requests').doc(doc.id);
+            const rSnap = await reqRef.get().catch(() => null);
+            if (
+              rSnap &&
+              rSnap.exists &&
+              String((rSnap.data() || {}).status || '').toLowerCase() !== 'refunded'
+            ) {
+              await reqRef.delete();
+            }
+            deletedCount++;
+          }
+        }
+        return res.status(200).json({ ok: true, deletedCount });
+      }
+
+      if (action === 'update_pricing') {
+        const nextPricing = normalizePricingConfig({
+          ...(body.pricing && typeof body.pricing === 'object' ? body.pricing : body),
+          updatedAt: new Date().toISOString(),
+        });
+        await db.collection('app_config').doc('pricing').set(nextPricing);
+        return res.status(200).json({ ok: true, pricing: nextPricing });
       }
 
       if (action === 'sync_order' && orderId) {

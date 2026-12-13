@@ -179,6 +179,150 @@ class VercelCashfreeBackend implements CashfreePaymentBackend {
   }
 }
 
+class PricingTierConfig {
+  final String plan;
+  final String title;
+  final String durationLabel;
+  final String footerLabel;
+  final String badgeText;
+  final int amountInr;
+  final int originalAmountInr;
+  final int durationDays;
+
+  const PricingTierConfig({
+    required this.plan,
+    required this.title,
+    required this.durationLabel,
+    required this.footerLabel,
+    required this.badgeText,
+    required this.amountInr,
+    required this.originalAmountInr,
+    required this.durationDays,
+  });
+
+  bool get hasDiscount =>
+      originalAmountInr > amountInr && originalAmountInr > 0;
+
+  int get discountPercent => hasDiscount
+      ? (((originalAmountInr - amountInr) / originalAmountInr) * 100).round()
+      : 0;
+
+  String get effectiveBadge {
+    final clean = badgeText.trim();
+    if (clean.isNotEmpty) return clean;
+    if (discountPercent > 0) return '$discountPercent% OFF';
+    return '';
+  }
+
+  factory PricingTierConfig.fromMap(
+    Map<String, dynamic> map, {
+    required PricingTierConfig fallback,
+  }) {
+    final amt = (map['amountInr'] as num?)?.round();
+    final orig = (map['originalAmountInr'] as num?)?.round();
+    final days = (map['durationDays'] as num?)?.round();
+    final dur = map['durationLabel']?.toString().trim();
+    final foot = map['footerLabel']?.toString().trim();
+    final titleVal = map['title']?.toString().trim();
+    final badgeVal = map['badgeText']?.toString().trim();
+    return PricingTierConfig(
+      plan: fallback.plan,
+      title: (titleVal != null && titleVal.isNotEmpty)
+          ? titleVal
+          : fallback.title,
+      durationLabel:
+          (dur != null && dur.isNotEmpty) ? dur : fallback.durationLabel,
+      footerLabel:
+          (foot != null && foot.isNotEmpty) ? foot : fallback.footerLabel,
+      badgeText: badgeVal ?? fallback.badgeText,
+      amountInr: (amt != null && amt > 0) ? amt : fallback.amountInr,
+      originalAmountInr:
+          (orig != null && orig >= 0) ? orig : fallback.originalAmountInr,
+      durationDays: (days != null && days > 0) ? days : fallback.durationDays,
+    );
+  }
+}
+
+class AppPricingConfig {
+  final bool offerBannerEnabled;
+  final String offerBannerText;
+  final String highlightPlanId;
+  final PricingTierConfig monthly30d;
+  final PricingTierConfig quarterly;
+  final PricingTierConfig annual;
+
+  const AppPricingConfig({
+    required this.offerBannerEnabled,
+    required this.offerBannerText,
+    required this.highlightPlanId,
+    required this.monthly30d,
+    required this.quarterly,
+    required this.annual,
+  });
+
+  factory AppPricingConfig.defaults() => const AppPricingConfig(
+        offerBannerEnabled: false,
+        offerBannerText: '',
+        highlightPlanId: 'annual',
+        monthly30d: PricingTierConfig(
+          plan: 'monthly_30d',
+          title: '30-Day Pro Pass',
+          durationLabel: '30 Days',
+          footerLabel: 'Intro 30d',
+          badgeText: '',
+          amountInr: 9,
+          originalAmountInr: 0,
+          durationDays: 30,
+        ),
+        quarterly: PricingTierConfig(
+          plan: 'quarterly',
+          title: 'Quarterly Pro (3 Months)',
+          durationLabel: 'Quarterly',
+          footerLabel: '3 Months',
+          badgeText: '',
+          amountInr: 199,
+          originalAmountInr: 0,
+          durationDays: 90,
+        ),
+        annual: PricingTierConfig(
+          plan: 'annual',
+          title: 'Annual Pro (1 Year)',
+          durationLabel: 'Annual',
+          footerLabel: '12 Months',
+          badgeText: 'Best Value',
+          amountInr: 269,
+          originalAmountInr: 0,
+          durationDays: 365,
+        ),
+      );
+
+  factory AppPricingConfig.fromMap(Map<String, dynamic> map) {
+    final def = AppPricingConfig.defaults();
+    final plansRaw = map['plans'];
+    final plans = plansRaw is Map
+        ? Map<String, dynamic>.from(plansRaw)
+        : const <String, dynamic>{};
+    Map<String, dynamic> subMap(String key) {
+      final raw = plans[key];
+      return raw is Map ? Map<String, dynamic>.from(raw) : const {};
+    }
+
+    final hi = map['highlightPlanId']?.toString().trim() ?? 'annual';
+    return AppPricingConfig(
+      offerBannerEnabled: map['offerBannerEnabled'] == true,
+      offerBannerText: map['offerBannerText']?.toString().trim() ?? '',
+      highlightPlanId: const {'monthly_30d', 'quarterly', 'annual'}.contains(hi)
+          ? hi
+          : 'annual',
+      monthly30d:
+          PricingTierConfig.fromMap(subMap('monthly_30d'), fallback: def.monthly30d),
+      quarterly:
+          PricingTierConfig.fromMap(subMap('quarterly'), fallback: def.quarterly),
+      annual: PricingTierConfig.fromMap(subMap('annual'), fallback: def.annual),
+    );
+  }
+}
+
 class CashfreePaymentService {
   CashfreePaymentService._();
 
@@ -188,6 +332,9 @@ class CashfreePaymentService {
   static const int _pendingTtlMs = 24 * 60 * 60 * 1000;
 
   static CashfreePaymentBackend backend = const VercelCashfreeBackend();
+  static Future<AppPricingConfig> Function()? pricingFetcherOverride;
+  static AppPricingConfig? _cachedPricing;
+  static DateTime? _cachedPricingAt;
   static String? _pendingOrderId;
   static String? _pendingOwnerUid;
   static int _pendingCreatedAtMs = 0;
@@ -373,6 +520,44 @@ class CashfreePaymentService {
     } finally {
       client.close(force: true);
     }
+  }
+
+  static Future<AppPricingConfig> fetchPricingConfig({
+    bool forceRefresh = false,
+  }) async {
+    if (pricingFetcherOverride != null) {
+      return pricingFetcherOverride!();
+    }
+    if (backend is! VercelCashfreeBackend) {
+      return AppPricingConfig.defaults();
+    }
+    final now = DateTime.now();
+    if (!forceRefresh &&
+        _cachedPricing != null &&
+        _cachedPricingAt != null &&
+        now.difference(_cachedPricingAt!).inSeconds < 30) {
+      return _cachedPricing!;
+    }
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 5);
+    try {
+      final uri = Uri.parse('${VercelCashfreeBackend.baseApiUrl}/pricing');
+      final req = await client.getUrl(uri);
+      final res = await req.close().timeout(const Duration(seconds: 6));
+      final raw = await utf8.decodeStream(res);
+      final decoded = _safeDecodeJsonMap(raw, res.statusCode);
+      if (res.statusCode < 400 && decoded['plans'] is Map) {
+        final cfg = AppPricingConfig.fromMap(decoded);
+        _cachedPricing = cfg;
+        _cachedPricingAt = now;
+        return cfg;
+      }
+    } catch (_) {
+      // Offline or test environment: gracefully keep default pricing
+    } finally {
+      client.close(force: true);
+    }
+    return _cachedPricing ?? AppPricingConfig.defaults();
   }
 
   static Future<bool> adminCompleteRefund({

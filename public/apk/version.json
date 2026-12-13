@@ -1,10 +1,18 @@
 {
-    "versionCode":  18,
-    "versionName":  "1.3.5",
+    "versionCode":  19,
+    "versionName":  "1.3.6",
     "apkUrl":  "https://slidenotes.vercel.app/apk/SlideNotes.apk",
-    "notes":  "Checkout CSP fix, Full-Page Category Picker, Starter Templates \u0026 Edited Time",
-    "updatedAt":  "2026-12-12T09:47:45Z",
+    "notes":  "Live Pro Pricing \u0026 Offers, Refund Confirmation, Smooth Auto-Update Highlight \u0026 Payment Console Upgrade",
+    "updatedAt":  "2026-12-13T08:31:23Z",
     "releases":  [
+                     {
+                         "versionCode":  19,
+                         "versionName":  "1.3.6",
+                         "updatedAt":  "2026-12-13T08:31:23Z",
+                         "points":  [
+                                        "Auto-update launch popup jumps smoothly to Insights \u0026 highlights Update button,Prominent Refund Successful confirmation card \u0026 one-time UPI status popup,Live admin-controlled Pro plan prices, % OFF strike-throughs \u0026 promo offer banner,Cleaner Cashfree refund automation, duplicate cleanup \u0026 personalized {name} replies"
+                                    ]
+                     },
                      {
                          "versionCode":  18,
                          "versionName":  "1.3.5",

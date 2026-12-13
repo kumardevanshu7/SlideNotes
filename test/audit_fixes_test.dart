@@ -1,24 +1,68 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slide_notes/models/note_models.dart';
 import 'package:slide_notes/screens/full_page_note_screen.dart';
+import 'package:slide_notes/screens/home_screen.dart';
 import 'package:slide_notes/services/auth_sync_service.dart';
+import 'package:slide_notes/services/cashfree_payment_service.dart';
 import 'package:slide_notes/services/clipboard_guard.dart';
+import 'package:slide_notes/services/ota_update_service.dart';
 import 'package:slide_notes/services/security_bridge.dart';
 import 'package:slide_notes/state/notes_store.dart';
 import 'package:slide_notes/widgets/checklist_items_editor.dart';
 import 'package:slide_notes/widgets/draggable_notes_grid.dart';
 import 'package:slide_notes/widgets/note_editor_sheet.dart';
 import 'package:slide_notes/widgets/pro_invoice_sheet.dart';
+import 'package:slide_notes/widgets/pro_plan_sheet.dart';
 
 class _TestInvoiceBackend implements AuthSyncBackend {
+  final RefundRequestRecord? recordToReturn;
+  _TestInvoiceBackend({this.recordToReturn});
+
   @override
   Future<RefundRequestRecord?> fetchMyRefundRequest(String orderId) async =>
-      null;
+      recordToReturn;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _TestOtaBridge implements OtaPlatformBridge {
+  final StreamController<Map<dynamic, dynamic>> _controller =
+      StreamController<Map<dynamic, dynamic>>.broadcast();
+  OtaVersionInfo? nextCheckResult;
+
+  Future<void> dispose() => _controller.close();
+
+  @override
+  Stream<Map<dynamic, dynamic>> get events => _controller.stream;
+
+  @override
+  Future<Map<String, dynamic>?> consumeJustUpdated() async => null;
+
+  @override
+  Future<OtaVersionInfo> checkForUpdate({
+    String? githubRepo,
+    String? liveSiteBaseUrl,
+  }) async =>
+      nextCheckResult!;
+
+  @override
+  Future<void> downloadAndInstall(
+    OtaVersionInfo info, {
+    String? githubRepo,
+    String? liveSiteBaseUrl,
+  }) async {}
+
+  @override
+  Future<void> openInstallPermissionSettings() async {}
+
+  @override
+  Future<bool> retryInstallPending() async => true;
 }
 
 void main() {
@@ -330,6 +374,184 @@ void main() {
       expect(loan.importance, NoteImportance.important);
       expect(loan.pinnedHome, isTrue);
       store.dispose();
+    });
+
+    testWidgets('ProInvoiceSheet shows Refund Successful confirmation card when refunded',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = NotesStore(prefs: prefs, useCryptoIsolate: false);
+      await store.load();
+      final authSync = AuthSyncService(
+        backend: _TestInvoiceBackend(
+          recordToReturn: const RefundRequestRecord(
+            orderId: 'sn_ref_done_1',
+            email: 'buyer@example.com',
+            plan: 'quarterly',
+            productTitle: 'Quarterly Pro (3 Months)',
+            amountInr: 199,
+            reason: 'Wrong plan selected',
+            status: 'refunded',
+            adminMessage:
+                'Hi Devanshu, your refund of ₹199 has been sent! Check your bank account and UPI app.',
+          ),
+        ),
+        store: store,
+      );
+      final refunded = ProEntitlement(
+        email: 'buyer@example.com',
+        plan: 'quarterly',
+        status: 'refunded',
+        amountInr: 199,
+        lastOrderId: 'sn_ref_done_1',
+        grantedAt: DateTime.now().subtract(const Duration(days: 2)),
+        expiresAt: DateTime.now(),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () => showProInvoiceSheet(
+                  context: ctx,
+                  entitlement: refunded,
+                  authSync: authSync,
+                ),
+                child: const Text('OpenRefundInvoice'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('OpenRefundInvoice'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('invoice_refund_success_card')), findsOneWidget);
+      expect(find.text('Refund Successful! · ₹199'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('invoice_refund_success_card')),
+          matching: find.text(
+            'Hi Devanshu, your refund of ₹199 has been sent! Check your bank account and UPI app.',
+          ),
+        ),
+        findsOneWidget,
+      );
+      authSync.dispose();
+      store.dispose();
+    });
+
+    testWidgets('ProPlanSheet displays dynamic pricing, strikethrough MRP, and offer banner',
+        (tester) async {
+      tester.view.physicalSize = const Size(1080, 2280);
+      tester.view.devicePixelRatio = 2.6;
+      addTearDown(tester.view.reset);
+
+      CashfreePaymentService.pricingFetcherOverride = () async =>
+          AppPricingConfig.fromMap({
+            'offerBannerEnabled': true,
+            'offerBannerText': 'Festive Flash Sale - 50% OFF',
+            'highlightPlanId': 'quarterly',
+            'plans': {
+              'monthly_30d': {
+                'amountInr': 19,
+                'originalAmountInr': 39,
+                'badgeText': '',
+              },
+              'quarterly': {
+                'amountInr': 149,
+                'originalAmountInr': 299,
+                'badgeText': '',
+              },
+              'annual': {
+                'amountInr': 249,
+                'originalAmountInr': 499,
+                'badgeText': 'Best Value',
+              },
+            },
+          });
+      addTearDown(() => CashfreePaymentService.pricingFetcherOverride = null);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () => showProPlanSheet(context: ctx),
+                child: const Text('OpenPlans'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('OpenPlans'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('pro_plan_upgrade_card')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('pro_offer_banner')), findsOneWidget);
+      expect(find.text('Festive Flash Sale - 50% OFF'), findsOneWidget);
+      expect(find.text('₹149'), findsOneWidget);
+      expect(find.text('₹299'), findsOneWidget);
+      expect(find.text('50% OFF'), findsOneWidget);
+      expect(find.text('Continue (₹19 / 30 days)'), findsOneWidget);
+    });
+
+    testWidgets('HomeScreen OTA launch popup switches to Insights and highlights update tile',
+        (tester) async {
+      tester.view.physicalSize = const Size(1080, 2280);
+      tester.view.devicePixelRatio = 2.6;
+      addTearDown(tester.view.reset);
+
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = NotesStore(prefs: prefs, useCryptoIsolate: false);
+      await store.load();
+      final bridge = _TestOtaBridge();
+      bridge.nextCheckResult = OtaVersionInfo.fromManifestJson(
+        jsonEncode({
+          'versionCode': 19,
+          'versionName': '1.3.6',
+          'apkUrl': 'https://example.com/apk/SlideNotes.apk',
+          'updatedAt': '2026-12-13T10:00:00Z',
+          'releases': [
+            {
+              'versionCode': 19,
+              'versionName': '1.3.6',
+              'updatedAt': '2026-12-13T10:00:00Z',
+              'points': ['Smooth auto update highlight'],
+            },
+          ],
+        }),
+        currentVersionCode: 18,
+        currentVersionName: '1.3.5',
+        mirrorSource: 'GitHub API',
+      );
+      final otaController = OtaUpdateController(bridge: bridge);
+      addTearDown(() async {
+        otaController.dispose();
+        await bridge.dispose();
+        store.dispose();
+      });
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HomeScreen(store: store, otaController: otaController),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('ota_launch_popup_card')), findsOneWidget);
+      expect(find.byKey(const Key('ota_go_to_update_btn')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('ota_go_to_update_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('ota_launch_popup_card')), findsNothing);
+      expect(find.byKey(const Key('ota_header_btn')), findsOneWidget);
     });
   });
 }

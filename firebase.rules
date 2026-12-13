@@ -37,6 +37,15 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
+    // Dynamic Pro Plans & Offers Config: /app_config/pricing
+    // Readable by all clients, writable strictly by Admin.
+    // -------------------------------------------------------------------------
+    match /app_config/pricing {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
     // User Profile & Onboarding Doc: /users/{userId}
     // Note: Blocks arbitrary fields (e.g. client-forged Pro/admin flags).
     // -------------------------------------------------------------------------
