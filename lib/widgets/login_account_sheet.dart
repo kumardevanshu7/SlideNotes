@@ -4,6 +4,7 @@ import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import 'admin_console_sheet.dart';
+import 'ball_action_artwork.dart';
 import 'pro_invoice_sheet.dart';
 import 'pro_plan_sheet.dart';
 import 'profile_onboarding_sheet.dart';
@@ -46,6 +47,7 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
   final TextEditingController _cloudPassphraseConfirmController =
       TextEditingController();
   String? _localMessage;
+  bool _justSignedOut = false;
 
   @override
   void initState() {
@@ -61,7 +63,10 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
   }
 
   Future<void> _handleGoogleSignIn() async {
-    setState(() => _localMessage = null);
+    setState(() {
+      _localMessage = null;
+      _justSignedOut = false;
+    });
     final ok = await widget.authSync.signInWithGoogle();
     if (!ok || !mounted) return;
     if (widget.authSync.needsOnboarding) {
@@ -225,50 +230,95 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                     ),
                     const SizedBox(height: 18),
                     if (user == null) ...[
-                      Row(
-                        children: [
-                          Container(
-                            width: 52,
-                            height: 52,
-                            padding: const EdgeInsets.all(7),
-                            decoration: BoxDecoration(
-                              color: AppColors.isDark(context)
-                                  ? const Color(0xFF142A23)
-                                  : const Color(0xFFEFFCF6),
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: AppColors.impGreen.withOpacity(0.28),
+                      if (_justSignedOut) ...[
+                        Container(
+                          key: const Key('logout_ball_card'),
+                          width: double.infinity,
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                          decoration: BoxDecoration(
+                            color: softBg,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: Colors.blueAccent.withOpacity(0.28),
+                            ),
+                          ),
+                          child: Column(
+                            children: [
+                              const BallActionArtwork(
+                                key: Key('logout_ball_img'),
+                                assetPath: BallActionAssets.logout,
+                                size: 114,
+                                fallbackIcon: Icons.logout_rounded,
+                                fallbackColor: Colors.blueAccent,
+                              ),
+                              const SizedBox(height: 10),
+                              Text(
+                                'Signed Out Safely',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: inkPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Your notes stay saved on this device. Sign in again anytime to resume cloud sync.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  height: 1.4,
+                                  color: inkSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ] else ...[
+                        Row(
+                          children: [
+                            Container(
+                              width: 52,
+                              height: 52,
+                              padding: const EdgeInsets.all(7),
+                              decoration: BoxDecoration(
+                                color: AppColors.isDark(context)
+                                    ? const Color(0xFF142A23)
+                                    : const Color(0xFFEFFCF6),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: AppColors.impGreen.withOpacity(0.28),
+                                ),
+                              ),
+                              child: const SlideNotesLogoMark(size: 36),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Google Sign-In & Sync',
+                                    style: TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.4,
+                                      color: inkPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    'Sign in or create your Slide Notes profile securely with Google.',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: inkSecondary,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            child: const SlideNotesLogoMark(size: 36),
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Google Sign-In & Sync',
-                                  style: TextStyle(
-                                    fontSize: 20,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.4,
-                                    color: inkPrimary,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  'Sign in or create your Slide Notes profile securely with Google.',
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: inkSecondary,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 20),
                       Container(
                         width: double.infinity,
@@ -432,8 +482,17 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                           IconButton(
                             key: const Key('account_signout_btn'),
                             tooltip: 'Sign Out',
-                            onPressed:
-                                busy ? null : () => widget.authSync.signOut(),
+                            onPressed: busy
+                                ? null
+                                : () async {
+                                    await widget.authSync.signOut();
+                                    if (mounted) {
+                                      setState(() {
+                                        _justSignedOut = true;
+                                        _localMessage = null;
+                                      });
+                                    }
+                                  },
                             icon: const Icon(
                               Icons.logout_rounded,
                               size: 20,

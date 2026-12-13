@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import 'ball_action_artwork.dart';
 
 /// Shows a clean confirmation popup before moving notes to Trash or deleting
 /// permanently from Vault.
@@ -37,36 +38,34 @@ Future<bool> showDeleteNoteConfirmDialog({
     builder: (ctx) => AlertDialog(
       key: const Key('confirm_delete_dialog'),
       backgroundColor: isDark ? const Color(0xFF1A1B20) : Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      title: Row(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      contentPadding: const EdgeInsets.fromLTRB(22, 18, 22, 8),
+      titlePadding: const EdgeInsets.fromLTRB(22, 20, 22, 0),
+      title: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: AppColors.unimpCoral.withOpacity(0.14),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Icon(
-              Icons.delete_outline_rounded,
-              size: 20,
-              color: AppColors.unimpCoral,
-            ),
+          const BallActionArtwork(
+            key: Key('delete_ball_img'),
+            assetPath: BallActionAssets.deleteNote,
+            size: 112,
+            fallbackIcon: Icons.delete_outline_rounded,
+            fallbackColor: AppColors.unimpCoral,
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              heading,
-              style: TextStyle(
-                fontSize: 17,
-                fontWeight: FontWeight.w800,
-                color: inkPrimary,
-              ),
+          const SizedBox(height: 10),
+          Text(
+            heading,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: inkPrimary,
             ),
           ),
         ],
       ),
       content: Text(
         message,
+        textAlign: TextAlign.center,
         style: TextStyle(
           fontSize: 13.5,
           height: 1.45,

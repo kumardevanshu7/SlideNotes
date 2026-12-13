@@ -4,6 +4,7 @@ import '../services/auth_sync_service.dart';
 import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ball_action_artwork.dart';
 import '../widgets/bunch_edit_sheet.dart';
 import '../widgets/delete_confirm_dialog.dart';
 import '../widgets/draggable_notes_grid.dart';
@@ -773,23 +774,32 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Container(
-                                  width: 68,
-                                  height: 68,
-                                  decoration: BoxDecoration(
-                                    color: palette.background,
-                                    borderRadius: BorderRadius.circular(20),
-                                    border: Border.all(
-                                      color: palette.foldColor.withOpacity(0.4),
+                                if (_contentFilter != NoteContentFilter.all)
+                                  const BallActionArtwork(
+                                    key: Key('not_found_notes_ball_img'),
+                                    assetPath: BallActionAssets.notFoundNotes,
+                                    size: 118,
+                                    fallbackIcon: Icons.search_off_rounded,
+                                    fallbackColor: AppColors.vaultIndigo,
+                                  )
+                                else
+                                  Container(
+                                    width: 68,
+                                    height: 68,
+                                    decoration: BoxDecoration(
+                                      color: palette.background,
+                                      borderRadius: BorderRadius.circular(20),
+                                      border: Border.all(
+                                        color: palette.foldColor.withOpacity(0.4),
+                                      ),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: Icon(
+                                      activeCol.iconData,
+                                      size: 34,
+                                      color: palette.foldColor,
                                     ),
                                   ),
-                                  alignment: Alignment.center,
-                                  child: Icon(
-                                    activeCol.iconData,
-                                    size: 34,
-                                    color: palette.foldColor,
-                                  ),
-                                ),
                                 const SizedBox(height: 14),
                                 Text(
                                   _contentFilter != NoteContentFilter.all

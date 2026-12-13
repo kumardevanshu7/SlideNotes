@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../models/note_models.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import 'ball_action_artwork.dart';
 import 'skeleton_loaders.dart';
 import 'sticky_note_card.dart';
 import 'vault_password_sheet.dart';
@@ -562,38 +563,67 @@ class _VaultViewState extends State<VaultView>
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Container(
-                      width: 60,
-                      height: 60,
-                      decoration: BoxDecoration(
-                        color: softBg,
-                        borderRadius: BorderRadius.circular(18),
+                    if (q.isNotEmpty) ...[
+                      const BallActionArtwork(
+                        key: Key('not_found_notes_ball_img'),
+                        assetPath: BallActionAssets.notFoundNotes,
+                        size: 114,
+                        fallbackIcon: Icons.search_off_rounded,
+                        fallbackColor: AppColors.vaultIndigo,
                       ),
-                      child: const Icon(
-                        Icons.lock_open_rounded,
-                        size: 28,
-                        color: AppColors.vaultIndigo,
+                      const SizedBox(height: 12),
+                      Text(
+                        'No matching Vault items',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: inkPrimary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Vault is Empty',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: inkPrimary,
+                      const SizedBox(height: 6),
+                      Text(
+                        'Try a different search keyword in Vault.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.4,
+                          color: inkSecondary,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Save encrypted notes, phone lock patterns (9 dots), PINs, or passwords safely.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.4,
-                        color: inkSecondary,
+                    ] else ...[
+                      Container(
+                        width: 60,
+                        height: 60,
+                        decoration: BoxDecoration(
+                          color: softBg,
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        child: const Icon(
+                          Icons.lock_open_rounded,
+                          size: 28,
+                          color: AppColors.vaultIndigo,
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 14),
+                      Text(
+                        'Vault is Empty',
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: inkPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Save encrypted notes, phone lock patterns (9 dots), PINs, or passwords safely.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.4,
+                          color: inkSecondary,
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 16),
                     Wrap(
                       spacing: 10,

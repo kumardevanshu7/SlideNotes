@@ -14,6 +14,7 @@ import '../services/pro_access.dart';
 import '../services/security_bridge.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ball_action_artwork.dart';
 import '../widgets/bunch_edit_sheet.dart';
 import '../widgets/category_pill_bar.dart';
 import '../widgets/delete_confirm_dialog.dart';
@@ -1948,6 +1949,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                                   _contentFilter != NoteContentFilter.all
                               ? 'Try a different filter or search keyword.'
                               : 'Tap + to jot down a sticky note, or switch filter.',
+                          isNotFound: _searchQuery.trim().isNotEmpty ||
+                              _contentFilter != NoteContentFilter.all,
                         ))
                   : DraggableNotesGrid(
                   store: widget.store,
@@ -2016,14 +2019,25 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.star_outline_rounded,
-                          size: 46,
-                          color: inkMuted,
-                        ),
+                        if (_searchQuery.trim().isNotEmpty ||
+                            _contentFilter != NoteContentFilter.all)
+                          const BallActionArtwork(
+                            key: Key('not_found_notes_ball_img'),
+                            assetPath: BallActionAssets.notFoundNotes,
+                            size: 118,
+                            fallbackIcon: Icons.search_off_rounded,
+                            fallbackColor: AppColors.vaultIndigo,
+                          )
+                        else
+                          Icon(
+                            Icons.star_outline_rounded,
+                            size: 46,
+                            color: inkMuted,
+                          ),
                         const SizedBox(height: 12),
                         Text(
-                          _contentFilter != NoteContentFilter.all
+                          _searchQuery.trim().isNotEmpty ||
+                                  _contentFilter != NoteContentFilter.all
                               ? 'No matching IMP Notes'
                               : 'No IMP Notes yet',
                           style: TextStyle(
@@ -2378,10 +2392,18 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         Expanded(
           child: notes.isEmpty
               ? _buildEmptyNotesState(
-                  title: 'Nothing in this bucket',
-                  subtitle: _triageBucket == NoteImportance.unimportant
-                      ? 'Notes you swipe left in Slide Notes land here safely.'
-                      : 'Tap Slide Notes to sort your cards quickly.',
+                  title: _searchQuery.trim().isNotEmpty ||
+                          _contentFilter != NoteContentFilter.all
+                      ? 'No matching notes'
+                      : 'Nothing in this bucket',
+                  subtitle: _searchQuery.trim().isNotEmpty ||
+                          _contentFilter != NoteContentFilter.all
+                      ? 'Try a different filter or search keyword.'
+                      : _triageBucket == NoteImportance.unimportant
+                          ? 'Notes you swipe left in Slide Notes land here safely.'
+                          : 'Tap Slide Notes to sort your cards quickly.',
+                  isNotFound: _searchQuery.trim().isNotEmpty ||
+                      _contentFilter != NoteContentFilter.all,
                 )
               : DraggableNotesGrid(
                   store: widget.store,
@@ -2909,6 +2931,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   Widget _buildEmptyNotesState({
     required String title,
     required String subtitle,
+    bool isNotFound = false,
   }) {
     final inkPrimary = AppColors.inkPrimaryOf(context);
     final inkSecondary = AppColors.inkSecondaryOf(context);
@@ -2920,11 +2943,20 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(
-              Icons.sticky_note_2_outlined,
-              size: 42,
-              color: inkMuted,
-            ),
+            if (isNotFound)
+              const BallActionArtwork(
+                key: Key('not_found_notes_ball_img'),
+                assetPath: BallActionAssets.notFoundNotes,
+                size: 122,
+                fallbackIcon: Icons.search_off_rounded,
+                fallbackColor: AppColors.vaultIndigo,
+              )
+            else
+              Icon(
+                Icons.sticky_note_2_outlined,
+                size: 42,
+                color: inkMuted,
+              ),
             const SizedBox(height: 12),
             Text(
               title,

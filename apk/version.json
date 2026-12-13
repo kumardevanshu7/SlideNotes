@@ -1,10 +1,18 @@
 {
-    "versionCode":  19,
-    "versionName":  "1.3.6",
+    "versionCode":  20,
+    "versionName":  "1.3.7",
     "apkUrl":  "https://slidenotes.vercel.app/apk/SlideNotes.apk",
-    "notes":  "Live Pro Pricing \u0026 Offers, Refund Confirmation, Smooth Auto-Update Highlight \u0026 Payment Console Upgrade",
-    "updatedAt":  "2026-12-13T08:31:23Z",
+    "notes":  "Custom Slide Notes Mascot Ball Reactions for Search Empty, Deck Complete, Delete \u0026 Sign Out",
+    "updatedAt":  "2026-12-13T09:41:54Z",
     "releases":  [
+                     {
+                         "versionCode":  20,
+                         "versionName":  "1.3.7",
+                         "updatedAt":  "2026-12-13T09:41:54Z",
+                         "points":  [
+                                        "Added not-found-notes-ball artwork when search or filters match zero notes across Home, IMP Notes, Triage, Collections \u0026 Vault,Added checklist-done-ball illustration when finishing Slide Notes swipe triage deck,Added delete-ball mascot illustration inside delete confirmation dialogs,Added logout-ball illustration card on Sign Out in Account \u0026 Sync sheet"
+                                    ]
+                     },
                      {
                          "versionCode":  19,
                          "versionName":  "1.3.6",

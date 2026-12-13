@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:slide_notes/models/note_models.dart';
 import 'package:slide_notes/screens/full_page_note_screen.dart';
 import 'package:slide_notes/screens/home_screen.dart';
+import 'package:slide_notes/screens/slide_notes_screen.dart';
 import 'package:slide_notes/services/auth_sync_service.dart';
 import 'package:slide_notes/services/cashfree_payment_service.dart';
 import 'package:slide_notes/services/clipboard_guard.dart';
@@ -14,14 +15,61 @@ import 'package:slide_notes/services/ota_update_service.dart';
 import 'package:slide_notes/services/security_bridge.dart';
 import 'package:slide_notes/state/notes_store.dart';
 import 'package:slide_notes/widgets/checklist_items_editor.dart';
+import 'package:slide_notes/widgets/delete_confirm_dialog.dart';
 import 'package:slide_notes/widgets/draggable_notes_grid.dart';
+import 'package:slide_notes/widgets/login_account_sheet.dart';
 import 'package:slide_notes/widgets/note_editor_sheet.dart';
 import 'package:slide_notes/widgets/pro_invoice_sheet.dart';
 import 'package:slide_notes/widgets/pro_plan_sheet.dart';
 
 class _TestInvoiceBackend implements AuthSyncBackend {
   final RefundRequestRecord? recordToReturn;
-  _TestInvoiceBackend({this.recordToReturn});
+  final StreamController<AuthUserProfile?> _authCtrl =
+      StreamController<AuthUserProfile?>.broadcast();
+  AuthUserProfile? _current;
+
+  _TestInvoiceBackend({this.recordToReturn, AuthUserProfile? initialUser})
+      : _current = initialUser;
+
+  @override
+  Stream<AuthUserProfile?> get authStateChanges => _authCtrl.stream;
+
+  @override
+  AuthUserProfile? get currentUser => _current;
+
+  @override
+  Future<bool> initialize() async => true;
+
+  @override
+  Future<AuthUserProfile?> fetchProfileDetails(AuthUserProfile baseUser) async =>
+      baseUser;
+
+  @override
+  Future<ProEntitlement?> fetchProEntitlement(AuthUserProfile user) async => null;
+
+  @override
+  Future<ProEntitlement?> fetchLatestEntitlement(AuthUserProfile user) async =>
+      null;
+
+  @override
+  Future<List<ProEntitlement>> fetchInvoiceHistory(AuthUserProfile user) async =>
+      const [];
+
+  @override
+  Future<int> syncNotesAndCollections({
+    required AuthUserProfile user,
+    required NotesStore store,
+  }) async =>
+      0;
+
+  @override
+  Future<CachedAuthSession?> loadCachedSession() async => null;
+
+  @override
+  Future<void> signOut() async {
+    _current = null;
+    _authCtrl.add(null);
+  }
 
   @override
   Future<RefundRequestRecord?> fetchMyRefundRequest(String orderId) async =>
@@ -552,6 +600,116 @@ void main() {
 
       expect(find.byKey(const Key('ota_launch_popup_card')), findsNothing);
       expect(find.byKey(const Key('ota_header_btn')), findsOneWidget);
+    });
+
+    testWidgets('Ball action illustrations render for delete, not-found search, slide done, and logout',
+        (tester) async {
+      tester.view.physicalSize = const Size(1080, 2280);
+      tester.view.devicePixelRatio = 2.6;
+      addTearDown(tester.view.reset);
+
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = NotesStore(prefs: prefs, useCryptoIsolate: false);
+      await store.load();
+      addTearDown(store.dispose);
+
+      // 1) Delete ball artwork inside confirm delete dialog
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () => showDeleteNoteConfirmDialog(
+                  context: ctx,
+                  noteTitle: 'Temp Note',
+                ),
+                child: const Text('TriggerDelete'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('TriggerDelete'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('delete_ball_img')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('cancel_delete_btn')));
+      await tester.pumpAndSettle();
+
+      // 2) Not-found ball artwork when searching yields 0 results
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HomeScreen(store: store),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.search_rounded));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byType(TextField).first,
+        'zzz_nonexistent_query_999',
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('not_found_notes_ball_img')), findsOneWidget);
+      expect(find.text('No matching notes'), findsOneWidget);
+
+      // 3) Checklist done ball artwork after finishing slide triage deck
+      final singleDeckStore = NotesStore(useCryptoIsolate: false);
+      addTearDown(singleDeckStore.dispose);
+      singleDeckStore.addNote(
+        title: 'Finish Task',
+        content: '[ ] Check item',
+        collectionId: singleDeckStore.defaultCollectionId,
+        colorId: 'mint',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SlideNotesScreen(store: singleDeckStore),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.check_rounded).first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('checklist_done_ball_img')), findsOneWidget);
+      expect(find.text('All caught up!'), findsOneWidget);
+
+      // 4) Logout ball artwork inside LoginAccountSheet after tapping sign out
+      final backend = _TestInvoiceBackend(
+        initialUser: const AuthUserProfile(
+          uid: 'u_test',
+          email: 'dev@example.com',
+          displayName: 'Devanshu',
+          provider: 'google',
+        ),
+      );
+      final authSync = AuthSyncService(backend: backend, store: store);
+      addTearDown(authSync.dispose);
+      await authSync.initializeInBackground();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () => showLoginAccountSheet(
+                  context: ctx,
+                  authSync: authSync,
+                  store: store,
+                ),
+                child: const Text('OpenAccount'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('OpenAccount'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('account_signout_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('logout_ball_card')), findsOneWidget);
+      expect(find.byKey(const Key('logout_ball_img')), findsOneWidget);
+      expect(find.text('Signed Out Safely'), findsOneWidget);
+      expect(find.byKey(const Key('login_google_btn')), findsOneWidget);
     });
   });
 }

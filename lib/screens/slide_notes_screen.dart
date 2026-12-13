@@ -6,6 +6,7 @@ import '../services/auth_sync_service.dart';
 import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ball_action_artwork.dart';
 import '../widgets/note_editor_sheet.dart';
 import '../widgets/sticky_note_card.dart';
 
@@ -845,48 +846,58 @@ class _SlideNotesScreenState extends State<SlideNotesScreen>
           drawShadow: true,
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(26, 28, 26, 32),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                width: 54,
-                height: 54,
-                decoration: BoxDecoration(
-                  color: inkPrimary,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: Icon(
-                  didSwipeAny
-                      ? Icons.done_all_rounded
-                      : Icons.layers_clear_outlined,
-                  color: canvasBg,
-                  size: 26,
-                ),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                didSwipeAny ? 'All caught up!' : 'No cards in this deck',
-                style: TextStyle(
-                  fontSize: 21,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.4,
-                  color: palette.textColor,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                didSwipeAny
-                    ? '$_sessionImpCount moved to IMP Notes  •  $_sessionUnimpCount unimportant'
-                    : 'Switch category or add a new sticky note to start sliding.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  height: 1.4,
-                  color: palette.mutedColor,
-                ),
-              ),
-              const SizedBox(height: 22),
+          padding: const EdgeInsets.fromLTRB(24, 18, 24, 18),
+          child: Center(
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (didSwipeAny)
+                    const BallActionArtwork(
+                      key: Key('checklist_done_ball_img'),
+                      assetPath: BallActionAssets.checklistDone,
+                      size: 108,
+                      fallbackIcon: Icons.done_all_rounded,
+                      fallbackColor: AppColors.impGreen,
+                    )
+                  else
+                    Container(
+                      width: 54,
+                      height: 54,
+                      decoration: BoxDecoration(
+                        color: inkPrimary,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: Icon(
+                        Icons.layers_clear_outlined,
+                        color: canvasBg,
+                        size: 26,
+                      ),
+                    ),
+                  const SizedBox(height: 10),
+                  Text(
+                    didSwipeAny ? 'All caught up!' : 'No cards in this deck',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.4,
+                      color: palette.textColor,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    didSwipeAny
+                        ? '$_sessionImpCount moved to IMP Notes  •  $_sessionUnimpCount unimportant'
+                        : 'Switch category or add a new sticky note to start sliding.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.35,
+                      color: palette.mutedColor,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
               if (didSwipeAny && widget.onViewImpNotes != null)
                 SizedBox(
                   width: double.infinity,
@@ -950,6 +961,8 @@ class _SlideNotesScreenState extends State<SlideNotesScreen>
           ),
         ),
       ),
+    ),
+    ),
     );
   }
 }
