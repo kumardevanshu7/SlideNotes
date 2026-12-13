@@ -8,6 +8,7 @@ import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import 'pro_invoice_sheet.dart';
+import 'sheet_drag_handle.dart';
 import 'skeleton_loaders.dart';
 
 /// Opens the Go Unlimited / Pro Membership experience modeled on Slide Notes'
@@ -1311,7 +1312,6 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
     final inkPrimary = AppColors.inkPrimaryOf(context);
     final inkSecondary = AppColors.inkSecondaryOf(context);
     final inkMuted = AppColors.inkMutedOf(context);
-    final borderSubtle = AppColors.borderSubtleOf(context);
 
     final modalWash = isDark
         ? const Color(0xFF13221A)
@@ -1330,22 +1330,18 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
           ),
           borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         ),
-        padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+        padding: const EdgeInsets.fromLTRB(18, 4, 18, 22),
         child: SafeArea(
           top: false,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-            Container(
-              width: 42,
-              height: 4,
-              decoration: BoxDecoration(
-                color: borderSubtle,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SheetDragHandle(),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -1662,6 +1658,9 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
             ),
               ],
             ),
+          ),
+              ),
+            ],
           ),
         ),
       ),

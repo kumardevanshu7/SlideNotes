@@ -1,10 +1,18 @@
 {
-    "versionCode":  20,
-    "versionName":  "1.3.7",
+    "versionCode":  21,
+    "versionName":  "1.3.8",
     "apkUrl":  "https://slidenotes.vercel.app/apk/SlideNotes.apk",
-    "notes":  "Custom Slide Notes Mascot Ball Reactions for Search Empty, Deck Complete, Delete \u0026 Sign Out",
-    "updatedAt":  "2026-12-13T09:41:54Z",
+    "notes":  "Smooth Swipe-Down Drag Gesture on Receipt \u0026 All Bottom Sheets + Refund Message Polish",
+    "updatedAt":  "2026-12-13T09:53:34Z",
     "releases":  [
+                     {
+                         "versionCode":  21,
+                         "versionName":  "1.3.8",
+                         "updatedAt":  "2026-12-13T09:53:34Z",
+                         "points":  [
+                                        "Fixed top drag handle \u0026 header swipe-down-to-close gesture on Pro Receipt and scrollable bottom sheets,Replaced stale \u0027Wait 24h\u0027 message on completed refund banners with clear UPI confirmation text"
+                                    ]
+                     },
                      {
                          "versionCode":  20,
                          "versionName":  "1.3.7",

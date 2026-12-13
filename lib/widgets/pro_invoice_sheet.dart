@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/auth_sync_service.dart';
 import '../theme/app_theme.dart';
+import 'sheet_drag_handle.dart';
 import 'skeleton_loaders.dart';
 
 String formatShortDate(DateTime? dt) {
@@ -259,75 +260,81 @@ class _ProInvoiceModalState extends State<_ProInvoiceModal> {
       badgeColor = const Color(0xFF16A34A);
     }
 
+    final rawSupportMsg = _refundReq?.adminMessage.trim() ?? '';
+    final isStaleAcceptMsg =
+        rawSupportMsg.toLowerCase().contains('wait 24 hours') ||
+            rawSupportMsg.toLowerCase().contains('request accepted');
+    final refundBannerMsg =
+        (rawSupportMsg.isNotEmpty && !isStaleAcceptMsg)
+            ? rawSupportMsg
+            : 'Your refund of ₹${_selectedEntitlement.resolvedAmountInr} has been sent! Please check your bank account and UPI app — it will reflect shortly.';
+
     return Container(
       key: const Key('pro_invoice_sheet'),
       decoration: BoxDecoration(
         color: canvasBg,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
       ),
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
       child: SafeArea(
         top: false,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 42,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: borderSubtle,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  SlideNotesLogoMark(size: 38, isPro: active),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Pro Membership Receipt',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: inkPrimary,
-                          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SheetDragHandle(key: Key('pro_invoice_drag_handle')),
+            Row(
+              children: [
+                SlideNotesLogoMark(size: 38, isPro: active),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Pro Membership Receipt',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: inkPrimary,
                         ),
-                        Text(
-                          'Slide Notes • Official Invoice',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: inkSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: badgeColor.withOpacity(0.14),
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      badgeText,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
-                        color: badgeColor,
                       ),
+                      Text(
+                        'Slide Notes • Official Invoice',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: inkSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: badgeColor.withOpacity(0.14),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(
+                    badgeText,
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w800,
+                      color: badgeColor,
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 18),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
               if (_isRefunded) ...[
                 Container(
                   key: const Key('invoice_refund_success_card'),
@@ -375,10 +382,7 @@ class _ProInvoiceModalState extends State<_ProInvoiceModal> {
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              (_refundReq?.adminMessage.trim().isNotEmpty ??
-                                      false)
-                                  ? _refundReq!.adminMessage.trim()
-                                  : 'Your refund of ₹${_selectedEntitlement.resolvedAmountInr} has been sent! Please check your bank account and UPI app — it will reflect shortly.',
+                              refundBannerMsg,
                               style: TextStyle(
                                 fontSize: 12.2,
                                 height: 1.4,
@@ -704,7 +708,10 @@ class _ProInvoiceModalState extends State<_ProInvoiceModal> {
                 ],
               ),
             ],
-          ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

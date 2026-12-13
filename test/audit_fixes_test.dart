@@ -711,5 +711,95 @@ void main() {
       expect(find.text('Signed Out Safely'), findsOneWidget);
       expect(find.byKey(const Key('login_google_btn')), findsOneWidget);
     });
+
+    testWidgets('ProInvoiceSheet drag handle swipes down to dismiss and overrides stale accept message',
+        (tester) async {
+      tester.view.physicalSize = const Size(1080, 2280);
+      tester.view.devicePixelRatio = 2.6;
+      addTearDown(tester.view.reset);
+
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = NotesStore(prefs: prefs, useCryptoIsolate: false);
+      await store.load();
+      addTearDown(store.dispose);
+
+      final authSync = AuthSyncService(
+        backend: _TestInvoiceBackend(
+          recordToReturn: const RefundRequestRecord(
+            orderId: 'sn_drag_ref_1',
+            email: 'buyer@example.com',
+            plan: 'monthly_30d',
+            productTitle: '30-Day Pro Pass',
+            amountInr: 9,
+            reason: 'Not using Pro features',
+            status: 'refunded',
+            adminMessage:
+                'Request accepted. Please wait 24 hours while we process your refund.',
+          ),
+        ),
+        store: store,
+      );
+      addTearDown(authSync.dispose);
+
+      final refunded = ProEntitlement(
+        email: 'buyer@example.com',
+        plan: 'monthly_30d',
+        status: 'refunded',
+        amountInr: 9,
+        lastOrderId: 'sn_drag_ref_1',
+        grantedAt: DateTime.now().subtract(const Duration(days: 1)),
+        expiresAt: DateTime.now(),
+      );
+      final manyLogs = List.generate(
+        6,
+        (i) => ProEntitlement(
+          email: 'buyer@example.com',
+          plan: 'monthly_30d',
+          status: i == 0 ? 'refunded' : 'expired',
+          amountInr: 9,
+          lastOrderId: i == 0 ? 'sn_drag_ref_1' : 'sn_old_$i',
+          grantedAt: DateTime.now().subtract(Duration(days: (i + 1) * 30)),
+          expiresAt: DateTime.now().subtract(Duration(days: i * 30)),
+        ),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => ElevatedButton(
+                onPressed: () => showProInvoiceSheet(
+                  context: ctx,
+                  entitlement: refunded,
+                  allInvoices: manyLogs,
+                  authSync: authSync,
+                ),
+                child: const Text('OpenLongInvoice'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('OpenLongInvoice'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('pro_invoice_sheet')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('invoice_refund_success_card')),
+          matching: find.textContaining('Please check your bank account and UPI app'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.fling(
+        find.byKey(const Key('pro_invoice_drag_handle')),
+        const Offset(0, 420),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pro_invoice_sheet')), findsNothing);
+    });
   });
 }

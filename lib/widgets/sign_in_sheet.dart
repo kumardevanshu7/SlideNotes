@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import 'sheet_drag_handle.dart';
 import 'vault_pin_dialog.dart';
 
 /// Proper English 1–2 day reminder popup encouraging local-only users to create
@@ -245,7 +246,6 @@ class _BackupSheetState extends State<_BackupSheet> {
     final softBg = AppColors.surfaceSoftOf(context);
     final inkPrimary = AppColors.inkPrimaryOf(context);
     final inkSecondary = AppColors.inkSecondaryOf(context);
-    final borderSubtle = AppColors.borderSubtleOf(context);
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     final lastBackup = widget.store.lastBackupAt;
@@ -262,23 +262,17 @@ class _BackupSheetState extends State<_BackupSheet> {
         ),
         child: SafeArea(
           top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: borderSubtle,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SheetDragHandle(),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(22, 0, 22, 24),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                 Text(
                   'Encrypted Backup & Restore',
                   style: TextStyle(
@@ -541,6 +535,9 @@ class _BackupSheetState extends State<_BackupSheet> {
                 ),
               ],
             ),
+          ),
+              ),
+            ],
           ),
         ),
       ),

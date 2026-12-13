@@ -8,6 +8,7 @@ import 'ball_action_artwork.dart';
 import 'pro_invoice_sheet.dart';
 import 'pro_plan_sheet.dart';
 import 'profile_onboarding_sheet.dart';
+import 'sheet_drag_handle.dart';
 import 'sign_in_sheet.dart';
 import 'skeleton_loaders.dart';
 import 'vault_pin_dialog.dart';
@@ -212,23 +213,17 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
             ),
             child: SafeArea(
               top: false,
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(22, 14, 22, 26),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 42,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: borderSubtle,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SheetDragHandle(),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(22, 2, 22, 26),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
                     if (user == null) ...[
                       if (_justSignedOut) ...[
                         Container(
@@ -1046,6 +1041,9 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                     ),
                   ],
                 ),
+              ),
+            ),
+                ],
               ),
             ),
           ),

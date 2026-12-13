@@ -10,6 +10,7 @@ import '../theme/app_theme.dart';
 import 'checklist_items_editor.dart';
 import 'delete_confirm_dialog.dart';
 import 'pro_plan_sheet.dart';
+import 'sheet_drag_handle.dart';
 import 'sticky_note_card.dart';
 import 'vault_pin_dialog.dart';
 
@@ -508,23 +509,17 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
         ),
         child: SafeArea(
           top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(22, 12, 22, 26),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 42,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: borderSubtle,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SheetDragHandle(),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(22, 0, 22, 26),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                 Row(
                   children: [
                     Expanded(
@@ -1002,6 +997,9 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                 ],
               ],
             ),
+          ),
+              ),
+            ],
           ),
         ),
       ),

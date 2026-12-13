@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../models/note_models.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
+import 'sheet_drag_handle.dart';
 import 'vault_pin_dialog.dart';
 
 Future<bool?> showBunchEditSheet({
@@ -91,7 +92,6 @@ class _BunchEditSheetState extends State<_BunchEditSheet> {
     final softBg = AppColors.surfaceSoftOf(context);
     final inkPrimary = AppColors.inkPrimaryOf(context);
     final inkSecondary = AppColors.inkSecondaryOf(context);
-    final borderSubtle = AppColors.borderSubtleOf(context);
 
     return Container(
       decoration: BoxDecoration(
@@ -100,23 +100,17 @@ class _BunchEditSheetState extends State<_BunchEditSheet> {
       ),
       child: SafeArea(
         top: false,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(22, 14, 22, 26),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 42,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: borderSubtle,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SheetDragHandle(),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(22, 2, 22, 26),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
               Row(
                 children: [
                   Expanded(
@@ -348,6 +342,9 @@ class _BunchEditSheetState extends State<_BunchEditSheet> {
               ),
             ],
           ),
+        ),
+            ),
+          ],
         ),
       ),
     );
