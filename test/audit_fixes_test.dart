@@ -13,6 +13,7 @@ import 'package:slide_notes/services/cashfree_payment_service.dart';
 import 'package:slide_notes/services/clipboard_guard.dart';
 import 'package:slide_notes/services/ota_update_service.dart';
 import 'package:slide_notes/services/pro_access.dart';
+import 'package:slide_notes/services/pro_gift_service.dart';
 import 'package:slide_notes/services/security_bridge.dart';
 import 'package:slide_notes/state/notes_store.dart';
 import 'package:slide_notes/widgets/checklist_items_editor.dart';
@@ -64,6 +65,9 @@ class _TestInvoiceBackend implements AuthSyncBackend {
     required NotesStore store,
   }) async =>
       0;
+
+  @override
+  Future<void> clearCachedPro(AuthUserProfile user) async {}
 
   @override
   Future<CachedAuthSession?> loadCachedSession() async => null;
@@ -923,6 +927,87 @@ void main() {
 
       await tester.tap(find.text('ShowPurchased'));
       await tester.pumpAndSettle();
+      expect(find.byKey(const Key('purchased_successfully_popup_img')), findsOneWidget);
+    });
+
+    testWidgets('HomeScreen Pro Gift ticket pops up, stays in Preferences & Actions, and claims cleanly',
+        (tester) async {
+      tester.view.physicalSize = const Size(1080, 2280);
+      tester.view.devicePixelRatio = 2.6;
+      addTearDown(tester.view.reset);
+
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = NotesStore(prefs: prefs, useCryptoIsolate: false);
+      await store.load();
+      addTearDown(store.dispose);
+
+      var claimed = false;
+      ProGiftService.fetcherOverride = () async => claimed
+          ? null
+          : const ProGiftTicket(
+              email: 'friend@example.com',
+              status: 'pending',
+              plan: 'monthly_30d',
+              planTitle: '30-Day Pro Gift',
+              durationDays: 30,
+              note: 'Enjoy Slide Notes Pro!',
+              orderId: 'gift_test_1',
+            );
+      ProGiftService.claimerOverride = () async {
+        claimed = true;
+        return const ProGiftClaimResult(claimed: true);
+      };
+      addTearDown(() {
+        ProGiftService.fetcherOverride = null;
+        ProGiftService.claimerOverride = null;
+      });
+
+      final backend = _TestInvoiceBackend(
+        initialUser: const AuthUserProfile(
+          uid: 'gift_u1',
+          email: 'friend@example.com',
+          displayName: 'Friend',
+          username: 'friend',
+          gender: 'Male',
+          profession: 'Creator',
+          provider: 'google',
+        ),
+      );
+      final authSync = AuthSyncService(backend: backend, store: store);
+      addTearDown(authSync.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: HomeScreen(store: store, authSync: authSync),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Popup automatically opens on launch with pending ticket
+      expect(find.byKey(const Key('pro_gift_claim_dialog')), findsOneWidget);
+      expect(find.text('Claim Your Pro Access!'), findsOneWidget);
+      expect(find.text('Enjoy Slide Notes Pro!'), findsOneWidget);
+
+      // Dismiss with Later -> Claim Ticket stays visible in Insights -> Preferences & Actions
+      await tester.tap(find.byKey(const Key('pro_gift_later_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pro_gift_claim_dialog')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('nav_stats_btn')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('claim_pro_ticket_tile')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('claim_pro_ticket_tile')), findsOneWidget);
+
+      // Tap Claim Ticket -> Claim Pro Access -> hides tile & shows purchased popup icon
+      await tester.tap(find.byKey(const Key('claim_pro_ticket_tile')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('pro_gift_claim_dialog')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('pro_gift_claim_btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('claim_pro_ticket_tile')), findsNothing);
       expect(find.byKey(const Key('purchased_successfully_popup_img')), findsOneWidget);
     });
   });

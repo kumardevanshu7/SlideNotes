@@ -296,13 +296,19 @@ async function handleTriggerCashfreeRefund(db, body, orderId) {
 
 async function buildDashboardPayload(db, queryLimit = 1000) {
   const limit = Math.min(Math.max(Number(queryLimit) || 1000, 1), 2000);
-  const [txSnap, entSnap, refSnap, usersSnap, pricing] = await Promise.all([
-    db.collection('payment_transactions').limit(limit).get(),
-    db.collection('pro_entitlements').limit(limit).get(),
-    db.collection('refund_requests').limit(limit).get(),
-    db.collection('users').limit(limit).get(),
-    getEffectivePricingConfig(db),
-  ]);
+  const [txSnap, entSnap, refSnap, usersSnap, giftSnap, pricing] =
+    await Promise.all([
+      db.collection('payment_transactions').limit(limit).get(),
+      db.collection('pro_entitlements').limit(limit).get(),
+      db.collection('refund_requests').limit(limit).get(),
+      db.collection('users').limit(limit).get(),
+      db
+        .collection('pro_gift_tickets')
+        .limit(500)
+        .get()
+        .catch(() => ({ docs: [] })),
+      getEffectivePricingConfig(db),
+    ]);
 
   const users = usersSnap.docs
     .map((d) => {
@@ -604,6 +610,7 @@ async function buildDashboardPayload(db, queryLimit = 1000) {
   }
 
   for (const t of transactions) {
+    if (String(t.source || '').toLowerCase() === 'admin_gift') continue;
     const amt = Number(t.amountInr) || 0;
     const pmKey = planMix[t.plan] ? t.plan : 'monthly_30d';
     planMix[pmKey].total++;
@@ -635,7 +642,37 @@ async function buildDashboardPayload(db, queryLimit = 1000) {
     }
   }
 
-  const attemptedCount = transactions.length;
+  const giftTickets = (giftSnap.docs || [])
+    .map((d) => {
+      const g = d.data() || {};
+      const email = String(g.email || d.id || '').trim().toLowerCase();
+      const matchedUser = userByEmail.get(email) || {};
+      return {
+        email,
+        customerName: String(g.customerName || matchedUser.displayName || '').trim(),
+        status: String(g.status || 'pending').trim().toLowerCase(),
+        plan: String(g.plan || 'monthly_30d'),
+        planTitle: String(g.planTitle || 'Slide Notes Pro Gift'),
+        durationDays: Number(g.durationDays) || 30,
+        note: String(g.note || '').trim(),
+        orderId: String(g.orderId || '').trim(),
+        activatedAt: g.activatedAt || null,
+        activatedBy: g.activatedBy || null,
+        claimedAt: g.claimedAt || null,
+        deactivatedAt: g.deactivatedAt || null,
+        updatedAt: g.updatedAt || g.activatedAt || null,
+      };
+    })
+    .sort(
+      (a, b) =>
+        (Date.parse(b.updatedAt || b.activatedAt || '') || 0) -
+        (Date.parse(a.updatedAt || a.activatedAt || '') || 0)
+    );
+
+  const paidTransactionsCount = transactions.filter(
+    (t) => String(t.source || '').toLowerCase() !== 'admin_gift'
+  ).length;
+  const attemptedCount = paidTransactionsCount;
   const paidOrRefunded = successCount + refundedCount;
   const conversionRatePct =
     attemptedCount > 0 ? Math.round((paidOrRefunded / attemptedCount) * 100) : 0;
@@ -645,7 +682,7 @@ async function buildDashboardPayload(db, queryLimit = 1000) {
   return {
     ok: true,
     summary: {
-      total: transactions.length,
+      total: paidTransactionsCount,
       successCount,
       pendingCount,
       failedCount,
@@ -664,12 +701,15 @@ async function buildDashboardPayload(db, queryLimit = 1000) {
       openRefundsCount: refundRequests.filter(
         (r) => r.status !== 'refunded' && r.status !== 'declined'
       ).length,
+      pendingGiftsCount: giftTickets.filter((g) => g.status === 'pending')
+        .length,
     },
     analytics: {
       planMix: Object.entries(planMix).map(([id, v]) => ({ id, ...v })),
       dailyTrend: dailyKeys.map((k) => dailyMap.get(k)),
     },
     pricing,
+    giftTickets,
     transactions,
     refundRequests,
     users: enrichedUsers,
@@ -682,8 +722,9 @@ module.exports = async function handler(req, res) {
     return res.status(405).json({ ok: false, error: 'Method Not Allowed' });
   }
 
+  let adminDecoded = null;
   try {
-    await verifyAdminCaller(req);
+    adminDecoded = await verifyAdminCaller(req);
   } catch (authErr) {
     return res
       .status(authErr.statusCode || 401)
@@ -932,6 +973,88 @@ module.exports = async function handler(req, res) {
         });
         await db.collection('app_config').doc('pricing').set(nextPricing);
         return res.status(200).json({ ok: true, pricing: nextPricing });
+      }
+
+      if (action === 'activate_pro_gift') {
+        const targetEmail = String(body.email || '').trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail) || targetEmail.length > 254) {
+          return res
+            .status(400)
+            .json({ ok: false, error: 'Please enter a valid user email address.' });
+        }
+        const rawPlan = String(body.plan || 'monthly_30d').trim();
+        const planDefaults = {
+          monthly_30d: { days: 30, title: '30-Day Pro Gift' },
+          quarterly: { days: 90, title: 'Quarterly Pro Gift (3 Months)' },
+          annual: { days: 365, title: 'Annual Pro Gift (1 Year)' },
+          custom: { days: 30, title: 'Custom Pro Gift' },
+        };
+        const chosen = planDefaults[rawPlan] || planDefaults.monthly_30d;
+        const parsedDays = Math.round(Number(body.durationDays));
+        const durationDays =
+          Number.isFinite(parsedDays) && parsedDays >= 1 && parsedDays <= 3650
+            ? parsedDays
+            : chosen.days;
+        const planTitle = String(
+          body.planTitle || (rawPlan === 'custom' ? `${durationDays}-Day Pro Gift` : chosen.title)
+        )
+          .trim()
+          .slice(0, 80);
+        const note = String(body.note || '')
+          .trim()
+          .slice(0, 240);
+        const nowIso = new Date().toISOString();
+        const orderId = `gift_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const ticket = {
+          email: targetEmail,
+          status: 'pending',
+          plan: rawPlan === 'custom' ? 'monthly_30d' : rawPlan,
+          planTitle,
+          durationDays,
+          note,
+          orderId,
+          activatedAt: nowIso,
+          activatedBy: String(
+            (adminDecoded && adminDecoded.email) || 'admin'
+          )
+            .trim()
+            .toLowerCase(),
+          claimedAt: null,
+          claimedByUid: null,
+          deactivatedAt: null,
+          updatedAt: nowIso,
+        };
+        await db.collection('pro_gift_tickets').doc(targetEmail).set(ticket);
+        return res.status(200).json({ ok: true, ticket });
+      }
+
+      if (action === 'deactivate_pro_gift') {
+        const targetEmail = String(body.email || '').trim().toLowerCase();
+        if (!targetEmail || !targetEmail.includes('@')) {
+          return res.status(400).json({ ok: false, error: 'Missing valid email' });
+        }
+        const ticketRef = db.collection('pro_gift_tickets').doc(targetEmail);
+        const snap = await ticketRef.get();
+        if (!snap.exists) {
+          return res.status(404).json({ ok: false, error: 'Pro gift ticket not found' });
+        }
+        const existing = snap.data() || {};
+        const nowIso = new Date().toISOString();
+        await ticketRef.set(
+          {
+            ...existing,
+            email: targetEmail,
+            status: 'deactivated',
+            deactivatedAt: nowIso,
+            updatedAt: nowIso,
+          },
+          { merge: true }
+        );
+        return res.status(200).json({
+          ok: true,
+          status: 'deactivated',
+          email: targetEmail,
+        });
       }
 
       if (action === 'sync_order' && orderId) {

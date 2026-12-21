@@ -46,6 +46,20 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
+    // Admin Pro Gift / Claim Tickets: /pro_gift_tickets/{email}
+    // Users may read only their own ticket; claiming runs server-side via
+    // /api/claim-pro-gift (Admin SDK) so clients cannot self-grant Pro.
+    // -------------------------------------------------------------------------
+    match /pro_gift_tickets/{email} {
+      allow read: if isAdmin() || (
+        isSignedIn()
+        && request.auth.token.email != null
+        && email == request.auth.token.email.lower()
+      );
+      allow write: if isAdmin();
+    }
+
+    // -------------------------------------------------------------------------
     // User Profile & Onboarding Doc: /users/{userId}
     // Note: Blocks arbitrary fields (e.g. client-forged Pro/admin flags).
     // -------------------------------------------------------------------------

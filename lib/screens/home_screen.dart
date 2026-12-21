@@ -11,6 +11,7 @@ import '../services/cashfree_payment_service.dart';
 import '../services/lock_screen_service.dart';
 import '../services/ota_update_service.dart';
 import '../services/pro_access.dart';
+import '../services/pro_gift_service.dart';
 import '../services/security_bridge.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
@@ -24,6 +25,7 @@ import '../widgets/login_account_sheet.dart';
 import '../widgets/note_editor_sheet.dart';
 import '../widgets/notes_toolbar.dart';
 import '../widgets/ota_update_dialog.dart';
+import '../widgets/pro_gift_claim_dialog.dart';
 import '../widgets/pro_plan_sheet.dart';
 import '../widgets/pro_unlock_overlay.dart';
 import '../widgets/profile_onboarding_sheet.dart';
@@ -94,6 +96,9 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   bool _dismissedOtaLaunchPopup = false;
   bool _otaTileHighlighted = false;
   bool _checkedRefundNoticeThisSession = false;
+  ProGiftTicket? _pendingGiftTicket;
+  bool _giftDialogOpen = false;
+  Timer? _giftCheckTimer;
   Timer? _otaHighlightTimer;
   Timer? _otaScrollTimer;
   final ScrollController _statsScrollController = ScrollController();
@@ -181,6 +186,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
       const Duration(seconds: 30),
       (_) => _flushActiveUsage(),
     );
+    _giftCheckTimer = Timer.periodic(
+      const Duration(minutes: 10),
+      (_) => unawaited(_checkProGiftTicket()),
+    );
 
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -204,6 +213,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     _usageTimer?.cancel();
+    _giftCheckTimer?.cancel();
     _logoMorphTimer?.cancel();
     _otaHighlightTimer?.cancel();
     _otaScrollTimer?.cancel();
@@ -305,6 +315,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     setState(() {});
     _syncLockScreenPreview();
     unawaited(_maybeShowRefundSuccessNotice());
+    unawaited(_checkProGiftTicket());
     final user = _authSync.user;
     if (user != null &&
         _authSync.needsOnboarding &&
@@ -387,6 +398,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     if (!paid) {
       await _authSync.refreshProEntitlement(silent: true);
       await _maybeShowRefundSuccessNotice();
+      await _checkProGiftTicket();
     } else if (mounted) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -465,6 +477,80 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         ],
       ),
     );
+  }
+
+  Future<void> _checkProGiftTicket({bool forcePopup = false}) async {
+    if (!mounted) return;
+    final user = _authSync.user;
+    if (user == null) {
+      if (_pendingGiftTicket != null && mounted) {
+        setState(() => _pendingGiftTicket = null);
+      }
+      return;
+    }
+
+    final ticket = await ProGiftService.fetchMyGiftTicket();
+    if (!mounted) return;
+
+    if (ticket == null || !ticket.isPending) {
+      if (_pendingGiftTicket != null) {
+        setState(() => _pendingGiftTicket = null);
+      }
+      return;
+    }
+
+    if (_pendingGiftTicket?.orderId != ticket.orderId ||
+        _pendingGiftTicket?.status != ticket.status ||
+        _pendingGiftTicket?.note != ticket.note) {
+      setState(() => _pendingGiftTicket = ticket);
+    }
+
+    if (_giftDialogOpen || _onboardingModalOpen || _authSync.needsOnboarding) {
+      return;
+    }
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final prefKey =
+        'sn_gift_popup_last_${user.email.trim().toLowerCase()}_${ticket.orderId}';
+    var shouldShow = forcePopup;
+    if (!shouldShow) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final lastShownMs = prefs.getInt(prefKey) ?? 0;
+        if (lastShownMs <= 0 ||
+            (nowMs - lastShownMs) >= const Duration(minutes: 10).inMilliseconds) {
+          shouldShow = true;
+        }
+      } catch (_) {
+        shouldShow = true;
+      }
+    }
+
+    if (!shouldShow || !mounted || _giftDialogOpen) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(prefKey, nowMs);
+    } catch (_) {}
+
+    await _openGiftClaimDialog(ticket);
+  }
+
+  Future<void> _openGiftClaimDialog(ProGiftTicket ticket) async {
+    if (!mounted || _giftDialogOpen) return;
+    _giftDialogOpen = true;
+    try {
+      final result = await showProGiftClaimDialog(
+        context: context,
+        ticket: ticket,
+        authSync: _authSync,
+      );
+      if (!mounted) return;
+      if (result != null && (result.isSuccess || result.deactivated)) {
+        setState(() => _pendingGiftTicket = null);
+      }
+    } finally {
+      _giftDialogOpen = false;
+    }
   }
 
   void _goToOtaUpdateFromPopup() {
@@ -2759,6 +2845,61 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   ),
                 ),
                 const SizedBox(height: 6),
+                if (_pendingGiftTicket != null && _pendingGiftTicket!.isPending)
+                  Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    decoration: BoxDecoration(
+                      color: AppColors.impGreen.withOpacity(0.12),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: AppColors.impGreen.withOpacity(0.45),
+                      ),
+                    ),
+                    child: ListTile(
+                      key: const Key('claim_pro_ticket_tile'),
+                      contentPadding:
+                          const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+                      leading: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: AppColors.impGreen.withOpacity(0.2),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Icon(
+                          Icons.card_giftcard_rounded,
+                          color: AppColors.impGreen,
+                          size: 20,
+                        ),
+                      ),
+                      title: const Text(
+                        'Claim Pro Ticket',
+                        style: TextStyle(fontWeight: FontWeight.w800),
+                      ),
+                      subtitle: Text(
+                        '${_pendingGiftTicket!.planTitle} • Tap to claim free access',
+                      ),
+                      trailing: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.impGreen,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Text(
+                          'CLAIM',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      onTap: () => _openGiftClaimDialog(_pendingGiftTicket!),
+                    ),
+                  ),
                 SwitchListTile(
                   key: const Key('theme_toggle_btn'),
                   contentPadding: EdgeInsets.zero,

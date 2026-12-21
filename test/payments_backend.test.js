@@ -39,6 +39,13 @@ let mockVerifyIdToken = async (token) => {
       email_verified: false,
     };
   }
+  if (token === 'gift-user-token') {
+    return {
+      uid: 'gift-uid-1',
+      email: 'friend@example.com',
+      email_verified: true,
+    };
+  }
   throw new Error('Invalid token');
 };
 
@@ -189,6 +196,7 @@ const createOrderHandler = require('../api/cashfree-create-order');
 const superprofileHandler = require('../api/superprofile-webhook');
 const adminHandler = require('../api/admin-payments');
 const pricingHandler = require('../api/pricing');
+const claimGiftHandler = require('../api/claim-pro-gift');
 
 function createRes() {
   const res = {
@@ -1014,4 +1022,133 @@ test('Refund personalization, snl_ Cashfree link refund, reason preservation, an
     .doc('sn_dup_failed_1')
     .get();
   assert.equal(failedAfter.exists, false);
+});
+
+test('Pro Gift Tickets: activate, claim (idempotent), exclude from revenue, and deactivate blocks claim', async () => {
+  // 1) Admin activates a 30-day Pro gift ticket for friend@example.com
+  const rAct = createRes();
+  await adminHandler(
+    createRawReq({
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-token' },
+      body: {
+        action: 'activate_pro_gift',
+        email: 'friend@example.com',
+        plan: 'monthly_30d',
+        note: 'Enjoy free Pro!',
+      },
+    }),
+    rAct
+  );
+  assert.equal(rAct.statusCode, 200);
+  assert.equal(rAct.body.ticket.status, 'pending');
+
+  // 2) User fetches pending ticket via GET /api/claim-pro-gift
+  const rGetPending = createRes();
+  await claimGiftHandler(
+    createRawReq({
+      method: 'GET',
+      headers: { authorization: 'Bearer gift-user-token' },
+    }),
+    rGetPending
+  );
+  assert.equal(rGetPending.statusCode, 200);
+  assert.equal(rGetPending.body.ticket.status, 'pending');
+  assert.equal(rGetPending.body.ticket.note, 'Enjoy free Pro!');
+
+  // 3) Admin deactivates ticket -> user can no longer see or claim it
+  const rDeact = createRes();
+  await adminHandler(
+    createRawReq({
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-token' },
+      body: {
+        action: 'deactivate_pro_gift',
+        email: 'friend@example.com',
+      },
+    }),
+    rDeact
+  );
+  assert.equal(rDeact.statusCode, 200);
+  assert.equal(rDeact.body.status, 'deactivated');
+
+  const rGetDeact = createRes();
+  await claimGiftHandler(
+    createRawReq({
+      method: 'GET',
+      headers: { authorization: 'Bearer gift-user-token' },
+    }),
+    rGetDeact
+  );
+  assert.equal(rGetDeact.statusCode, 200);
+  assert.equal(rGetDeact.body.ticket, null);
+
+  const rClaimDeact = createRes();
+  await claimGiftHandler(
+    createRawReq({
+      method: 'POST',
+      headers: { authorization: 'Bearer gift-user-token' },
+    }),
+    rClaimDeact
+  );
+  assert.equal(rClaimDeact.statusCode, 409);
+  assert.equal(rClaimDeact.body.deactivated, true);
+
+  // 4) Admin re-activates -> user claims successfully & idempotently; not counted as paid revenue
+  const rReact = createRes();
+  await adminHandler(
+    createRawReq({
+      method: 'POST',
+      headers: { authorization: 'Bearer admin-token' },
+      body: {
+        action: 'activate_pro_gift',
+        email: 'friend@example.com',
+        plan: 'custom',
+        durationDays: 14,
+      },
+    }),
+    rReact
+  );
+  assert.equal(rReact.statusCode, 200);
+
+  const rClaim1 = createRes();
+  await claimGiftHandler(
+    createRawReq({
+      method: 'POST',
+      headers: { authorization: 'Bearer gift-user-token' },
+    }),
+    rClaim1
+  );
+  assert.equal(rClaim1.statusCode, 200);
+  assert.equal(rClaim1.body.claimed, true);
+
+  const rClaim2 = createRes();
+  await claimGiftHandler(
+    createRawReq({
+      method: 'POST',
+      headers: { authorization: 'Bearer gift-user-token' },
+    }),
+    rClaim2
+  );
+  assert.equal(rClaim2.statusCode, 200);
+  assert.equal(rClaim2.body.alreadyClaimed, true);
+
+  const ent = (
+    await mockDb.collection('pro_entitlements').doc('friend@example.com').get()
+  ).data();
+  assert.equal(ent.status, 'active');
+  assert.equal(ent.durationDays, 14);
+  assert.equal(ent.amountInr, 0);
+
+  const rDash = createRes();
+  await adminHandler(
+    createRawReq({
+      method: 'GET',
+      headers: { authorization: 'Bearer admin-token' },
+    }),
+    rDash
+  );
+  assert.equal(rDash.statusCode, 200);
+  assert.equal(rDash.body.summary.successCount, 0);
+  assert.equal(rDash.body.giftTickets[0].status, 'claimed');
 });

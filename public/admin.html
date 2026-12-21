@@ -853,11 +853,11 @@
         display: none !important;
       }
       .side-item {
-        width: 48px;
-        height: 44px;
+        width: 42px;
+        height: 42px;
         justify-content: center !important;
         padding: 0 !important;
-        border-radius: 13px;
+        border-radius: 12px;
       }
       .side-item .nav-dot.has-items { display: block !important; top: 7px; right: 9px; }
       .admin-main { padding: 16px 14px 88px; }
@@ -962,6 +962,13 @@
       <button type="button" class="side-item" data-section="PRICING" title="Plans &amp; Offers">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>
         <span class="nav-label">Plans &amp; Offers</span>
+      </button>
+
+      <button type="button" class="side-item" data-section="GIFTS" title="Gift Pro Access">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5" rx="1"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg>
+        <span class="nav-label">Pro Gifts</span>
+        <span class="nav-badge zero" id="sideGiftBadge">0</span>
+        <span class="nav-dot" id="sideGiftDot"></span>
       </button>
 
       <button type="button" class="side-item" data-section="USERS" title="App Users">
@@ -1152,7 +1159,59 @@
         </div>
       </section>
 
-      <!-- Page 5: App Users -->
+      <!-- Page 5: Pro Gift Tickets -->
+      <section id="secGifts" class="hidden">
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Gift Pro Access</h1>
+            <p class="page-sub">Enter any user's email to send a claimable Pro ticket (popup every 10 min until claimed or deactivated)</p>
+          </div>
+          <input type="search" class="search-input" id="giftsSearchInput" placeholder="Search gift email or status..." />
+        </div>
+
+        <div class="panel" style="margin-bottom:18px;">
+          <div class="panel-head" style="margin-bottom:14px;">
+            <div>
+              <div class="panel-title">Activate Pro Ticket for User</div>
+              <div class="panel-sub">The user sees a Claim Pro popup + a Claim Ticket option in Preferences &amp; Actions.</div>
+            </div>
+          </div>
+          <form id="giftActivateForm" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); gap:12px; align-items:end;">
+            <div>
+              <label class="field-lbl" for="giftEmailInput">User Google Email</label>
+              <input class="field-input" id="giftEmailInput" type="email" required placeholder="friend@gmail.com" />
+            </div>
+            <div>
+              <label class="field-lbl" for="giftPlanSelect">Pro Duration</label>
+              <select class="field-input" id="giftPlanSelect">
+                <option value="monthly_30d">30 Days (Monthly)</option>
+                <option value="quarterly">90 Days (Quarterly)</option>
+                <option value="annual">365 Days (Annual)</option>
+                <option value="custom">Custom Days...</option>
+              </select>
+            </div>
+            <div id="giftCustomDaysWrap" class="hidden">
+              <label class="field-lbl" for="giftCustomDaysInput">Custom Days</label>
+              <input class="field-input" id="giftCustomDaysInput" type="number" min="1" max="3650" value="14" />
+            </div>
+            <div>
+              <label class="field-lbl" for="giftNoteInput">Optional Note (shown in popup)</label>
+              <input class="field-input" id="giftNoteInput" type="text" maxlength="200" placeholder="Enjoy free Slide Notes Pro!" />
+            </div>
+            <div>
+              <button type="submit" class="btn btn-purple" id="activateGiftBtn" style="width:100%; height:40px; justify-content:center;">Activate Pro</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="table-card">
+          <div class="table-scroll" id="giftsTableHost">
+            <p style="padding:24px; color:var(--muted);">Loading gift tickets...</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Page 6: App Users -->
       <section id="secUsers" class="hidden">
         <div class="page-head">
           <div>
@@ -1319,6 +1378,7 @@
         ORDERS: "secOrders",
         REFUNDS: "secRefunds",
         PRICING: "secPricing",
+        GIFTS: "secGifts",
         USERS: "secUsers",
       };
       Object.values(map).forEach((id) => document.getElementById(id).classList.add("hidden"));
@@ -1557,6 +1617,15 @@
       sideBadge.classList.toggle("zero", openReqs.length === 0);
       sideDot.classList.toggle("has-items", openReqs.length > 0);
 
+      const pendingGifts = (data.giftTickets || []).filter((g) => String(g.status || "").toLowerCase() === "pending");
+      const sideGiftBadge = document.getElementById("sideGiftBadge");
+      const sideGiftDot = document.getElementById("sideGiftDot");
+      if (sideGiftBadge && sideGiftDot) {
+        sideGiftBadge.textContent = String(pendingGifts.length);
+        sideGiftBadge.classList.toggle("zero", pendingGifts.length === 0);
+        sideGiftDot.classList.toggle("has-items", pendingGifts.length > 0);
+      }
+
       const alertBanner = document.getElementById("refundAlertBanner");
       if (openReqs.length > 0) {
         openRefundsNavBtn.classList.remove("hidden");
@@ -1633,6 +1702,7 @@
       if (currentSection === "ORDERS") renderOrdersTable();
       else if (currentSection === "REFUNDS") renderRefundsPage();
       else if (currentSection === "PRICING") renderPricingPage();
+      else if (currentSection === "GIFTS") renderGiftsTable();
       else if (currentSection === "USERS") renderUsersTable();
     }
 
@@ -1764,6 +1834,7 @@
               <th>Plan Status</th>
               <th>Orders &amp; Spend</th>
               <th>Last Sync</th>
+              <th>Action</th>
             </tr>
           </thead>
           <tbody>
@@ -1779,12 +1850,120 @@
                 <td><span class="status-pill st-${escapeHtml(u.proStatus || "FREE")}">${escapeHtml((u.proStatus || "FREE").replace("_", " "))}</span></td>
                 <td><strong>₹${u.totalSpentInr || 0}</strong> <span style="color:var(--muted);">(${u.txCount || 0} orders)</span></td>
                 <td>${escapeHtml(fmtDate(u.lastSyncAt || u.updatedAt))}</td>
+                <td><button type="button" class="btn btn-sm btn-purple" onclick="window.__prefillGift('${escapeHtml(u.email)}')">Gift Pro</button></td>
               </tr>`
               )
               .join("")}
           </tbody>
         </table>`;
     }
+
+    let giftsSearch = "";
+
+    function renderGiftsTable() {
+      const host = document.getElementById("giftsTableHost");
+      if (!host) return;
+      const rows = (adminData.giftTickets || []).filter((g) => matchesSearch(g, giftsSearch));
+      if (!rows.length) {
+        host.innerHTML = `<p style="padding:24px; color:var(--muted);">No Pro gift tickets sent yet. Enter an email above and click Activate Pro.</p>`;
+        return;
+      }
+      const badgeFor = (st) => {
+        if (st === "claimed") return `<span class="status-pill st-PAID">CLAIMED</span>`;
+        if (st === "deactivated") return `<span class="status-pill st-FAILED">DEACTIVATED</span>`;
+        return `<span class="status-pill st-PENDING">PENDING CLAIM</span>`;
+      };
+      host.innerHTML = `
+        <table>
+          <thead>
+            <tr>
+              <th>User Email</th>
+              <th>Plan / Duration</th>
+              <th>Status</th>
+              <th>Message</th>
+              <th>Updated</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rows
+              .map((g) => {
+                const st = String(g.status || "pending").toLowerCase();
+                const safeEmail = escapeHtml(g.email);
+                return `
+                  <tr>
+                    <td>
+                      <div style="font-weight:700;">${escapeHtml(g.customerName || "Slide Notes User")}</div>
+                      <div class="mono">${safeEmail}</div>
+                    </td>
+                    <td>
+                      <div style="font-weight:700;">${escapeHtml(g.planTitle || "Pro Gift")}</div>
+                      <div style="font-size:11.5px; color:var(--muted);">${Number(g.durationDays || 30)} days</div>
+                    </td>
+                    <td>${badgeFor(st)}</td>
+                    <td style="max-width:220px; font-size:12.5px; color:var(--muted);">${escapeHtml(g.note || "—")}</td>
+                    <td style="font-size:12px;">${escapeHtml(fmtDate(g.claimedAt || g.deactivatedAt || g.activatedAt || g.updatedAt))}</td>
+                    <td>
+                      <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        ${st === "pending" ? `<button type="button" class="btn btn-sm btn-danger" onclick="window.__deactivateGift('${safeEmail}')">Deactivate</button>` : ""}
+                        ${st === "deactivated" ? `<button type="button" class="btn btn-sm btn-purple" onclick="window.__reactivateGift('${safeEmail}', '${escapeHtml(g.plan)}', ${Number(g.durationDays || 30)})">Re-activate</button>` : ""}
+                        ${st === "claimed" ? `<span style="font-size:12px; color:var(--green); font-weight:700;">Active</span>` : ""}
+                      </div>
+                    </td>
+                  </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table>`;
+    }
+
+    window.__prefillGift = (email) => {
+      switchSection("GIFTS");
+      const input = document.getElementById("giftEmailInput");
+      if (input) {
+        input.value = email;
+        input.focus();
+      }
+    };
+
+    window.__deactivateGift = async (email) => {
+      const ok = await showActionDialog({
+        title: "Deactivate Pro Ticket?",
+        body: "Stop all Claim Pro popups and hide the Claim Ticket option for this user immediately.",
+        confirmLabel: "Deactivate",
+        tone: "danger",
+        meta: [{ label: "Email", value: email }],
+      });
+      if (!ok) return;
+      try {
+        await callAdminApi("/api/admin-payments", {
+          method: "POST",
+          body: JSON.stringify({ action: "deactivate_pro_gift", email }),
+        });
+        showToast(`Deactivated gift ticket for ${email}`);
+        await loadAdminDashboard(false);
+      } catch (err) {
+        showToast(err.message || "Failed to deactivate ticket");
+      }
+    };
+
+    window.__reactivateGift = async (email, plan, durationDays) => {
+      try {
+        await callAdminApi("/api/admin-payments", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "activate_pro_gift",
+            email,
+            plan: plan || "monthly_30d",
+            durationDays: Number(durationDays) || 30,
+          }),
+        });
+        showToast(`Re-activated Pro claim ticket for ${email}`);
+        await loadAdminDashboard(false);
+      } catch (err) {
+        showToast(err.message || "Failed to re-activate ticket");
+      }
+    };
 
     function ensureDraftPricing() {
       if (draftPricing && draftPricing.plans) return draftPricing;
@@ -2219,6 +2398,55 @@
       usersSearch = String(e.target.value || "").trim().toLowerCase();
       renderUsersTable();
     });
+
+    const giftsSearchEl = document.getElementById("giftsSearchInput");
+    if (giftsSearchEl) {
+      giftsSearchEl.addEventListener("input", (e) => {
+        giftsSearch = String(e.target.value || "").trim().toLowerCase();
+        renderGiftsTable();
+      });
+    }
+    const giftPlanSel = document.getElementById("giftPlanSelect");
+    const giftCustomWrap = document.getElementById("giftCustomDaysWrap");
+    if (giftPlanSel && giftCustomWrap) {
+      giftPlanSel.addEventListener("change", () => {
+        giftCustomWrap.classList.toggle("hidden", giftPlanSel.value !== "custom");
+      });
+    }
+    const giftForm = document.getElementById("giftActivateForm");
+    if (giftForm) {
+      giftForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const email = String(document.getElementById("giftEmailInput").value || "").trim().toLowerCase();
+        const plan = document.getElementById("giftPlanSelect").value;
+        const customDays = Number(document.getElementById("giftCustomDaysInput").value || 30);
+        const note = String(document.getElementById("giftNoteInput").value || "").trim();
+        const btn = document.getElementById("activateGiftBtn");
+        btn.disabled = true;
+        btn.textContent = "Activating...";
+        try {
+          await callAdminApi("/api/admin-payments", {
+            method: "POST",
+            body: JSON.stringify({
+              action: "activate_pro_gift",
+              email,
+              plan,
+              durationDays: plan === "custom" ? customDays : undefined,
+              note,
+            }),
+          });
+          showToast(`Pro claim ticket activated for ${email}!`);
+          document.getElementById("giftEmailInput").value = "";
+          document.getElementById("giftNoteInput").value = "";
+          await loadAdminDashboard(false);
+        } catch (err) {
+          showToast(err.message || "Failed to activate Pro ticket");
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "Activate Pro";
+        }
+      });
+    }
 
     document.getElementById("syncCashfreeBtn").addEventListener("click", () => loadAdminDashboard(true));
     document.getElementById("syncOrdersPageBtn").addEventListener("click", () => loadAdminDashboard(true));
