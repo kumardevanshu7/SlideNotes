@@ -12,6 +12,7 @@ import 'package:slide_notes/services/auth_sync_service.dart';
 import 'package:slide_notes/services/cashfree_payment_service.dart';
 import 'package:slide_notes/services/clipboard_guard.dart';
 import 'package:slide_notes/services/ota_update_service.dart';
+import 'package:slide_notes/services/pro_access.dart';
 import 'package:slide_notes/services/security_bridge.dart';
 import 'package:slide_notes/state/notes_store.dart';
 import 'package:slide_notes/widgets/checklist_items_editor.dart';
@@ -21,6 +22,8 @@ import 'package:slide_notes/widgets/login_account_sheet.dart';
 import 'package:slide_notes/widgets/note_editor_sheet.dart';
 import 'package:slide_notes/widgets/pro_invoice_sheet.dart';
 import 'package:slide_notes/widgets/pro_plan_sheet.dart';
+import 'package:slide_notes/widgets/pro_unlock_overlay.dart';
+import 'package:slide_notes/widgets/sticky_note_card.dart';
 
 class _TestInvoiceBackend implements AuthSyncBackend {
   final RefundRequestRecord? recordToReturn;
@@ -800,6 +803,127 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('pro_invoice_sheet')), findsNothing);
+    });
+
+    testWidgets('Checklist-to-Points strips brackets, IMP preserves user color, and new ball artworks render',
+        (tester) async {
+      tester.view.physicalSize = const Size(1080, 2280);
+      tester.view.devicePixelRatio = 2.6;
+      addTearDown(tester.view.reset);
+
+      // 1) Checklist conversion helpers strip all [ ] / [x] brackets
+      expect(
+        ChecklistItemsEditor.convertChecklistToBullets('[ ] Milk\n[x] Eggs\n[ ] '),
+        '• Milk\n• Eggs',
+      );
+      expect(
+        ChecklistItemsEditor.convertChecklistToBullets('[ ] \n[ ] '),
+        '• ',
+      );
+      expect(
+        ChecklistItemsEditor.convertChecklistToNumbered('[ ] First\n[x] Second'),
+        '1. First\n2. Second',
+      );
+
+      // 2) NoteEditorSheet: switch checklist -> + Point leaves zero raw brackets; IMP preserves chosen color & hides unprofessional text
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = NotesStore(prefs: prefs, useCryptoIsolate: false);
+      await store.load();
+      addTearDown(store.dispose);
+
+      final impYellow = StickyNote(
+        id: 'imp_yellow_1',
+        title: 'IMP Yellow',
+        content: '[ ] Buy bread\n[ ] ',
+        collectionId: store.defaultCollectionId,
+        colorId: 'butter',
+        importance: NoteImportance.important,
+        createdAt: DateTime(2026, 12, 1),
+        updatedAt: DateTime(2026, 12, 1),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) {
+                final resolved = resolveNoteCardPalette(ctx, impYellow);
+                expect(resolved.id, 'butter');
+                return ElevatedButton(
+                  onPressed: () => showNoteEditorSheet(
+                    context: ctx,
+                    store: store,
+                    existingNote: impYellow,
+                  ),
+                  child: const Text('OpenImpNote'),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('OpenImpNote'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('IMP ★ notes display in green on home (selected base color is saved)'),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const Key('editor_point_pill')));
+      await tester.pumpAndSettle();
+      final contentField =
+          tester.widget<TextField>(find.byKey(const Key('editor_content_field')));
+      expect(contentField.controller!.text, '• Buy bread');
+      expect(contentField.controller!.text.contains('['), isFalse);
+      Navigator.of(tester.element(find.byKey(const Key('editor_point_pill')))).pop();
+      await tester.pumpAndSettle();
+
+      // 3) HomeScreen: nav_slide_ball_img in bottom bar & triage_board_empty_img on empty Triage Board
+      final emptyStore = NotesStore(useCryptoIsolate: false);
+      addTearDown(emptyStore.dispose);
+      await tester.pumpWidget(MaterialApp(home: HomeScreen(store: emptyStore)));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('nav_slide_ball_img')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('nav_triage_btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('triage_board_empty_img')), findsOneWidget);
+
+      // 4) Pro feature dialog shows before-purchase-pro-hint & buildProPurchasedSnackBar shows purchased-successfully-popup-icon
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (ctx) => Column(
+                children: [
+                  ElevatedButton(
+                    onPressed: () => showProFeatureDialog(
+                      context: ctx,
+                      feature: ProFeature.collectionAddNote,
+                    ),
+                    child: const Text('ShowProHint'),
+                  ),
+                  ElevatedButton(
+                    onPressed: () => ScaffoldMessenger.of(ctx)
+                        .showSnackBar(buildProPurchasedSnackBar(ctx)),
+                    child: const Text('ShowPurchased'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('ShowProHint'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('before_purchase_pro_hint_img')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('pro_dialog_ok_btn')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('ShowPurchased'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('purchased_successfully_popup_img')), findsOneWidget);
     });
   });
 }

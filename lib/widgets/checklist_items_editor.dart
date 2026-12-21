@@ -80,6 +80,65 @@ class ChecklistItemsEditor extends StatefulWidget {
     }).join('\n');
   }
 
+  /// Converts `[ ] ` / `[x] ` checklist items cleanly into bullet points
+  /// (for example `• ...`) so switching modes never leaves raw brackets.
+  static String convertChecklistToBullets(
+    String raw, {
+    String prefix = '• ',
+  }) {
+    final out = <String>[];
+    for (final line in raw.split('\n')) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) continue;
+      final checkMatch = _checkLineRegex.firstMatch(trimmed);
+      if (checkMatch != null) {
+        final body = (checkMatch.group(2) ?? '').trim();
+        if (body.isNotEmpty) {
+          out.add('$prefix$body');
+        }
+        continue;
+      }
+      final bulletMatch = _bulletPrefixRegex.firstMatch(trimmed);
+      if (bulletMatch != null) {
+        final body = (bulletMatch.group(1) ?? '').trim();
+        if (body.isNotEmpty) {
+          out.add('$prefix$body');
+        }
+        continue;
+      }
+      out.add('$prefix$trimmed');
+    }
+    return out.isEmpty ? prefix : out.join('\n');
+  }
+
+  /// Converts `[ ] ` / `[x] ` checklist items cleanly into `1. ...` lines.
+  static String convertChecklistToNumbered(String raw) {
+    final out = <String>[];
+    var numIndex = 1;
+    final numRegex = RegExp(r'^\d+[.)]\s+(.*)$');
+    for (final line in raw.split('\n')) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) continue;
+      final checkMatch = _checkLineRegex.firstMatch(trimmed);
+      final numMatch = numRegex.firstMatch(trimmed);
+      final bulletMatch = _bulletPrefixRegex.firstMatch(trimmed);
+      String body;
+      if (checkMatch != null) {
+        body = (checkMatch.group(2) ?? '').trim();
+      } else if (numMatch != null) {
+        body = (numMatch.group(1) ?? '').trim();
+      } else if (bulletMatch != null) {
+        body = (bulletMatch.group(1) ?? '').trim();
+      } else {
+        body = trimmed;
+      }
+      if (body.isNotEmpty) {
+        out.add('${numIndex++}. $body');
+      }
+    }
+    return out.isEmpty ? '1. ' : out.join('\n');
+  }
+
   @override
   State<ChecklistItemsEditor> createState() => _ChecklistItemsEditorState();
 }

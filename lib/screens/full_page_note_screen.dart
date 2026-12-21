@@ -191,7 +191,20 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
 
   void _insertLinePrefix(String prefix) {
     if (_isChecklistMode) {
-      setState(() => _isChecklistMode = false);
+      final converted = ChecklistItemsEditor.convertChecklistToBullets(
+        _contentController.text,
+        prefix: prefix,
+      );
+      _prevContent = converted;
+      _contentController.value = TextEditingValue(
+        text: converted,
+        selection: TextSelection.collapsed(offset: converted.length),
+      );
+      setState(() {
+        _isChecklistMode = false;
+        _autoFocusChecklist = false;
+      });
+      return;
     }
     final text = _contentController.text;
     final sel = _contentController.selection;
@@ -242,6 +255,21 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
   }
 
   void _insertNumberedPoint() {
+    if (_isChecklistMode) {
+      final converted = ChecklistItemsEditor.convertChecklistToNumbered(
+        _contentController.text,
+      );
+      _prevContent = converted;
+      _contentController.value = TextEditingValue(
+        text: converted,
+        selection: TextSelection.collapsed(offset: converted.length),
+      );
+      setState(() {
+        _isChecklistMode = false;
+        _autoFocusChecklist = false;
+      });
+      return;
+    }
     final lines = _contentController.text.split('\n');
     var nextNum = 1;
     for (final line in lines) {
@@ -525,13 +553,7 @@ class _FullPageNoteScreenState extends State<FullPageNoteScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final basePalette = AppColors.paletteOf(context, _colorId);
-    final palette = (_importance == NoteImportance.important && !_inVault)
-        ? AppColors.impLevelPalette(
-            context,
-            widget.existingNote?.effectiveImpLevel ?? 1,
-          )
-        : basePalette;
+    final palette = AppColors.paletteOf(context, _colorId);
     final inkPrimary = AppColors.inkPrimaryOf(context);
 
     return WillPopScope(

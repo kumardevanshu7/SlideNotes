@@ -10,6 +10,14 @@ class BallActionAssets {
       'public/ball-actions/checklist-done-ball.png';
   static const String deleteNote = 'public/ball-actions/delete-ball.png';
   static const String logout = 'public/ball-actions/logout-ball.png';
+  static const String decksSlidesNav =
+      'public/ball-actions/decks-slides-navigation.png';
+  static const String beforePurchaseProHint =
+      'public/ball-actions/before-purchase-pro-hint.png';
+  static const String purchasedSuccessfully =
+      'public/ball-actions/purchased-successfully-popup-icon.png';
+  static const String triageBoardEmpty =
+      'public/ball-actions/triage-board-empty status.png';
 }
 
 /// Renders a mascot ball illustration with gentle scale/fade entrance and a

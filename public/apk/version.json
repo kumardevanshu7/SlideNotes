@@ -1,10 +1,18 @@
 {
-    "versionCode":  21,
-    "versionName":  "1.3.8",
+    "versionCode":  22,
+    "versionName":  "1.3.9",
     "apkUrl":  "https://slidenotes.vercel.app/apk/SlideNotes.apk",
-    "notes":  "Smooth Swipe-Down Drag Gesture on Receipt \u0026 All Bottom Sheets + Refund Message Polish",
-    "updatedAt":  "2026-12-13T09:53:34Z",
+    "notes":  "New Mascot Action Balls, True Note Colors on IMP Notes \u0026 Clean Checklist-to-Points Switching",
+    "updatedAt":  "2026-12-21T22:54:16Z",
     "releases":  [
+                     {
+                         "versionCode":  22,
+                         "versionName":  "1.3.9",
+                         "updatedAt":  "2026-12-21T22:54:16Z",
+                         "points":  [
+                                        "Updated Slide Deck bottom nav icon, Pro hint popup, Pro purchase celebration \u0026 Triage empty state with custom ball illustrations + refreshed logout doorway ball,Switching from Checklist to Points/Number now converts items cleanly without leaving raw [ ] brackets,Selecting any sticky color on IMP notes applies and previews immediately without overriding to green or showing confusing notices"
+                                    ]
+                     },
                      {
                          "versionCode":  21,
                          "versionName":  "1.3.8",

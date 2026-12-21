@@ -1,7 +1,70 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import 'ball_action_artwork.dart';
 import 'skeleton_loaders.dart';
+
+/// Celebratory floating confirmation toast shown right when a user purchases
+/// and verifies Slide Notes Pro.
+SnackBar buildProPurchasedSnackBar(BuildContext context) {
+  final isDark = AppColors.isDark(context);
+  final bg = isDark ? const Color(0xFF181C24) : Colors.white;
+  final inkPrimary = AppColors.inkPrimaryOf(context);
+  final inkSecondary = AppColors.inkSecondaryOf(context);
+
+  return SnackBar(
+    behavior: SnackBarBehavior.floating,
+    duration: const Duration(seconds: 4),
+    backgroundColor: bg,
+    elevation: 8,
+    margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(18),
+      side: BorderSide(
+        color: AppColors.impGreen.withOpacity(0.5),
+        width: 1.4,
+      ),
+    ),
+    content: Row(
+      children: [
+        const BallActionArtwork(
+          key: Key('purchased_successfully_popup_img'),
+          assetPath: BallActionAssets.purchasedSuccessfully,
+          size: 52,
+          fallbackIcon: Icons.workspace_premium_rounded,
+          fallbackColor: AppColors.vaultIndigo,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Pro Unlocked!',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: inkPrimary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Payment verified! Slide Notes Unlimited Pro is now active 🎉',
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.3,
+                  color: inkSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
 
 /// Plays a 2.5-second celebration animation morphing the Blue Starter mascot
 /// into the Crowned Purple Pro logo when opening Slide Notes after upgrading.
@@ -98,12 +161,24 @@ class _ProUnlockCelebrationOverlayState
                     ),
                   ),
                   child: AnimatedScale(
-                    scale: _showPro ? 1.12 : 1.0,
+                    scale: _showPro ? 1.08 : 1.0,
                     duration: const Duration(milliseconds: 520),
                     curve: Curves.elasticOut,
-                    child: SlideNotesLogoMark(
-                      size: 92,
-                      isPro: _showPro,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 350),
+                      child: _showPro
+                          ? const BallActionArtwork(
+                              key: Key('purchased_successfully_popup_img'),
+                              assetPath:
+                                  BallActionAssets.purchasedSuccessfully,
+                              size: 124,
+                              fallbackIcon: Icons.workspace_premium_rounded,
+                              fallbackColor: AppColors.vaultIndigo,
+                            )
+                          : const SlideNotesLogoMark(
+                              size: 92,
+                              isPro: false,
+                            ),
                     ),
                   ),
                 ),

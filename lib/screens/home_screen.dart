@@ -390,13 +390,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     } else if (mounted) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
-        ..showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Payment verified! Slide Notes Unlimited Pro is now active 🎉',
-            ),
-          ),
-        );
+        ..showSnackBar(buildProPurchasedSnackBar(context));
     }
   }
 
@@ -2404,6 +2398,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                           : 'Tap Slide Notes to sort your cards quickly.',
                   isNotFound: _searchQuery.trim().isNotEmpty ||
                       _contentFilter != NoteContentFilter.all,
+                  customBallAsset: BallActionAssets.triageBoardEmpty,
+                  customBallKey: const Key('triage_board_empty_img'),
                 )
               : DraggableNotesGrid(
                   store: widget.store,
@@ -2932,6 +2928,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     required String title,
     required String subtitle,
     bool isNotFound = false,
+    String? customBallAsset,
+    Key? customBallKey,
   }) {
     final inkPrimary = AppColors.inkPrimaryOf(context);
     final inkSecondary = AppColors.inkSecondaryOf(context);
@@ -2949,6 +2947,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 assetPath: BallActionAssets.notFoundNotes,
                 size: 122,
                 fallbackIcon: Icons.search_off_rounded,
+                fallbackColor: AppColors.vaultIndigo,
+              )
+            else if (customBallAsset != null)
+              BallActionArtwork(
+                key: customBallKey,
+                assetPath: customBallAsset,
+                size: 122,
+                fallbackIcon: Icons.grid_view_rounded,
                 fallbackColor: AppColors.vaultIndigo,
               )
             else
@@ -3282,6 +3288,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                 key: const Key('nav_slide_btn'),
                 icon: Icons.play_arrow_outlined,
                 activeIcon: Icons.play_arrow_rounded,
+                customAssetPath: BallActionAssets.decksSlidesNav,
                 selected: false,
                 tooltip: 'Slide Notes',
                 onTap: () => _openSlideNotes(),
@@ -3526,6 +3533,7 @@ class _CollectionEditorDialogState extends State<_CollectionEditorDialog> {
 class _BottomNavIcon extends StatelessWidget {
   final IconData icon;
   final IconData activeIcon;
+  final String? customAssetPath;
   final bool selected;
   final String tooltip;
   final VoidCallback onTap;
@@ -3534,6 +3542,7 @@ class _BottomNavIcon extends StatelessWidget {
     super.key,
     required this.icon,
     required this.activeIcon,
+    this.customAssetPath,
     required this.selected,
     required this.tooltip,
     required this.onTap,
@@ -3555,11 +3564,26 @@ class _BottomNavIcon extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(
-                selected ? activeIcon : icon,
-                size: 24,
-                color: selected ? inkPrimary : inkMuted,
-              ),
+              if (customAssetPath != null)
+                Image.asset(
+                  customAssetPath!,
+                  key: const Key('nav_slide_ball_img'),
+                  width: 28,
+                  height: 28,
+                  fit: BoxFit.contain,
+                  filterQuality: FilterQuality.medium,
+                  errorBuilder: (_, __, ___) => Icon(
+                    selected ? activeIcon : icon,
+                    size: 24,
+                    color: selected ? inkPrimary : inkMuted,
+                  ),
+                )
+              else
+                Icon(
+                  selected ? activeIcon : icon,
+                  size: 24,
+                  color: selected ? inkPrimary : inkMuted,
+                ),
               const SizedBox(height: 3),
               AnimatedContainer(
                 duration: const Duration(milliseconds: 160),

@@ -8,6 +8,7 @@ import '../services/pro_access.dart';
 import '../state/notes_store.dart';
 import '../theme/app_theme.dart';
 import 'pro_invoice_sheet.dart';
+import 'pro_unlock_overlay.dart';
 import 'sheet_drag_handle.dart';
 import 'skeleton_loaders.dart';
 
@@ -1275,15 +1276,11 @@ class _ProPricingBottomModalState extends State<_ProPricingBottomModal> {
       if (unlocked) {
         unawaited(AppBrandingService.markPendingProCelebration());
         final messenger = ScaffoldMessenger.of(context);
+        final purchasedSnack = buildProPurchasedSnackBar(context);
         Navigator.pop(context);
         messenger
           ..hideCurrentSnackBar()
-          ..showSnackBar(
-            const SnackBar(
-              content: Text(
-                  'Payment verified! Slide Notes Unlimited Pro is now active 🎉'),
-            ),
-          );
+          ..showSnackBar(purchasedSnack);
       } else {
         setState(() {
           _statusFeedback = verifyErr != null

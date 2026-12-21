@@ -242,9 +242,9 @@ class _LoginAccountSheetState extends State<_LoginAccountSheet> {
                               const BallActionArtwork(
                                 key: Key('logout_ball_img'),
                                 assetPath: BallActionAssets.logout,
-                                size: 114,
+                                size: 124,
                                 fallbackIcon: Icons.logout_rounded,
-                                fallbackColor: Colors.blueAccent,
+                                fallbackColor: AppColors.vaultIndigo,
                               ),
                               const SizedBox(height: 10),
                               Text(

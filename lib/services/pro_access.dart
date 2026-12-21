@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ball_action_artwork.dart';
 import 'auth_sync_service.dart';
 
 enum ProFeature {
@@ -148,24 +149,14 @@ Future<void> showProFeatureDialog({
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                gradient: const LinearGradient(
-                  colors: [Color(0xFFF59E0B), Color(0xFFD97706)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                borderRadius: BorderRadius.circular(18),
-              ),
-              child: const Icon(
-                Icons.workspace_premium_rounded,
-                size: 30,
-                color: Colors.white,
-              ),
+            const BallActionArtwork(
+              key: Key('before_purchase_pro_hint_img'),
+              assetPath: BallActionAssets.beforePurchaseProHint,
+              size: 112,
+              fallbackIcon: Icons.workspace_premium_rounded,
+              fallbackColor: Color(0xFFF59E0B),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
             const ProBadgePill(),
             const SizedBox(height: 10),
             Text(

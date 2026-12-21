@@ -110,9 +110,6 @@ class StickyNotePainter extends CustomPainter {
 }
 
 StickyPalette resolveNoteCardPalette(BuildContext context, StickyNote note) {
-  if (note.importance == NoteImportance.important && !note.inVault) {
-    return AppColors.impLevelPalette(context, note.effectiveImpLevel);
-  }
   return AppColors.paletteOf(context, note.colorId);
 }
 

@@ -221,7 +221,20 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
 
   void _insertBulletPrefix(String prefix) {
     if (_isChecklistMode) {
-      setState(() => _isChecklistMode = false);
+      final converted = ChecklistItemsEditor.convertChecklistToBullets(
+        _contentController.text,
+        prefix: prefix,
+      );
+      _prevContent = converted;
+      _contentController.value = TextEditingValue(
+        text: converted,
+        selection: TextSelection.collapsed(offset: converted.length),
+      );
+      setState(() {
+        _isChecklistMode = false;
+        _autoFocusChecklist = false;
+      });
+      return;
     }
     final text = _contentController.text;
     final sel = _contentController.selection;
@@ -484,13 +497,7 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final basePalette = AppColors.paletteOf(context, _colorId);
-    final palette = (_importance == NoteImportance.important && !_inVault)
-        ? AppColors.impLevelPalette(
-            context,
-            widget.existingNote?.effectiveImpLevel ?? 1,
-          )
-        : basePalette;
+    final palette = AppColors.paletteOf(context, _colorId);
     final canvasBg = AppColors.canvasOf(context);
     final softBg = AppColors.surfaceSoftOf(context);
     final inkPrimary = AppColors.inkPrimaryOf(context);
@@ -719,18 +726,6 @@ class _NoteEditorSheetState extends State<_NoteEditorSheet> {
                   ),
                 ),
                 const SizedBox(height: 20),
-                if (_importance == NoteImportance.important && !_inVault)
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 8),
-                    child: Text(
-                      'IMP ★ notes display in green on home (selected base color is saved)',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.impGreen,
-                      ),
-                    ),
-                  ),
                 Row(
                   children: [
                     Text(
