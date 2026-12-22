@@ -1,10 +1,18 @@
 {
-    "versionCode":  24,
-    "versionName":  "1.4.1",
+    "versionCode":  25,
+    "versionName":  "1.4.2",
     "apkUrl":  "https://slidenotes.vercel.app/apk/SlideNotes.apk",
-    "notes":  "Redesigned Professional Vault Credential Cards \u0026 Clean Mobile Website Navbar",
-    "updatedAt":  "2026-12-22T07:48:46Z",
+    "notes":  "Fixed Starter Template + Use Button Overlap \u0026 Checklist Preview Icons",
+    "updatedAt":  "2026-12-22T07:59:18Z",
     "releases":  [
+                     {
+                         "versionCode":  25,
+                         "versionName":  "1.4.2",
+                         "updatedAt":  "2026-12-22T07:59:18Z",
+                         "points":  [
+                                        "Moved + Use pill on starter template cards to bottom-left so it never overlaps the folded sticky corner,Rendered clean checkbox icons instead of raw [ ] brackets inside the Daily Routine template preview"
+                                    ]
+                     },
                      {
                          "versionCode":  24,
                          "versionName":  "1.4.1",

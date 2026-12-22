@@ -3294,9 +3294,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             itemCount: specs.length,
             itemBuilder: (context, index) {
               final spec = specs[index];
-              final pal = spec.importance == NoteImportance.important
-                  ? AppColors.impLevelPalette(context, 1)
-                  : AppColors.paletteOf(context, spec.colorId);
+              final pal = AppColors.paletteOf(context, spec.colorId);
+              final previewText = spec.content
+                  .replaceAll('[ ] ', '☐ ')
+                  .replaceAll('[x] ', '☑ ');
               return GestureDetector(
                 key: Key('starter_tpl_${spec.id}'),
                 onTap: () {
@@ -3314,11 +3315,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                     backgroundColor: pal.background,
                     foldColor: pal.foldColor,
                     cornerRadius: 18,
-                    foldSize: 22,
+                    foldSize: 18,
                     drawShadow: true,
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+                    padding: const EdgeInsets.fromLTRB(14, 13, 14, 12),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -3353,35 +3354,48 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                         ),
                         const SizedBox(height: 6),
                         Expanded(
-                          child: Text(
-                            spec.content,
-                            maxLines: 5,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.35,
-                              color: pal.mutedColor,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Text(
+                              previewText,
+                              maxLines: 4,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.8,
+                                height: 1.35,
+                                color: pal.mutedColor,
+                              ),
                             ),
                           ),
                         ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            Icon(
-                              Icons.add_circle_outline_rounded,
-                              size: 16,
-                              color: pal.foldColor,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              'Use',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: pal.foldColor,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: pal.foldColor.withOpacity(0.16),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.add_circle_outline_rounded,
+                                size: 14,
+                                color: pal.textColor,
                               ),
-                            ),
-                          ],
+                              const SizedBox(width: 4),
+                              Text(
+                                'Use',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: pal.textColor,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
