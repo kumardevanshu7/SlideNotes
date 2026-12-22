@@ -681,10 +681,13 @@ class _VaultViewState extends State<VaultView>
                     : widget.store.viewMode == NotesViewMode.grid1
                         ? 1
                         : 2,
-                crossAxisSpacing: 14,
-                mainAxisSpacing: 16,
-                childAspectRatio:
-                    widget.store.viewMode == NotesViewMode.grid1 ? 2.2 : 0.86,
+                crossAxisSpacing: 12,
+                mainAxisSpacing: 12,
+                childAspectRatio: widget.store.viewMode == NotesViewMode.grid1
+                    ? 2.35
+                    : widget.store.viewMode == NotesViewMode.grid3
+                        ? 0.78
+                        : 0.94,
               ),
               itemCount: gridItems.length,
               itemBuilder: (context, index) => gridItems[index],

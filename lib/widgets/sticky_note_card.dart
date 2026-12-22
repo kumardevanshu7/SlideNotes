@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/note_models.dart';
+import '../services/clipboard_guard.dart';
 import '../theme/app_theme.dart';
 import 'pattern_lock_pad.dart';
 
@@ -1070,161 +1071,259 @@ class _VaultPasswordCardState extends State<VaultPasswordCard>
     }
   }
 
+  Future<void> _copySecret() async {
+    final e = widget.entry;
+    final raw = e.type == VaultSecretType.pattern
+        ? e.patternPoints.map((d) => d + 1).join('-')
+        : e.secretValue;
+    if (raw.isEmpty) return;
+    await ClipboardGuard.copySensitive(raw);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          content: Text(
+            'Copied ${e.type == VaultSecretType.pattern ? 'pattern' : (e.type == VaultSecretType.number ? 'PIN' : 'password')} (auto-clears in 30s)',
+          ),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isDark = AppColors.isDark(context);
     final palette = AppColors.paletteOf(context, widget.entry.colorId);
     final e = widget.entry;
     final inkPrimary = AppColors.inkPrimaryOf(context);
+    final inkSecondary = AppColors.inkSecondaryOf(context);
 
-    return GestureDetector(
-      onTap: widget.onTap,
-      child: CustomPaint(
-        painter: StickyNotePainter(
-          backgroundColor: palette.background,
-          foldColor: palette.foldColor,
-          cornerRadius: 15,
-          foldSize: 22,
-          drawShadow: true,
-          borderColor: AppColors.vaultIndigo.withOpacity(0.32),
-          borderWidth: 1.3,
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 12, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: AppColors.vaultIndigo.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+    final typeLabel = e.type == VaultSecretType.pattern
+        ? 'PATTERN'
+        : (e.type == VaultSecretType.number ? 'PIN CODE' : 'PASSWORD');
+    final typeIcon = e.type == VaultSecretType.pattern
+        ? Icons.pattern_rounded
+        : (e.type == VaultSecretType.number
+            ? Icons.dialpad_rounded
+            : Icons.key_rounded);
+
+    final cardBg = isDark
+        ? Color.alphaBlend(
+            palette.foldColor.withOpacity(0.08),
+            const Color(0xFF17181E),
+          )
+        : Color.alphaBlend(
+            palette.background.withOpacity(0.45),
+            Colors.white,
+          );
+    final accent = e.type == VaultSecretType.pattern
+        ? AppColors.vaultIndigo
+        : palette.foldColor;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: widget.onTap,
+        child: Ink(
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: isDark
+                  ? accent.withOpacity(0.32)
+                  : accent.withOpacity(0.28),
+              width: 1.2,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withOpacity(isDark ? 0.24 : 0.05),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(17),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  height: 3.5,
+                  width: double.infinity,
+                  color: accent.withOpacity(0.85),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Icon(
-                          e.type == VaultSecretType.pattern
-                              ? Icons.pattern_rounded
-                              : (e.type == VaultSecretType.number
-                                  ? Icons.pin_outlined
-                                  : Icons.password_rounded),
-                          size: 11,
-                          color: AppColors.vaultIndigo,
+                        Row(
+                          children: [
+                            Container(
+                              width: 28,
+                              height: 28,
+                              decoration: BoxDecoration(
+                                color: accent.withOpacity(isDark ? 0.22 : 0.14),
+                                borderRadius: BorderRadius.circular(9),
+                              ),
+                              child: Icon(
+                                typeIcon,
+                                size: 15,
+                                color: accent,
+                              ),
+                            ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                typeLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.5,
+                                  color: accent,
+                                ),
+                              ),
+                            ),
+                            GestureDetector(
+                              key: Key('vault_pwd_reveal_${e.id}'),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: _toggleReveal,
+                              child: Padding(
+                                padding: const EdgeInsets.all(4),
+                                child: Icon(
+                                  _revealed
+                                      ? Icons.visibility_off_rounded
+                                      : Icons.visibility_rounded,
+                                  size: 16,
+                                  color: inkSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 3),
+                        const SizedBox(height: 8),
                         Text(
-                          e.type == VaultSecretType.pattern
-                              ? 'Pattern'
-                              : (e.type == VaultSecretType.number
-                                  ? 'PIN'
-                                  : 'Password'),
-                          style: const TextStyle(
-                            fontSize: 9.5,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.vaultIndigo,
+                          e.title.isEmpty ? 'Saved Secret' : e.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.2,
+                            color: inkPrimary,
                           ),
                         ),
+                        if (e.subtitle.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            e.subtitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: inkSecondary,
+                            ),
+                          ),
+                        ],
+                        const Spacer(),
+                        if (e.type == VaultSecretType.pattern)
+                          Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                PatternLockPad(
+                                  pattern:
+                                      _revealed ? e.patternPoints : const [],
+                                  interactive: false,
+                                  compact: true,
+                                  size: 52,
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  _revealed
+                                      ? e.patternPoints
+                                          .map((d) => d + 1)
+                                          .join(' → ')
+                                      : 'Tap eye to reveal',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: _revealed
+                                        ? inkPrimary
+                                        : inkSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? Colors.black.withOpacity(0.28)
+                                  : Colors.black.withOpacity(0.045),
+                              borderRadius: BorderRadius.circular(11),
+                              border: Border.all(
+                                color: isDark
+                                    ? Colors.white.withOpacity(0.06)
+                                    : Colors.black.withOpacity(0.06),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _revealed
+                                        ? (e.secretValue.isEmpty
+                                            ? '(empty)'
+                                            : e.secretValue)
+                                        : '••••••••',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: _revealed ? 12.5 : 13,
+                                      fontFamily: 'monospace',
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: _revealed ? 0.3 : 1.8,
+                                      color: inkPrimary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                GestureDetector(
+                                  key: Key('vault_pwd_copy_${e.id}'),
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: _copySecret,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(2),
+                                    child: Icon(
+                                      Icons.copy_rounded,
+                                      size: 14,
+                                      color: accent,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                       ],
                     ),
                   ),
-                  const Spacer(),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _toggleReveal,
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(
-                        _revealed
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
-                        size: 16,
-                        color: palette.mutedColor,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                e.title.isEmpty ? 'Saved Secret' : e.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: palette.textColor,
-                ),
-              ),
-              if (e.subtitle.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                Text(
-                  e.subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: palette.mutedColor,
-                  ),
                 ),
               ],
-              const Spacer(),
-              if (e.type == VaultSecretType.pattern)
-                Row(
-                  children: [
-                    PatternLockPad(
-                      pattern: _revealed ? e.patternPoints : const [],
-                      interactive: false,
-                      compact: true,
-                      size: 56,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _revealed
-                            ? e.patternPoints.map((d) => d + 1).join(' → ')
-                            : 'Tap eye to preview pattern',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: _revealed
-                              ? palette.textColor
-                              : palette.mutedColor,
-                        ),
-                      ),
-                    ),
-                  ],
-                )
-              else
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: inkPrimary.withOpacity(0.06),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    _revealed
-                        ? (e.secretValue.isEmpty ? '(empty)' : e.secretValue)
-                        : '••••••••••',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: _revealed ? 0.6 : 2.2,
-                      color: palette.textColor,
-                    ),
-                  ),
-                ),
-            ],
+            ),
           ),
         ),
       ),

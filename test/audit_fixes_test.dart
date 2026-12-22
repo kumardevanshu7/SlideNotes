@@ -1010,5 +1010,43 @@ void main() {
       expect(find.byKey(const Key('claim_pro_ticket_tile')), findsNothing);
       expect(find.byKey(const Key('purchased_successfully_popup_img')), findsOneWidget);
     });
+
+    testWidgets('VaultPasswordCard renders cleanly with reveal and copy actions in 2-col grid',
+        (tester) async {
+      final entry = VaultPasswordEntry(
+        id: 'vp_ui_1',
+        title: 'Gmail Account',
+        subtitle: 'dev@gmail.com',
+        type: VaultSecretType.text,
+        secretValue: 'UltraSecret!99',
+        colorId: 'violet',
+        createdAt: DateTime(2026, 12, 1),
+        updatedAt: DateTime(2026, 12, 1),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 170,
+                height: 180,
+                child: VaultPasswordCard(
+                  entry: entry,
+                  onTap: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.text('PASSWORD'), findsOneWidget);
+      expect(find.text('Gmail Account'), findsOneWidget);
+      expect(find.text('••••••••'), findsOneWidget);
+      expect(find.byKey(const Key('vault_pwd_copy_vp_ui_1')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('vault_pwd_reveal_vp_ui_1')));
+      await tester.pumpAndSettle();
+      expect(find.text('UltraSecret!99'), findsOneWidget);
+    });
   });
 }

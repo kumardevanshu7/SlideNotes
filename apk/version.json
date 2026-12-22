@@ -1,10 +1,18 @@
 {
-    "versionCode":  23,
-    "versionName":  "1.4.0",
+    "versionCode":  24,
+    "versionName":  "1.4.1",
     "apkUrl":  "https://slidenotes.vercel.app/apk/SlideNotes.apk",
-    "notes":  "Gift Pro Claim Tickets from Admin Site with 10-Min Reminders \u0026 Preferences Claim Option",
-    "updatedAt":  "2026-12-21T23:08:10Z",
+    "notes":  "Redesigned Professional Vault Credential Cards \u0026 Clean Mobile Website Navbar",
+    "updatedAt":  "2026-12-22T07:48:46Z",
     "releases":  [
+                     {
+                         "versionCode":  24,
+                         "versionName":  "1.4.1",
+                         "updatedAt":  "2026-12-22T07:48:46Z",
+                         "points":  [
+                                        "Upgraded Vault password, PIN \u0026 pattern cards with sleek bordered design, top accent bar, monospace secret box \u0026 1-tap auto-clearing Copy button,Fixed mobile top navbar layout on slidenotes.vercel.app so Slide Notes and Sign In stay crisp on one single line"
+                                    ]
+                     },
                      {
                          "versionCode":  23,
                          "versionName":  "1.4.0",
